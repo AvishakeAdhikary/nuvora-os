@@ -270,6 +270,12 @@ fn fetch(app: &App, p: &mut Progress) -> Result<()> {
             archive(a, &part, p, (i * 90 / n, 90 / n))?;
             i += 1;
         }
+        // Some projects forget the executable bit in their archives.
+        for s in app.service.iter().filter(|s| s.image.is_empty()) {
+            if let Some(f) = s.command[0].strip_prefix("{{release}}/").map(|f| part.join(f)).filter(|f| f.is_file()) {
+                util::chmod(&f, 0o755)?;
+            }
+        }
         for im in &app.image {
             p.say(format!("Downloading {}", im.reference), Some((i * 90 / n) as u8));
             image(im, &part.join(&im.name), app)?;
@@ -358,14 +364,57 @@ pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     if v["architecture"] != ARCH {
         bail!("{} is built for {}, not {ARCH}", im.reference, v["architecture"]);
     }
+    plain_layers(&layout, &v)?;
     let root = dest.join("rootfs");
     util::run("umoci", &["raw", "unpack", "--image", &format!("{l}:app"), &root.to_string_lossy()])?;
     std::fs::write(dest.join("config.json"), config)?;
     std::fs::remove_dir_all(&layout)?;
     finish_root(&root, &app.user(), app.uid.unwrap_or(0))
 }
+/// Debian 12's umoci cannot read zstd layers, so store those uncompressed. The image config lists
+/// the SHA-256 of every uncompressed layer, which proves that the result is the same data.
+fn plain_layers(layout: &Path, config: &Value) -> Result<()> {
+    let blob = |d: &str| layout.join("blobs/sha256").join(d.trim_start_matches("sha256:"));
+    let index_file = layout.join("index.json");
+    let mut index: Value = serde_json::from_slice(&std::fs::read(&index_file)?)?;
+    let old = index["manifests"][0]["digest"].as_str().context("the image has no manifest")?.to_owned();
+    let mut m: Value = serde_json::from_slice(&std::fs::read(blob(&old))?)?;
+    let mut changed = false;
+    let mut spent = std::collections::BTreeSet::new();
+    for (i, l) in m["layers"].as_array_mut().context("the image has no layers")?.iter_mut().enumerate() {
+        if !l["mediaType"].as_str().unwrap_or("").ends_with("+zstd") {
+            continue;
+        }
+        let from = blob(l["digest"].as_str().unwrap_or(""));
+        let want = config["rootfs"]["diff_ids"][i].as_str().context("the image does not list its layers")?.to_owned();
+        let to = blob(&want);
+        util::run("zstd", &["-dqf", &from.to_string_lossy(), "-o", &to.to_string_lossy()])?;
+        let (size, sum) = util::copy_hash(&mut std::fs::File::open(&to)?, std::io::sink(), |_| {})?;
+        if format!("sha256:{sum}") != want {
+            bail!("layer {} does not match the image", i + 1);
+        }
+        // The same layer can be listed more than once, so remove the compressed files at the end.
+        spent.insert(from);
+        *l = json!({ "mediaType": "application/vnd.oci.image.layer.v1.tar", "digest": want, "size": size });
+        changed = true;
+    }
+    for f in spent {
+        std::fs::remove_file(f)?;
+    }
+    if changed {
+        let b = serde_json::to_vec(&m)?;
+        let (_, sum) = util::copy_hash(&mut b.as_slice(), std::io::sink(), |_| {})?;
+        std::fs::write(blob(&sum), &b)?;
+        index["manifests"][0]["digest"] = json!(format!("sha256:{sum}"));
+        index["manifests"][0]["size"] = json!(b.len());
+        std::fs::write(&index_file, serde_json::to_vec(&index)?)?;
+    }
+    Ok(())
+}
 /// Adjust an unpacked container root: name lookups and the app's own user.
 pub fn finish_root(root: &Path, user: &str, uid: u32) -> Result<()> {
+    // Images keep some folders private to a user of their own, which the app user replaces.
+    util::run("chmod", &["-R", "a+rX", &root.to_string_lossy()])?;
     let etc = root.join("etc");
     std::fs::create_dir_all(&etc)?;
     let link = etc.join("resolv.conf");

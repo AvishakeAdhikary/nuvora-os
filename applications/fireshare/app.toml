@@ -25,7 +25,7 @@ workdir = "/app/server"
 command = ["/bin/sh", "-ec", "exec gunicorn --config /app/server/gunicorn.conf.py --bind=127.0.0.1:5010 --workers 1 --threads 4 --worker-tmp-dir /tmp 'fireshare:create_app(init_schedule=True)'"]
 binds = [["data", "/data"], ["@media/Clips", "/videos"], ["images", "/images"], ["processed", "/processed"]]
 memory_mb = 640
-prepare = "flask db upgrade"
+prepare = "cd / && flask db upgrade"
 [service.env]
 FLASK_APP = "/app/server/fireshare:create_app()"
 ENVIRONMENT = "production"

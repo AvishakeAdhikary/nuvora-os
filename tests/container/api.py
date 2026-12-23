@@ -95,10 +95,20 @@ def basic():
 SETTINGS = {"accept": "yes"}
 def test_app(i):
     x = app(i)
+    while any(j["state"] == "running" and j["subject"] == i for j in call("GET", "/api/jobs")[1]):
+        time.sleep(2)
+    if x["installed"]:
+        remove(i)
+    if i == "llama":  # needs a model first; the AI page does the same
+        m = call("GET", "/api/ai")[1]["local"]["suggested"][0]
+        job(f"{i}: download {m['name']}", call("POST", "/api/ai/models", {"url": m["url"]}))
     extra = json.loads(pathlib.Path(__file__).with_name("settings.json").read_text()).get(i, {})
     if not job(f"{i}: install and answer", call("POST", f"/api/apps/{i}/install", {"settings": {**SETTINGS, **extra}}), x["wait"] + 900 if "wait" in x else 1200):
-        print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=30")[1]], indent=1))
+        print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=12")[1]], indent=1))
         return
+    if i == "llama":
+        r = call("POST", "/v1/chat/completions", {"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 16}, timeout=180)
+        ok(f"{i}: answers a question", r[0] == 200 and r[1]["choices"][0]["message"]["content"], r[1])
     x = app(i)
     ok(f"{i}: running", x["state"] == "running", x["services"])
     print(f"INFO  {i}: {x['memory'] >> 20} MB of memory after start")

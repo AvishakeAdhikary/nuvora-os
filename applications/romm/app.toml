@@ -94,7 +94,7 @@ HASHEOUS_API_ENABLED = "true"
 name = "web"
 image = "server"
 after = ["api"]
-command = ["/bin/sh", "-ec", "exec nginx -e stderr -c /etc/nginx/nginx.conf -g 'daemon off;'"]
+command = ["/bin/sh", "-ec", "nginx -e stderr -c /etc/nginx/nginx.conf -g 'daemon off;' 2>&1 | cat"]
 binds = [["@media/Roms", "/romm/library"], ["resources", "/romm/resources"], ["nginx-conf", "/etc/nginx/conf.d"], ["nginx", "/var/cache/nginx"], ["nginx-log", "/var/log/nginx"], ["tmp", "/romm/tmp"]]
 env = { ROMM_PORT = "8095", DEV_PORT = "5095", ROMM_BASE_PATH = "/romm", ROMM_TMP_PATH = "/tmp/romm", ROMM_CACHE_BASE_PATH = "/tmp/romm/cache", IPV6_LISTEN = "", NGINX_ACCESS_LOG = "" }
 memory_mb = 128

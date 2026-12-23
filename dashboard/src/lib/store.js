@@ -1,0 +1,78 @@
+import { reactive, ref, onUnmounted, computed } from "vue";
+import { get } from "./api.js";
+
+export const state = reactive({ me: null, live: null, over: null, points: [], jobs: [], alerts: [], online: true, toasts: [] });
+export const admin = computed(() => state.me?.role === "admin");
+
+let n = 0;
+export function toast(text, kind = "good") {
+  const t = { id: ++n, text, kind };
+  state.toasts.push(t);
+  setTimeout(() => (state.toasts = state.toasts.filter((x) => x.id !== t.id)), kind === "bad" ? 9000 : 4000);
+}
+
+let source;
+const listeners = new Set();
+export function connect() {
+  if (source) return;
+  source = new EventSource("/api/events");
+  source.onopen = () => { state.online = true; refresh(); };
+  source.onerror = () => {
+    state.online = false;
+    // The browser gives up after a refused connection, for example once the session ended.
+    if (source?.readyState === EventSource.CLOSED) {
+      disconnect();
+      setTimeout(async () => { state.me = await get("me").catch(() => state.me); if (state.me?.user) connect(); }, 4000);
+    }
+  };
+  source.addEventListener("live", (e) => {
+    state.online = true;
+    const v = JSON.parse(e.data);
+    if (!v) return;
+    state.live = v;
+    if (v.point && v.point.time !== state.points.at(-1)?.time) {
+      state.points.push(v.point);
+      if (state.points.length > 900) state.points.shift();
+    }
+  });
+  source.addEventListener("job", (e) => {
+    const j = JSON.parse(e.data), i = state.jobs.findIndex((x) => x.id === j.id);
+    const before = state.jobs[i]?.state;
+    if (i < 0) state.jobs.unshift(j); else state.jobs[i] = j;
+    if (j.state !== "running" && before !== j.state) {
+      toast(j.state === "done" ? `${j.title}: done` : `${j.title}: ${j.message}`, j.state === "done" ? "good" : "bad");
+      for (const f of listeners) f(j);
+      refresh();
+    }
+  });
+}
+export function disconnect() { source?.close(); source = null; }
+export async function refresh() {
+  const quiet = (p) => get(p).catch(() => null);
+  const [over, alerts, points, jobs] = await Promise.all([quiet("overview"), quiet("alerts"), quiet("history"), admin.value ? quiet("jobs") : []]);
+  if (over) state.over = over;
+  if (alerts) state.alerts = alerts;
+  if (points) state.points = points;
+  if (jobs) state.jobs = jobs;
+}
+/** Newest running job for a subject such as an app id. */
+export const busy = (subject) => state.jobs.find((j) => j.subject === subject && j.state === "running");
+
+/** Load a path now, after every finished job, and every `every` seconds while the page is visible. */
+export function useLoad(path, every = 0) {
+  const data = ref(null), error = ref("");
+  let live = true;
+  const load = async () => {
+    const p = typeof path === "function" ? path() : path;
+    if (!p) return;
+    try {
+      const v = await get(p);
+      if (live) { data.value = v; error.value = ""; }
+    } catch (e) { if (live) error.value = e.message; }
+  };
+  load();
+  listeners.add(load);
+  const timer = every && setInterval(() => document.visibilityState === "visible" && load(), every * 1000);
+  onUnmounted(() => { live = false; listeners.delete(load); clearInterval(timer); });
+  return { data, error, load };
+}

@@ -7,7 +7,16 @@ IMG=${IMG:-$OUT/nuvoraos-$VERSION-$BOARD.img}
 T=${T:-/var/tmp/nuvora-container}; M=nuvora-test
 mkdir -p "$T"/{root,upper,work,merged,data,boot,config}
 start() {
-  systemd-run --quiet --unit=nuvora-nspawn --property=Delegate=yes --property=DevicePolicy=auto --setenv=SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=1 \
+  # Give the container an address and a DNS server, whatever the host itself uses.
+  N=/etc/systemd/network/80-container-ve.network
+  if [ ! -e "$N" ]; then
+    mkdir -p "${N%/*}"
+    { cat /usr/lib/systemd/network/80-container-ve.network; printf '\n[DHCPServer]\nDNS=1.1.1.1\nEmitDNS=yes\n'; } > "$N"
+    systemctl start systemd-networkd; networkctl reload
+  fi
+  systemctl reset-failed nuvora-nspawn 2>/dev/null || true
+  rmdir "/run/systemd/nspawn/unix-export/$M" 2>/dev/null || true
+  systemd-run --quiet --unit=nuvora-nspawn --property=Delegate=yes --property=KillMode=mixed --property=DevicePolicy=auto --setenv=SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=1 \
     systemd-nspawn --quiet --keep-unit --boot --machine="$M" --directory="$T/merged" --network-veth --capability=all \
     --system-call-filter='@keyring bpf @module' --property=DeviceAllow='/dev/net/tun rwm' --bind=/dev/net/tun \
     --bind="$T/data:/data" --bind="$T/boot:/boot" --bind="$T/config:/config" --bind-ro="$T/fstab:/etc/fstab"

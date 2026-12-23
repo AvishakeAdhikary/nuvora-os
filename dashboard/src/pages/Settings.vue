@@ -1,0 +1,25 @@
+<script setup>
+import { reactive, watch } from "vue";
+import { useLoad } from "../lib/store.js";
+import { act, post } from "../lib/api.js";
+import { ask } from "../lib/ask.js";
+import { days } from "../lib/format.js";
+const { data, load } = useLoad("settings");
+const f = reactive({ hostname: "", timezone: "", governor: "", reboot: false, reboot_at: "04:30", days: [], kind: "", url: "" });
+let filled = false;
+watch(data, (d) => { if (!d || filled) return; filled = true; Object.assign(f, { hostname: d.hostname || "", timezone: d.timezone || "UTC", governor: d.tuning.governor || "", reboot: !!d.tuning.reboot_at, reboot_at: d.tuning.reboot_at || "04:30", days: (d.tuning.reboot_days || "").split(",").filter(Boolean), kind: d.notify.kind || "" }); });
+const save = (b, m = "Saved") => act(() => post("settings", b), m).then(load);
+const tune = () => save({ tuning: { governor: f.governor, reboot_at: f.reboot ? f.reboot_at : "", reboot_days: f.reboot ? days.filter((d) => f.days.includes(d)).join(",") : "" } });
+const flip = (d) => (f.days = f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d]);
+const what = { schedutil: "schedutil: follows the load (default)", ondemand: "ondemand: jumps up under load", performance: "performance: always full speed, warmer", powersave: "powersave: always slowest", conservative: "conservative: rises slowly", interactive: "interactive: quick to respond" };
+async function power(w) { const off = w === "poweroff"; if (await ask({ title: off ? "Shut down?" : "Restart?", text: off ? "You need to reach the board to switch it on again." : "The dashboard is back in a minute or two.", ok: off ? "Shut down" : "Restart" })) act(() => post("power/" + w), off ? "Shutting down" : "Restarting"); }
+</script>
+<template>
+  <div class="page"><h1>Settings</h1>
+    <Panel title="Name and time"><form class="grid" style="align-items: end" @submit.prevent="save({ hostname: f.hostname, timezone: f.timezone })"><label class="field"><span>Name in the network</span><input v-model="f.hostname" class="mono" required pattern="[a-z0-9\-]+" /><small>Reach it at {{ f.hostname }}.local</small></label><label class="field"><span>Time zone</span><input v-model="f.timezone" list="zones" required /><datalist id="zones"><option v-for="z in data?.timezones" :key="z" :value="z" /></datalist></label><button class="btn primary">Save</button></form></Panel>
+    <Panel title="Notifications" note="Warnings and routines always go to the inbox. They can also go to your phone or chat."><form class="grid" style="align-items: end" @submit.prevent="save({ notify: { kind: f.kind, url: f.kind ? f.url : '' } })"><label class="field"><span>Send to</span><select v-model="f.kind"><option value="">Inbox only</option><option value="ntfy">ntfy topic</option><option value="webhook">Web hook (JSON, works with Discord and Slack)</option></select></label><label v-if="f.kind" class="field"><span>Address</span><input v-model="f.url" type="url" required autocomplete="off" :placeholder="data?.notify.url_set ? 'saved; type to replace' : 'https://ntfy.sh/my-topic'" /></label><div class="row"><button class="btn primary">Save</button><button type="button" class="btn" @click="act(() => post('inbox/test'), 'Test message sent')">Send a test</button></div></form></Panel>
+    <Panel title="Processor and restarts"><form class="stack" @submit.prevent="tune"><label class="field"><span>Processor speed</span><select v-model="f.governor" :disabled="!data?.governors.length"><option value="">{{ data?.governors.length ? `Leave as it is (${data.governor})` : "This machine does not offer a choice" }}</option><option v-for="g in data?.governors" :key="g" :value="g">{{ what[g] || g }}</option></select></label>
+      <label class="check"><input v-model="f.reboot" type="checkbox" /> Restart the server on a schedule</label><div v-if="f.reboot" class="row"><input v-model="f.reboot_at" type="time" required aria-label="Restart time" style="width: 8rem" /><button v-for="d in days" :key="d" type="button" class="btn" :class="{ primary: f.days.includes(d) }" :aria-pressed="f.days.includes(d)" @click="flip(d)">{{ d }}</button><span class="small dim">{{ f.days.length ? "" : "every day" }}</span></div><button class="btn primary" style="justify-self: end">Save</button></form></Panel>
+    <Panel title="Power"><div class="row"><button class="btn" @click="power('reboot')">Restart</button><button class="btn danger" @click="power('poweroff')">Shut down</button></div></Panel>
+    <Panel title="About"><p class="dim small">NuvoraOS is free software under the GPL-3.0. Large parts of its features and app recipes come from HomeDroid, also GPL-3.0. Licences of all packages are in /usr/share/doc on the server.</p><p class="dim small" style="margin-top: 0.6rem">Design: <a href="https://github.com/AvishakeAdhikary/design-language" target="_blank" rel="noopener">design-language</a> by <a href="https://github.com/AvishakeAdhikary" target="_blank" rel="noopener">Avishake Adhikary</a>, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a></p></Panel></div>
+</template>

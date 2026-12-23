@@ -83,7 +83,7 @@ pub fn sandbox(o: &mut String, s: &Sandbox) {
         o,
         "User={u}\nGroup={u}\nSlice=nuvora-apps.slice\nUMask={mask}\n\
          MemoryHigh={high}M\nMemoryMax={max}M\nTasksMax=1024\nOOMPolicy=stop\n\
-         NoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\n\
+         NoNewPrivileges=yes\nProtectSystem=strict\nPrivateTmp=yes\n\
          ProtectKernelModules=yes\nProtectKernelTunables=yes\nProtectKernelLogs=yes\nProtectControlGroups=yes\n\
          ProtectClock=yes\nProtectHostname=yes\nRestrictSUIDSGID=yes\nRestrictRealtime=yes\nLockPersonality=yes\n\
          RestrictNamespaces=yes\nRestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK{packet}\n\
@@ -172,7 +172,7 @@ pub fn render(
             if svc.workdir.is_empty() { "/" } else { &svc.workdir }
         );
     } else {
-        let _ = writeln!(o, "ReadWritePaths={}", place.data.display());
+        let _ = writeln!(o, "ProtectHome=yes\nReadWritePaths={}", place.data.display());
         if app.groups.iter().any(|g| g == "media") {
             let _ = writeln!(o, "ReadWritePaths={} -/media", place.media.display());
         }
