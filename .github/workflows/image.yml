@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
+    inputs:
+      apps: { type: boolean, default: false, description: Also install and test every app }
 concurrency: { group: image, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
@@ -55,11 +57,16 @@ jobs:
       - name: Boot the system in a container and test the API
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq systemd-container mtools >/dev/null
+          # Docker on the runner drops forwarded packets, which would cut the container off.
+          sudo iptables -P FORWARD ACCEPT
           sudo bash tests/container/boot.sh up
           IP=$(sudo bash tests/container/boot.sh ip); echo "IP=$IP" >> "$GITHUB_ENV"
           sleep 3
           CODE=$(sudo cat /var/tmp/nuvora-container/data/nuvora/state/setup-code)
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --code "$CODE" basic
+      - name: Install and test every app
+        if: inputs.apps
+        run: bash tests/container/all-apps.sh "http://$IP" /tmp/session
       - name: Logs
         if: failure()
         run: |

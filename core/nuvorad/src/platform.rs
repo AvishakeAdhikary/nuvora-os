@@ -86,9 +86,11 @@ async fn set_deployment(State(app): S, Json(b): Json<DeployReq>) -> R {
 async fn upload(body: Body) -> R {
     let dir = common::state_dir().join("state/uploads");
     tokio::fs::create_dir_all(&dir).await?;
-    // Only the newest upload is needed.
+    // Uploads are used at once. Clear forgotten ones.
     for e in std::fs::read_dir(&dir)?.flatten() {
-        let _ = std::fs::remove_file(e.path());
+        if e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 3600)) {
+            let _ = std::fs::remove_file(e.path());
+        }
     }
     let id = crate::auth::random_token()[..16].to_owned();
     save_stream(body.into_data_stream(), &dir.join(format!("{id}.zip")), |_| ()).await?;

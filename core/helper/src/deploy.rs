@@ -9,7 +9,9 @@ use serde::Deserialize;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
+/// The accounts made by `scripts/app-users.py`.
 const FIRST_UID: u32 = 2300;
+const MOST: u32 = 32;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Runtime {
@@ -55,7 +57,7 @@ fn uid(name: &str) -> Result<u32> {
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path().join("uid")).ok()?.trim().parse().ok())
         .collect();
-    let u = (FIRST_UID..2400).find(|u| !used.contains(u)).context("too many deployments")?;
+    let u = (FIRST_UID..FIRST_UID + MOST).find(|u| !used.contains(u)).context("there can be 32 deployments")?;
     util::write(&f, u.to_string(), 0o644)?;
     Ok(u)
 }

@@ -5,13 +5,17 @@
   api.py --base http://IP --state FILE app ID          install, check, back up, restore, restart
   api.py --base http://IP --state FILE after-reboot ID…  apps came back by themselves
   api.py --base http://IP --state FILE remove ID
+  api.py … platform            sites, documents, routines, cameras, MCP, accounts
+  api.py … deploy RUNTIME…     deploy a small app from a ZIP file, redeploy it by hook, go back after a bad build
+  api.py … --shell CMD app-update ID   update, failed update and rollback (CMD runs its argument as root there)
 Uses only the standard library, so it also runs against the board from any computer."""
-import argparse, json, pathlib, sys, time, urllib.error, urllib.request
+import argparse, io, json, pathlib, shlex, ssl, subprocess, sys, time, urllib.error, urllib.request, zipfile
 
 p = argparse.ArgumentParser()
 p.add_argument("--base", required=True)
 p.add_argument("--state", required=True, help="keeps the session cookie between calls")
 p.add_argument("--code", default="")
+p.add_argument("--shell", default="", help="command that runs one shell line as root on the machine under test")
 p.add_argument("what")
 p.add_argument("ids", nargs="*")
 a = p.parse_args()
@@ -19,9 +23,9 @@ state = pathlib.Path(a.state)
 cookie = state.read_text() if state.exists() else ""
 failed = []
 
-def call(method, path, body=None, raw=None, timeout=60):
+def call(method, path, body=None, raw=None, timeout=60, token=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    r = urllib.request.Request(a.base + path, data=data, method=method, headers={"Content-Type": "application/json", "Cookie": cookie})
+    r = urllib.request.Request(a.base + path, data=data, method=method, headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {"Cookie": cookie})})
     try:
         with urllib.request.urlopen(r, timeout=timeout) as f:
             b, code, head = f.read(), f.status, f.headers
@@ -107,7 +111,8 @@ def test_app(i):
         print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=12")[1]], indent=1))
         return
     if i == "llama":
-        r = call("POST", "/v1/chat/completions", {"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 16}, timeout=180)
+        t = call("POST", "/api/tokens", {"name": "test-ai", "scope": "ai"})[1]["token"]
+        r = call("POST", "/v1/chat/completions", {"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 16}, timeout=180, token=t)
         ok(f"{i}: answers a question", r[0] == 200 and r[1]["choices"][0]["message"]["content"], r[1])
     x = app(i)
     ok(f"{i}: running", x["state"] == "running", x["services"])
@@ -138,10 +143,149 @@ def remove(i):
     job(f"{i}: remove with data", call("POST", f"/api/apps/{i}/remove", {"delete_data": True, "confirm": "delete"}))
     ok(f"{i}: gone", app(i)["installed"] is None and app(i)["state"] == "available")
 
+HOST = a.base.split("//")[1].split(":")[0]
+def get(url, host=None, tries=1):
+    """A plain request to an app on the machine, not to the dashboard."""
+    for _ in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"Host": host} if host else {}), timeout=10) as f:
+                return f.status, f.read().decode(errors="replace")
+        except urllib.error.HTTPError as e:
+            return e.code, ""
+        except OSError as e:
+            last = 0, str(e)
+        time.sleep(1)
+    return last
+
+SOURCES = {
+    "static": {"index.html": "<h1>VERSION</h1>"},
+    "node": {"package.json": '{"scripts":{"start":"node s.js"}}', "s.js": 'require("http").createServer((q,r)=>r.end("VERSION "+process.env.WORD)).listen(process.env.PORT)'},
+    "bun": {"package.json": '{"scripts":{"start":"bun s.js"}}', "s.js": 'Bun.serve({port:process.env.PORT,fetch:()=>new Response("VERSION "+process.env.WORD)})'},
+    "python": {"requirements.txt": "itsdangerous==2.2.0\n", "main.py": 'import os, itsdangerous\nfrom http.server import *\nclass H(BaseHTTPRequestHandler):\n def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(("VERSION "+os.environ["WORD"]).encode())\nHTTPServer(("", int(os.environ["PORT"])), H).serve_forever()\n'},
+    "go": {"go.mod": "module x\ngo 1.22\n", "main.go": 'package main\nimport ("net/http"; "os")\nfunc main() { http.ListenAndServe(":"+os.Getenv("PORT"), http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("VERSION "+os.Getenv("WORD"))) })) }\n'},
+    "deno": {"main.ts": 'Deno.serve({port:Number(Deno.env.get("PORT"))},()=>new Response("VERSION "+Deno.env.get("WORD")))'},
+    "php": {"index.php": '<?php echo "VERSION ".getenv("WORD");'},
+}
+def deploy(r):
+    n, port = "test-" + r, 4100 + list(SOURCES).index(r)
+    def send(version, **more):
+        b = io.BytesIO()
+        with zipfile.ZipFile(b, "w") as z:
+            for f, t in SOURCES[r].items():
+                z.writestr("top/" + f, t.replace("VERSION", version))
+        up = call("POST", "/api/deployments-upload", raw=b.getvalue())[1]["upload"]
+        return call("POST", "/api/deployments", {"name": n, "runtime": r, "port": port, "upload": up, "env": {"WORD": "hidden"}, **more})
+    if not job(f"{r}: deploy from a ZIP file", send("one"), 900):
+        return
+    want = "" if r == "static" else " hidden"
+    ok(f"{r}: answers with its variable", "one" + want in get(f"http://{HOST}:{port}/", tries=5)[1], get(f"http://{HOST}:{port}/"))
+    d = next(d for d in call("GET", "/api/deployments")[1]["deployments"] if d["name"] == n)
+    ok(f"{r}: values are not shown", "hidden" not in json.dumps(d), d)
+    job(f"{r}: deploy version two", send("two"))
+    ok(f"{r}: version two answers", "two" + want in get(f"http://{HOST}:{port}/", tries=5)[1])
+    bad = send("three", subdir="nothere") if r == "static" else send("three", build="exit 3")
+    code, b, _ = bad
+    while next(j for j in call("GET", "/api/jobs")[1] if j["id"] == b["job"])["state"] == "running":
+        time.sleep(1)
+    ok(f"{r}: a bad version is reported", next(j for j in call("GET", "/api/jobs")[1] if j["id"] == b["job"])["state"] == "failed")
+    ok(f"{r}: version two is back", "two" + want in get(f"http://{HOST}:{port}/", tries=20)[1], get(f"http://{HOST}:{port}/"))
+    hook = call("POST", f"/api/deployments/{n}/hook")[1]["path"]
+    ok(f"{r}: hook with a wrong token is refused", call("POST", hook[:-3] + "xyz", token="none")[0] == 404)
+    ok(f"{r}: hook starts a new run", call("POST", hook, token="none")[0] == 200)
+    while any(j["state"] == "running" and j["subject"] == "deploy-" + n for j in call("GET", "/api/jobs")[1]):
+        time.sleep(1)
+    ok(f"{r}: answers after the hook", "two" + want in get(f"http://{HOST}:{port}/", tries=20)[1])
+    ok(f"{r}: remove", call("DELETE", f"/api/deployments/{n}", timeout=120)[0] == 200)
+    ok(f"{r}: gone", get(f"http://{HOST}:{port}/")[0] == 0)
+
+def platform():
+    # Sites through Caddy
+    sites = [{"host": ":8090", "target": "files:Shared"}, {"host": "app.nuvora.test", "target": "port:80", "tls": "internal", "lan_only": True}, {"host": "plain.nuvora.test", "path": "/files", "target": "files:Shared", "tls": "none"}]
+    call("PUT", "/api/files/content?path=library/Shared/hello.txt", raw=b"hello from a site")
+    r = call("PUT", "/api/sites", {"sites": sites, "email": ""}, timeout=120)
+    if ok("sites: save three", r[0] == 200, r[1]):
+        ok("sites: folder on a port", get(f"http://{HOST}:8090/hello.txt", tries=10)[1] == "hello from a site")
+        ok("sites: host name and path", get(f"http://{HOST}:8080/files/hello.txt", "plain.nuvora.test")[1] == "hello from a site")
+        import socket
+        c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+        try:
+            with c.wrap_socket(socket.create_connection((HOST, 443), 10), server_hostname="app.nuvora.test") as s:
+                s.sendall(b"GET /api/health HTTP/1.1\r\nHost: app.nuvora.test\r\nConnection: close\r\n\r\n")
+                t = s.recv(4096).decode(errors="replace")
+        except OSError as e:
+            t = str(e)
+        ok("sites: HTTPS with the local certificate", " 200 " in t.split("\n")[0], t[:200])
+        ok("sites: request log", any(x["path"] == "/hello.txt" for x in call("GET", "/api/sites/requests")[1]))
+    ok("sites: configuration cannot be injected", call("PUT", "/api/sites", {"sites": [{"host": "a.test {\n}", "target": "port:80", "tls": "none"}]})[0] == 400)
+    call("PUT", "/api/sites", {"sites": [], "email": ""}, timeout=120)
+    # Documents
+    ok("documents: write", call("PUT", "/api/documents/test/one", {"a": 1})[0] == 200)
+    ok("documents: read", call("GET", "/api/documents/test/one")[1] == {"a": 1})
+    call("DELETE", "/api/documents/test/one")
+    ok("documents: gone", call("GET", "/api/documents/test/one")[0] == 404)
+    # Routine, delivered to the inbox
+    call("POST", "/api/routines", {"name": "Test briefing", "enabled": False, "at": "07:00", "health": True})
+    i = next(r["id"] for r in call("GET", "/api/routines")[1] if r["name"] == "Test briefing")
+    job("routines: run", call("POST", f"/api/routines/{i}/run"))
+    ok("routines: result in the inbox", any(m["title"] == "Test briefing" and "processor" in m["body"] for m in call("GET", "/api/inbox")[1]))
+    call("DELETE", f"/api/routines/{i}")
+    # Tokens and MCP
+    def mint(scope):
+        return call("POST", "/api/tokens", {"name": "test-" + scope, "scope": scope})[1].get("token", "")
+    def mcp(t, method, params=None):
+        return call("POST", "/mcp", {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}, token=t)
+    ro, act = mint("mcp-read"), mint("mcp-act")
+    names = [t["name"] for t in mcp(ro, "tools/list")[1]["result"]["tools"]]
+    ok("mcp: a reading token sees no actions", names and not any(n.endswith("_app") for n in names), names)
+    ok("mcp: status has readings", "memory" in mcp(ro, "tools/call", {"name": "status"})[1]["result"]["content"][0]["text"])
+    ok("mcp: a reading token cannot act", mcp(ro, "tools/call", {"name": "restart_app", "arguments": {"id": "caddy"}})[1]["result"].get("isError"))
+    ok("mcp: an acting token can", not mcp(act, "tools/call", {"name": "restart_app", "arguments": {"id": "caddy"}})[1]["result"].get("isError"))
+    ok("mcp: tokens do not open the API", call("GET", "/api/apps", token=act)[0] in (401, 403))
+    for t in call("GET", "/api/accounts")[1].get("tokens", []):
+        if t["name"].startswith("test-"):
+            call("DELETE", f"/api/tokens/{t['id']}")
+    ok("mcp: a deleted token is refused", mcp(ro, "tools/list")[0] == 401)
+    # Cameras: only network addresses
+    ok("cameras: programs refused", call("POST", "/api/cameras", {"name": "x", "source": "exec:id"})[0] == 400)
+    if app("go2rtc")["installed"]:
+        ok("cameras: add", call("POST", "/api/cameras", {"name": "test", "source": "rtsp://user:secretword@127.0.0.1:1/x"})[0] == 200)
+        l = call("GET", "/api/cameras")[1]
+        ok("cameras: listed without the password", l["cameras"] and "secretword" not in json.dumps(l), l)
+        call("DELETE", "/api/cameras/test")
+    ok("cluster: public plain HTTP refused", call("POST", "/api/cluster", {"name": "x", "url": "http://example.com", "token": ""})[0] == 400)
+    ok("files: no way out of the library", call("GET", "/api/files/content?path=library/../../etc/passwd")[0] in (400, 403, 404))
+
+def sh(line):
+    return subprocess.run(shlex.split(a.shell) + [line], capture_output=True, text=True).stdout
+def update(i):
+    """Uses an edited catalogue entry, as a system update would bring."""
+    f = f"/usr/share/nuvora/applications/{i}/app.toml"
+    old = app(i)["installed"]["version"]
+    sh(f"cp {f} /run/{i}.toml && sed -i 's/^version = .*/version = \"{old}-test\"/' {f}")
+    try:
+        ok(f"{i}: update offered", app(i)["installed"]["outdated"])
+        job(f"{i}: update", call("POST", f"/api/apps/{i}/update"))
+        wait_running(i, "after the update")
+        ok(f"{i}: new version recorded", app(i)["installed"]["version"] == old + "-test")
+        job(f"{i}: roll back", call("POST", f"/api/apps/{i}/rollback"))
+        wait_running(i, "after going back")
+        ok(f"{i}: old version recorded", app(i)["installed"]["version"] == old, app(i)["installed"])
+        sh(f"sed -i 's/^version = .*/version = \"{old}-broken\"/; s#^command = .*#command = [\"{{{{release}}}}/nothing\"]#' {f}")
+        b = call("POST", f"/api/apps/{i}/update")[1]
+        while (j := next(j for j in call("GET", "/api/jobs")[1] if j["id"] == b["job"]))["state"] == "running":
+            time.sleep(1)
+        ok(f"{i}: a broken update is reported", j["state"] == "failed", j)
+        wait_running(i, "on the old version after a broken update")
+        ok(f"{i}: old version kept", app(i)["installed"]["version"] == old, app(i)["installed"])
+    finally:
+        sh(f"mv /run/{i}.toml {f}")
+
 if a.what == "basic":
     basic()
+elif a.what == "platform":
+    platform()
 else:
     for i in a.ids:
-        {"app": test_app, "after-reboot": lambda i: wait_running(i, "after a restart of the system"), "remove": remove}[a.what](i)
+        {"app": test_app, "after-reboot": lambda i: wait_running(i, "after a restart of the system"), "remove": remove, "deploy": deploy, "app-update": update}[a.what](i)
 print(f"{len(failed)} failed" if failed else "all passed")
 sys.exit(bool(failed))

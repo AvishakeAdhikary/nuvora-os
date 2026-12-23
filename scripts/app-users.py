@@ -9,10 +9,13 @@ for f in sorted(pathlib.Path(sys.argv[1]).glob("*/app.toml")):
     uid = m.get("uid")
     if uid is None:
         continue
-    if not 2100 <= uid < 2400 or uid in seen:
+    if not 2100 <= uid < 2300 or uid in seen:
         sys.exit(f"{f}: uid {uid} is out of range or already used by {seen.get(uid)}")
     seen[uid] = m["id"]
     user = f"app-{m['id']}"
     print(f"g {user} {uid}\nu {user} {uid}:{uid} \"{m['name']}\" /data/apps/{m['id']}/data /usr/sbin/nologin")
     for g in m.get("groups", []):
         print(f"m {user} {g}")
+# One account per deployment (core/helper/src/deploy.rs hands them out). systemd needs a real account.
+for i in range(32):
+    print(f"g deploy{i:02} {2300 + i}\nu deploy{i:02} {2300 + i}:{2300 + i} \"Deployment\" /nonexistent /usr/sbin/nologin")

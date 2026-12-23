@@ -30,9 +30,9 @@ digest = "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b
 [[service]]
 name = "db"
 image = "db"
-command = ["/usr/local/bin/docker-entrypoint.sh", "postgres", "-c", "config_file=/etc/postgresql/postgresql.ssd.conf", "-c", "listen_addresses=127.0.0.1"]
-env = { POSTGRES_USER = "postgres", POSTGRES_PASSWORD = "{{secret.db}}", POSTGRES_DB = "immich", POSTGRES_INITDB_ARGS = "--data-checksums --auth-host=scram-sha-256", PGDATA = "/var/lib/postgresql/data" }
-binds = [["db", "/var/lib/postgresql/data"], ["@run/postgresql", "/run/postgresql"], ["db-conf", "/etc/postgresql-custom"]]
+command = ["/usr/local/bin/immich-docker-entrypoint.sh", "postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "listen_addresses=127.0.0.1"]
+env = { POSTGRES_USER = "postgres", POSTGRES_PASSWORD = "{{secret.db}}", POSTGRES_DB = "immich", POSTGRES_INITDB_ARGS = "--data-checksums --auth-host=scram-sha-256", DB_STORAGE_TYPE = "SSD", PGDATA = "/var/lib/postgresql/data" }
+binds = [["db", "/var/lib/postgresql/data"], ["@run/postgresql", "/run/postgresql"], ["db-conf", "/etc/postgresql"]]
 memory_mb = 768
 [[service]]
 name = "cache"
