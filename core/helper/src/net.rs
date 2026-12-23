@@ -79,6 +79,9 @@ pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16]) -> Result<String> {
 }
 
 pub fn apply_firewall() -> Result<()> {
+    // Read and apply in one step, so that two installs at once cannot load an older list last.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let (mut tcp, mut udp) = (vec![], vec![]);
     for (app, _) in crate::apps::all_installed().into_iter().filter(|(_, i)| i.enabled) {
         tcp.extend(app.port.filter(|_| !app.local).into_iter().chain(app.tcp));

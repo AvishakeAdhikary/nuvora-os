@@ -1,7 +1,7 @@
 #!/bin/bash
 # Mark the running slot as good once the essentials work.
 set -euo pipefail
-slot=$(grep -oP 'nuvora\.slot=\K[ab]' /proc/cmdline)
+slot=$(grep -oP 'nuvora\.slot=\K[ab]' /proc/cmdline) || exit 0  # not started from a slot, for example in a container
 trial=''
 . /boot/slots
 [ "$trial" = "$slot" ] || exit 0

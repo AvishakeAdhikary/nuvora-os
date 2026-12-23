@@ -23,6 +23,8 @@ systemd-sysusers --root="$R"
 chroot "$R" /bin/bash -euo pipefail <<'X'
 usermod -aG video,render,systemd-journal admin
 systemctl preset-all >/dev/null 2>&1
+# Ping works without rights (sysctl ping_group_range). With a file capability it could not start in a sandbox.
+setcap -r /bin/ping
 ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
 echo nuvora > /etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 nuvora\n::1 localhost ip6-localhost ip6-loopback\n' > /etc/hosts

@@ -1,1 +1,6 @@
-{}
+{
+ "tailscale": {},
+ "cloudflared": {
+  "token": "eyJhIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAiLCJ0IjoiMDAwMDAwMDAtMDAwMC0wMDAwLTAwMDAtMDAwMDAwMDAwMDAwIiwicyI6IkFBQUEifQ=="
+ }
+}

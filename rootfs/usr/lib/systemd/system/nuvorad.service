@@ -34,6 +34,9 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
+# ping drops rights at start, even when it has none.
+SystemCallFilter=capset setuid
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target

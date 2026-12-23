@@ -50,8 +50,23 @@ for p in docker.io docker-ce containerd qemu-user qemu-user-static proot box64 x
   if grep -q "^$p " "$R/usr/share/nuvora/packages.txt"; then bad "package $p must not be installed"; fi
 done; ok "scanned for Docker, emulators and desktop packages"
 check "all packages are arm64 or arch-independent" bash -c "! grep -vE ' (arm64|all)\$' '$R/usr/share/nuvora/packages.txt' | grep -q ."
-foreign=$(find "$R/usr" -type f -size +64c -print0 | xargs -0 -P4 -n400 sh -c '
-  for f; do h=$(dd if="$f" bs=20 count=1 2>/dev/null | od -An -tx1 | tr -d " \n"); case $h in 7f454c46*) case $h in 7f454c46??????????????????????????????b700) ;; *) echo "$f" ;; esac ;; esac; done' sh | head)
+foreign=$(python3 - "$R/usr" <<'PY'
+import os, sys
+n = 0
+for d, _, names in os.walk(sys.argv[1]):
+    for f in names:
+        p = os.path.join(d, f)
+        if os.path.islink(p) or not os.path.isfile(p):
+            continue
+        with open(p, "rb") as h:
+            b = h.read(20)
+        # e_machine 183 is AArch64, 247 is eBPF (loaded by the kernel, not run by the processor).
+        if b[:4] == b"\x7fELF" and int.from_bytes(b[18:20], "little") not in (183, 247):
+            n += 1
+            if n <= 10:
+                print(p)
+PY
+)
 if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
 for f in usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
 w=$R/etc/systemd/system

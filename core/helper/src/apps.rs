@@ -150,7 +150,12 @@ fn stop(app: &App) -> Result<()> {
         a.push(app.target());
     }
     a.extend(app.unit_names());
-    util::run("systemctl", &a).map(drop)
+    util::run("systemctl", &a)?;
+    // Some apps exit with an error code when they are asked to stop. That is not a failure.
+    a.retain(|x| x != "stop" && *x != app.target());
+    a.insert(0, "reset-failed".into());
+    let _ = util::run("systemctl", &a);
+    Ok(())
 }
 fn start(app: &App) -> Result<()> {
     let mut a = vec!["reset-failed".to_owned()];
@@ -226,6 +231,26 @@ fn prepare_data(app: &App) -> Result<()> {
     Ok(())
 }
 
+/// Two downloads at a time: unpacking images is hard work for a memory card.
+pub struct Turn;
+static BUSY: (std::sync::Mutex<u8>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+impl Turn {
+    pub fn take() -> Turn {
+        let mut n = BUSY.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *n >= 2 {
+            n = BUSY.1.wait(n).unwrap_or_else(|e| e.into_inner());
+        }
+        *n += 1;
+        Turn
+    }
+}
+impl Drop for Turn {
+    fn drop(&mut self) {
+        *BUSY.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
+        BUSY.1.notify_one();
+    }
+}
+
 /// Download and unpack the pinned files into a new release directory.
 fn fetch(app: &App, p: &mut Progress) -> Result<()> {
     let dir = home(&app.id).join("releases").join(&app.version);
@@ -235,6 +260,8 @@ fn fetch(app: &App, p: &mut Progress) -> Result<()> {
     let part = dir.with_extension("partial");
     let _ = std::fs::remove_dir_all(&part);
     std::fs::create_dir_all(&part)?;
+    p.say("Waiting for another download", None);
+    let _turn = Turn::take();
     let r = (|| {
         let n = app.archive.len() + app.image.len();
         let mut i = 0;
@@ -261,20 +288,28 @@ fn fetch(app: &App, p: &mut Progress) -> Result<()> {
 
 fn archive(a: &Archive, part: &Path, p: &mut Progress, (from, span): (usize, usize)) -> Result<()> {
     let tmp = part.join(".download");
+    // Written to a file so that a retry starts clean. A transfer that stops moving is given up after 30 seconds.
     let mut curl = std::process::Command::new("curl")
-        .args(["-fsSL", "--retry", "4", "--retry-delay", "2", "--proto", "=https", "--proto-redir", "=https", "-w", "%{stderr}", &a.url])
-        .stdout(std::process::Stdio::piped())
+        .args(["-fsSL", "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "30", "--retry", "5", "--retry-delay", "2", "--retry-all-errors"])
+        .args(["--proto", "=https", "--proto-redir", "=https", "-o"])
+        .arg(&tmp)
+        .arg(&a.url)
+        .stderr(std::process::Stdio::piped())
         .spawn()?;
-    let mut last = 0;
-    let (_, sum) = copy(&mut curl.stdout.take().unwrap(), &std::fs::File::create(&tmp)?, |n| {
-        if n >> 24 != last {
-            last = n >> 24;
-            p.say(format!("Downloaded {} MB", n >> 20), Some((from + span / 2) as u8));
+    let status = loop {
+        if let Some(s) = curl.try_wait()? {
+            break s;
         }
-    })?;
-    if !curl.wait()?.success() {
-        bail!("could not download {}", a.url);
+        let n = tmp.metadata().map(|m| m.len() >> 20).unwrap_or(0);
+        p.say(format!("Downloaded {n} MB"), Some((from + span / 2) as u8));
+        std::thread::sleep(Duration::from_secs(1));
+    };
+    if !status.success() {
+        let mut why = String::new();
+        let _ = curl.stderr.take().unwrap().read_to_string(&mut why);
+        bail!("could not download {}: {}", a.url, why.trim());
     }
+    let (_, sum) = util::copy_hash(&mut std::fs::File::open(&tmp)?, std::io::sink(), |_| {})?;
     if sum != a.sha256.to_lowercase() {
         bail!("{} does not match its pinned SHA-256 (got {sum})", a.url);
     }
@@ -295,10 +330,6 @@ fn archive(a: &Archive, part: &Path, p: &mut Progress, (from, span): (usize, usi
     std::fs::remove_file(&tmp)?;
     Ok(())
 }
-fn copy(from: &mut impl Read, to: &std::fs::File, tick: impl FnMut(u64)) -> Result<(u64, String)> {
-    util::copy_hash(from, to, tick)
-}
-
 /// `docker.io/library/mariadb:11.4` and a digest become a reference that can only mean one image.
 fn pinned(im: &Image) -> String {
     let (dir, last) = im.reference.rsplit_once('/').unwrap_or(("", &im.reference));
@@ -313,7 +344,7 @@ pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     let mut tries = 0;
     while let Err(e) = util::run(
         "skopeo",
-        &["--insecure-policy", "--override-arch", ARCH, "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q", &pinned(im), &format!("oci:{l}:app")],
+        &["--insecure-policy", "--command-timeout", "40m", "--override-arch", ARCH, "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q", &pinned(im), &format!("oci:{l}:app")],
     ) {
         tries += 1;
         if tries == 3 {

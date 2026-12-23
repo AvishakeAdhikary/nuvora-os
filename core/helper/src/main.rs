@@ -18,10 +18,25 @@ use common::proto::{Reply, Request};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::Mutex;
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
 
 /// Requests that change apps, storage or boot files run one at a time.
-static CHANGE: Mutex<()> = Mutex::new(());
+static CHANGES: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+
+/// Changes to the same thing wait for each other; a long install does not hold up anything else.
+fn subject(r: &Request) -> String {
+    use Request::*;
+    match r {
+        AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. }
+        | AppSettings { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } => format!("app {id}"),
+        DeploySet { .. } | DeployRemove { .. } | DeployAction { .. } => "deployments".into(),
+        MediaLink => "media".into(),
+        Diagnose => "hardware".into(),
+        Reboot | PowerOff => "power".into(),
+        _ => "system".into(),
+    }
+}
 
 pub struct Progress(UnixStream);
 impl Progress {
@@ -120,7 +135,8 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         SshKeys { keys: None } => return system::ssh_keys(None),
         _ => {}
     }
-    let _one = CHANGE.lock().unwrap_or_else(|e| e.into_inner());
+    let lock = CHANGES.lock().unwrap_or_else(|e| e.into_inner()).entry(subject(&req)).or_default().clone();
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     let done = |r: Result<()>| r.map(|()| Value::Null);
     match req {
         Unit { unit, action } => done(system::unit_action(&unit, action)),
