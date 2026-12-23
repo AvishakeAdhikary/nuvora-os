@@ -33,7 +33,8 @@ pub fn outdated(auto_only: bool) -> Vec<String> {
         .collect()
 }
 
-fn view(m: &Manifest, inst: Option<&Installed>, units: &[HashMap<String, String>]) -> Value {
+/// `m` describes what runs now, `newest` is the version in the catalogue.
+fn view(m: &Manifest, newest: &str, inst: Option<&Installed>, units: &[HashMap<String, String>]) -> Value {
     let mine: Vec<Value> = m.unit_names().iter().filter_map(|n| units.iter().find(|u| u.get("Id") == Some(n))).map(crate::system::unit_json).collect();
     let state = match inst {
         None => "available",
@@ -46,9 +47,9 @@ fn view(m: &Manifest, inst: Option<&Installed>, units: &[HashMap<String, String>
     json!({
         "id": m.id, "name": m.name, "category": m.category, "summary": m.summary, "licence": m.licence, "website": m.website,
         "method": m.method, "port": m.port, "path": m.path, "local": m.local, "tcp": m.tcp, "udp": m.udp, "ram_mb": m.ram_mb, "disk_mb": m.disk_mb, "notice": m.notice, "accept": m.accept,
-        "has_login": m.login.is_some(), "has_data": m.method != Method::System, "settings": m.setting, "version": m.version, "state": state, "services": mine,
+        "has_login": m.login.is_some(), "has_data": m.method != Method::System, "settings": m.setting, "version": newest, "state": state, "services": mine,
         "memory": mine.iter().filter_map(|u| u["memory"].as_u64()).sum::<u64>(),
-        "installed": inst.map(|i| json!({ "version": i.version, "enabled": i.enabled, "previous": i.previous, "auto_update": i.auto_update, "outdated": i.version != m.version,
+        "installed": inst.map(|i| json!({ "version": i.version, "enabled": i.enabled, "previous": i.previous, "auto_update": i.auto_update, "outdated": i.version != newest,
             // Secret settings are write-only: the dashboard only learns whether one is set.
             "settings": i.settings.iter().map(|(k, v)| (k.clone(), if secret.contains(&k.as_str()) { json!({ "set": !v.is_empty() }) } else { json!(v) })).collect::<BTreeMap<_, _>>() })),
     })
@@ -59,7 +60,14 @@ pub async fn all() -> Result<Vec<Value>> {
     for u in list.iter().filter(|m| m.method == Method::System && installed(&m.id).is_some()).flat_map(|m| &m.units) {
         units.extend(crate::system::units(u).await?);
     }
-    Ok(list.iter().map(|m| view(m, installed(&m.id).as_ref(), &units)).collect())
+    Ok(list
+        .iter()
+        .map(|m| {
+            let inst = installed(&m.id);
+            let now = inst.as_ref().and_then(|i| Manifest::load_installed(&m.id, i).ok());
+            view(now.as_ref().unwrap_or(m), &m.version, inst.as_ref(), &units)
+        })
+        .collect())
 }
 async fn list() -> R {
     Ok(Json(json!(all().await?)))

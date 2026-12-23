@@ -119,6 +119,8 @@ pub fn apply() -> Result<()> {
     if installed("caddy").is_none() {
         return Ok(());
     }
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let (app, _) = apps::get("caddy")?;
     let uid = app.uid.context("no uid")?;
     let s: Saved = util::load("sites.json");

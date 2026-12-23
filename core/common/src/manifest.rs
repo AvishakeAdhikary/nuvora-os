@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -189,8 +189,23 @@ impl App {
         if !token(id) {
             bail!("not an app id: {id}");
         }
-        let f = crate::share_dir().join("applications").join(id).join("app.toml");
-        let text = std::fs::read_to_string(&f).with_context(|| format!("no app called {id}"))?;
+        App::load_file(&App::catalogue_file(id), id)
+    }
+    pub fn catalogue_file(id: &str) -> PathBuf {
+        crate::share_dir().join("applications").join(id).join("app.toml")
+    }
+    /// Each installed release keeps the manifest it came with. The catalogue is replaced by every
+    /// system update and may already describe a newer version that starts differently.
+    pub fn release_file(id: &str, version: &str) -> PathBuf {
+        crate::state_dir().join("system/manifests").join(format!("{id}@{version}.toml"))
+    }
+    /// The manifest of the version that is installed.
+    pub fn load_installed(id: &str, inst: &Installed) -> Result<App> {
+        let f = App::release_file(id, &inst.version);
+        if token(id) && f.exists() { App::load_file(&f, id) } else { App::load(id) }
+    }
+    fn load_file(f: &Path, id: &str) -> Result<App> {
+        let text = std::fs::read_to_string(f).with_context(|| format!("no app called {id}"))?;
         let app = App::parse(&text).with_context(|| f.display().to_string())?;
         if app.id != id {
             bail!("{} says its id is {}", f.display(), app.id);

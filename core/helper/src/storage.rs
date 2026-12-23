@@ -30,7 +30,7 @@ fn system_disk(d: &Value, all: &[Value]) -> bool {
     let disk = d["pkname"].as_str().or(d["name"].as_str()).unwrap_or("");
     all.iter().any(|x| {
         (x["name"] == disk || x["pkname"] == disk)
-            && (x["partuuid"].as_str().is_some_and(|u| u.to_lowercase().starts_with("4e55564f-5241-4f53-8000"))
+            && (common::hw::own_partition(x["name"].as_str().unwrap_or(""), x["partuuid"].as_str())
                 || mounts(x).iter().any(|m| ["/", "/boot", "/data", "/config", "/boot/efi", "[SWAP]"].contains(&m.as_str())))
     })
 }
@@ -204,10 +204,12 @@ mod tests {
             {"name":"mmcblk1","pkname":null,"mountpoints":[null]},
             {"name":"mmcblk1p5","pkname":"mmcblk1","partuuid":"4e55564f-5241-4f53-8000-00000000000d","mountpoints":[null]},
             {"name":"sda","pkname":null,"mountpoints":[null]},{"name":"sda1","pkname":"sda","partuuid":"1","mountpoints":["/media/x"]},
-            {"name":"sdb","pkname":null,"mountpoints":[null]},{"name":"sdb1","pkname":"sdb","partuuid":"2","mountpoints":["/data"]}]"#).unwrap();
+            {"name":"sdb","pkname":null,"mountpoints":[null]},{"name":"sdb1","pkname":"sdb","partuuid":"2","mountpoints":["/data"]},
+            {"name":"sdc","pkname":null,"mountpoints":[null]},{"name":"sdc5","pkname":"sdc","partuuid":"4e55564f-5241-4f53-8000-00000000000d","mountpoints":[null]}]"#).unwrap();
         let is = |n: &str| system_disk(all.iter().find(|d| d["name"] == n).unwrap(), &all);
         assert!(is("mmcblk1") && is("mmcblk1p5") && is("sdb") && is("sdb1"));
         assert!(!is("sda") && !is("sda1"));
+        assert!(!is("sdc5"), "another NuvoraOS card in a USB reader is an ordinary drive");
     }
     #[test]
     fn erase_needs_the_typed_name() {

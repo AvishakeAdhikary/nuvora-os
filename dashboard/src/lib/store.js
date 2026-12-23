@@ -11,9 +11,18 @@ export function toast(text, kind = "good") {
   setTimeout(() => (state.toasts = state.toasts.filter((x) => x.id !== t.id)), kind === "bad" ? 9000 : 4000);
 }
 
-let source;
+let source, wanted = false;
 const listeners = new Set();
-export function connect() {
+// Browsers allow six connections per server, and every event stream holds one. Without this, a
+// seventh tab would hang. A tab in the background gives its connection back and catches up later.
+document.addEventListener("visibilitychange", () => {
+  if (!wanted) return;
+  if (document.visibilityState === "visible") { if (!source) { open(); for (const f of listeners) f(); } } else shut();
+});
+export function connect() { wanted = true; if (document.visibilityState === "visible") open(); else refresh(); }
+export function disconnect() { wanted = false; shut(); }
+function shut() { source?.close(); source = null; }
+function open() {
   if (source) return;
   source = new EventSource("/api/events");
   source.onopen = () => { state.online = true; refresh(); };
@@ -21,7 +30,7 @@ export function connect() {
     state.online = false;
     // The browser gives up after a refused connection, for example once the session ended.
     if (source?.readyState === EventSource.CLOSED) {
-      disconnect();
+      shut();
       setTimeout(async () => { state.me = await get("me").catch(() => state.me); if (state.me?.user) connect(); }, 4000);
     }
   };
@@ -46,7 +55,6 @@ export function connect() {
     }
   });
 }
-export function disconnect() { source?.close(); source = null; }
 export async function refresh() {
   const quiet = (p) => get(p).catch(() => null);
   const [over, alerts, points, jobs] = await Promise.all([quiet("overview"), quiet("alerts"), quiet("history"), admin.value ? quiet("jobs") : []]);

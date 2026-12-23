@@ -106,7 +106,7 @@ async fn storage() -> R {
         for d in v.as_array_mut().into_iter().flatten() {
             let m = d["mountpoints"][0].as_str().map(str::to_owned);
             d["space"] = json!(m.and_then(|m| hw::space(m.as_ref())));
-            let system = d["partuuid"].as_str().is_some_and(|u| u.to_lowercase().starts_with("4e55564f-5241-4f53-8000"));
+            let system = hw::own_partition(d["name"].as_str().unwrap_or(""), d["partuuid"].as_str());
             d["system"] = json!(system);
             add(&mut d["children"]);
             if d["children"].as_array().into_iter().flatten().any(|c| c["system"] == true) {

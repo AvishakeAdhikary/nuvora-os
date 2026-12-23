@@ -23,7 +23,7 @@ for p in boot root data; do check "$p file system is clean" e2fsck -fn "$T/$p"; 
 
 # Boot files
 cat_ boot /extlinux/extlinux.conf > "$T/extlinux"
-check "extlinux points at slot a by PARTUUID" grep -q "root=PARTUUID=$ROOT_A_PARTUUID nuvora.slot=a" "$T/extlinux"
+check "extlinux points at slot a by PARTUUID" grep -q "root=/dev/disk/by-partuuid/$ROOT_A_PARTUUID nuvora.slot=a" "$T/extlinux"
 check "NPU overlay is applied at boot" grep -q "fdtoverlays .*rk3568-npu-enable.dtbo" "$T/extlinux"
 debugfs -R "dump /a/vmlinuz $T/vmlinuz" "$T/boot" 2>/dev/null; debugfs -R "dump /a/board.dtb $T/dtb" "$T/boot" 2>/dev/null
 debugfs -R "dump /a/dtbo/rk3568-npu-enable.dtbo $T/npu.dtbo" "$T/boot" 2>/dev/null; debugfs -R "dump /a/initrd.img $T/initrd" "$T/boot" 2>/dev/null
@@ -34,6 +34,7 @@ if fdtoverlay -i "$T/dtb" -o "$T/merged" "$T/npu.dtbo" 2>/dev/null; then
 else bad "NPU overlay applies to the device tree"; fi
 ( mkdir "$T/ird"; cd "$T/ird" || exit; gzip -dc "$T/initrd" 2>/dev/null | cpio -idm --quiet 2>/dev/null )
 check "initramfs has the slot script" test -f "$T/ird/scripts/local-premount/nuvora-slot"
+check "initramfs tells a card in a USB reader apart" test -f "$T/ird/etc/udev/rules.d/90-nuvora-other-card.rules"
 check "initramfs has the FAT driver" bash -c "find '$T/ird' -name 'vfat.ko*' | grep -q ."
 check "initramfs has boot-config" test -x "$T/ird/usr/lib/nuvora/boot-config"
 
@@ -68,7 +69,7 @@ for d, _, names in os.walk(sys.argv[1]):
 PY
 )
 if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
-for f in usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
+for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
 w=$R/etc/systemd/system
 for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done
 for u in smbd nmbd nfs-server mosquitto rknpu2; do check "$u is off by default" bash -c "! find '$w' -path '*wants/$u.service' | grep -q ."; done

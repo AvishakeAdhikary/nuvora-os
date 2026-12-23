@@ -13,5 +13,7 @@ for _ in $(seq 60); do
   fi
   sleep 2
 done
-echo "slot $slot did not become healthy; it stays on trial" >&2
+# Restarting uses up the trial starts, after which the initramfs returns to the previous slot.
+echo "slot $slot did not become healthy; restarting" >&2
+systemctl reboot || true
 exit 1

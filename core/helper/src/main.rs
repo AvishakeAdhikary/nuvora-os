@@ -30,7 +30,7 @@ fn subject(r: &Request) -> String {
     match r {
         AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. }
         | AppSettings { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } => format!("app {id}"),
-        DeploySet { .. } | DeployRemove { .. } | DeployAction { .. } => "deployments".into(),
+        DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
         Diagnose => "hardware".into(),
         Reboot | PowerOff => "power".into(),

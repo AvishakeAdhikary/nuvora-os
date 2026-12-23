@@ -54,6 +54,8 @@ jobs:
             .cargo-cache
             core/target
           key: build-${{ hashFiles('core/Cargo.lock', 'board/**/vendor.lock') }}-${{ github.run_id }}
+      - name: Update, rollback and forced failure on a loop disk
+        run: sudo bash tests/image/slots.sh out/bin/nuvora-helper
       - name: Boot the system in a container and test the API
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq systemd-container mtools >/dev/null

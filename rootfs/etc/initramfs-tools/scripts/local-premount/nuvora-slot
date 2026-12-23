@@ -8,11 +8,12 @@ for w in $(cat /proc/cmdline); do case $w in nuvora.slot=?) slot=${w#nuvora.slot
 part() { # partuuid -> device
   i=0
   while [ $i -lt 100 ]; do
-    for u in /sys/class/block/*/uevent; do
+    # Only the card this system started from. A copy in a USB reader has the same ids.
+    for u in /sys/class/block/${NUVORA_DISKS:-mmcblk*}/uevent; do
       if grep -qi "^PARTUUID=$1\$" "$u" 2>/dev/null; then d=${u%/uevent}; echo "/dev/${d##*/}"; return 0; fi
     done
     # Older kernels do not list PARTUUID there, so ask blkid as well.
-    d=$(blkid -t "PARTUUID=$1" -o device 2>/dev/null | head -n1)
+    d=$(blkid -t "PARTUUID=$1" -o device 2>/dev/null | grep "^/dev/${NUVORA_DISKS:-mmcblk}" | head -n1)
     [ -z "$d" ] || { echo "$d"; return 0; }
     i=$((i + 1)); sleep 0.1
   done
@@ -27,6 +28,18 @@ fi
 if b=$(part 4e55564f-5241-4f53-8000-000000000002) && mount -t ext4 -o rw "$b" /nvb; then
   trial='' tries=0 good=a
   . /nvb/slots
+  # Lets the owner switch versions from any PC: put use-other-version.txt on the NUVORA drive.
+  if [ -f /nvc/use-other-version.txt ]; then
+    rm -f /nvc/use-other-version.txt
+    if [ "$slot" = a ]; then other=b; else other=a; fi
+    if [ -f "/nvb/$other/vmlinuz" ]; then
+      echo "nuvora: switching to slot $other as asked"
+      /usr/lib/nuvora/boot-config /nvb "trial=$other" "good=$slot" tries=3
+      printf 'Switching to slot %s as asked\r\n' "$other" >> /nvc/boot-log.txt
+      umount /nvb; umount /nvc; sync; reboot -f
+    fi
+    printf 'There is no other version to switch to\r\n' >> /nvc/boot-log.txt
+  fi
   if [ -n "$trial" ] && [ "$slot" = "$trial" ]; then
     if [ "$tries" -gt 0 ]; then
       /usr/lib/nuvora/boot-config /nvb "tries=$((tries - 1))"

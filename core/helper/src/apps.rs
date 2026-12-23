@@ -29,9 +29,32 @@ fn save(id: &str, i: &Installed) -> Result<()> {
     util::save(&format!("apps/{id}.json"), i)
 }
 pub fn get(id: &str) -> Result<(App, Installed)> {
-    let app = App::load(id)?;
-    let inst = installed(id).with_context(|| format!("{} is not installed", app.name))?;
-    Ok((app, inst))
+    let inst = installed(id).with_context(|| format!("{id} is not installed"))?;
+    Ok((App::load_installed(id, &inst)?, inst))
+}
+/// Store the catalogue entry next to the release it belongs to.
+fn keep_manifest(app: &App) -> Result<()> {
+    util::write(&App::release_file(&app.id, &app.version), std::fs::read(App::catalogue_file(&app.id))?, 0o644)
+}
+/// After a system update: take over corrected settings for the version that is installed. A new
+/// version waits for the owner, except for apps that are part of the system image itself.
+fn refresh(id: &str) -> Result<()> {
+    let (Some(mut inst), Ok(new)) = (installed(id), App::load(id)) else { return Ok(()) };
+    if matches!(new.method, Method::System | Method::Builtin) && inst.version != new.version {
+        inst.version = new.version.clone();
+        save(id, &inst)?;
+    }
+    if inst.version == new.version {
+        keep_manifest(&new)?;
+    }
+    Ok(())
+}
+fn drop_units(app: &App) {
+    if app.method != Method::System {
+        for u in app.unit_names().into_iter().chain([app.target()]) {
+            let _ = std::fs::remove_file(Path::new(UNITS).join(u));
+        }
+    }
 }
 pub fn all_installed() -> Vec<(App, Installed)> {
     std::fs::read_dir(common::state_dir().join("system/apps"))
@@ -123,6 +146,11 @@ fn image_env(dir: &Path) -> BTreeMap<String, String> {
 
 /// At boot: recreate the units of every installed app.
 pub fn apply_all() -> Result<()> {
+    for id in all_installed().iter().map(|(a, _)| &a.id) {
+        if let Err(e) = refresh(id) {
+            eprintln!("{id}: {e:#}");
+        }
+    }
     for (app, inst) in all_installed() {
         if let Err(e) = write_units(&app, &inst) {
             eprintln!("{}: {e:#}", app.id);
@@ -182,6 +210,7 @@ pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -
     let inst = Installed { version: app.version.clone(), enabled: true, settings: clean(&app, settings), ..Default::default() };
     fetch(&app, p)?;
     prepare_data(&app)?;
+    keep_manifest(&app)?;
     save(id, &inst)?;
     if app.method == Method::System && id == "samba" || id == "nfs" {
         crate::storage::apply_shares(None)?;
@@ -468,11 +497,8 @@ pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
     let (app, _) = get(id)?;
     p.say("Stopping", None);
     stop(&app)?;
-    if app.method != Method::System {
-        for u in app.unit_names().into_iter().chain([app.target()]) {
-            let _ = std::fs::remove_file(Path::new(UNITS).join(u));
-        }
-    }
+    drop_units(&app);
+    prune_manifests(id, &[]);
     std::fs::remove_file(common::state_dir().join("system/apps").join(format!("{id}.json")))?;
     let _ = std::fs::remove_dir_all(common::run_dir().join("apps").join(id));
     p.say("Deleting files", None);
@@ -486,18 +512,21 @@ pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
 }
 
 pub fn update(id: &str, p: &mut Progress) -> Result<Value> {
-    let (app, mut inst) = get(id)?;
+    let (was, mut inst) = get(id)?;
+    let app = App::load(id)?;
     if inst.version == app.version {
         return Ok(json!({ "version": inst.version, "changed": false }));
     }
     need_space(&app)?;
     fetch(&app, p)?;
+    keep_manifest(&app)?;
     let old = inst.clone();
-    let running = is_active(&app);
+    let running = is_active(&was);
     inst.previous = Some(old.version.clone());
     inst.version = app.version.clone();
     p.say("Switching to the new version", Some(92));
-    stop(&app)?;
+    stop(&was)?;
+    drop_units(&was);
     // A copy of the data makes a failed update reversible even when the app changed its files.
     let snap = home(id).join("data-before-update");
     let _ = std::fs::remove_dir_all(&snap);
@@ -510,9 +539,11 @@ pub fn update(id: &str, p: &mut Progress) -> Result<Value> {
     if let Err(e) = r {
         p.say("The new version did not start; going back", None);
         stop(&app)?;
+        drop_units(&app);
         restore_snapshot(id)?;
         save(id, &old)?;
-        switch(&app, &old, running)?;
+        switch(&was, &old, running)?;
+        prune_manifests(id, &[&old.version, old.previous.as_deref().unwrap_or("")]);
         let _ = std::fs::remove_dir_all(home(id).join("releases").join(&app.version));
         return Err(e.context("the update was undone"));
     }
@@ -522,7 +553,16 @@ pub fn update(id: &str, p: &mut Progress) -> Result<Value> {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
+    prune_manifests(id, &[&inst.version, &old.version]);
     Ok(json!({ "version": inst.version, "changed": true }))
+}
+fn prune_manifests(id: &str, keep: &[&str]) {
+    let keep: Vec<PathBuf> = keep.iter().map(|v| App::release_file(id, v)).collect();
+    for e in std::fs::read_dir(common::state_dir().join("system/manifests")).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with(&format!("{id}@")) && !keep.contains(&e.path()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
 }
 fn switch(app: &App, inst: &Installed, run: bool) -> Result<()> {
     write_units(app, inst)?;
@@ -553,9 +593,11 @@ pub fn rollback(id: &str, p: &mut Progress) -> Result<()> {
     }
     p.say(format!("Going back to {old}"), None);
     stop(&app)?;
+    drop_units(&app);
     restore_snapshot(id)?;
     inst.version = old;
     save(id, &inst)?;
+    let app = App::load_installed(id, &inst)?;
     switch(&app, &inst, inst.enabled)
 }
 fn is_active(app: &App) -> bool {

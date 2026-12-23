@@ -8,6 +8,22 @@ use common::proto::{Action, Deployment};
 use serde::Deserialize;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Held while the list of deployments, the accounts in use or a runtime download change.
+/// Requests for one deployment already run one at a time; several deployments may run together.
+static LIST: Mutex<()> = Mutex::new(());
+static RUNTIMES: Mutex<()> = Mutex::new(());
+fn held(m: &'static Mutex<()>) -> std::sync::MutexGuard<'static, ()> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+fn put(name: &str, d: Option<&Deployment>) -> Result<()> {
+    let _l = held(&LIST);
+    let mut all = load();
+    all.retain(|x| x.name != name);
+    all.extend(d.cloned());
+    util::save("deployments.json", &all)
+}
 
 /// The accounts made by `scripts/app-users.py`.
 const FIRST_UID: u32 = 2300;
@@ -53,6 +69,7 @@ fn uid(name: &str) -> Result<u32> {
     if let Ok(t) = std::fs::read_to_string(&f) {
         return Ok(t.trim().parse()?);
     }
+    let _l = held(&LIST);
     let used: Vec<u32> = std::fs::read_dir(common::apps_dir())?
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path().join("uid")).ok()?.trim().parse().ok())
@@ -92,6 +109,7 @@ fn runtime_root(r: &Runtime) -> PathBuf {
 }
 fn ensure_runtime(r: &Runtime, p: &mut Progress) -> Result<()> {
     let dir = runtime_root(r);
+    let _l = held(&RUNTIMES);
     if dir.exists() {
         return Ok(());
     }
@@ -227,6 +245,10 @@ pub fn set(d: Deployment, zip: Option<String>, p: &mut Progress) -> Result<()> {
     } else {
         bail!("give a Git address or upload a ZIP file");
     }
+    if d.runtime == "static" {
+        // Caddy reads these files under its own account, and ZIP files can carry private modes.
+        util::run("chmod", &["-R", "u+rwX,go+rX", &n])?;
+    }
     let prev = h.join("src.previous");
     let _ = std::fs::remove_dir_all(&prev);
     if d.runtime == "static" {
@@ -245,20 +267,19 @@ pub fn set(d: Deployment, zip: Option<String>, p: &mut Progress) -> Result<()> {
         std::fs::rename(&src, &prev)?;
     }
     std::fs::rename(&new, &src)?;
-    let was = load();
+    let was = load().into_iter().find(|x| x.name == d.name);
     let result = (|| {
-        let mut all: Vec<_> = was.iter().filter(|x| x.name != d.name).cloned().collect();
-        all.push(d.clone());
-        util::save("deployments.json", &all)?;
+        put(&d.name, Some(&d))?;
         write_unit(&d)?;
         util::run("systemctl", &["daemon-reload"])?;
         if d.runtime == "static" {
             return sites::apply();
         }
         p.say("Building", None);
+        let since = format!("--since=@{}", std::time::UNIX_EPOCH.elapsed()?.as_secs());
         let b = format!("nuvora-build-{}.service", d.name);
         if util::run("systemctl", &["start", &b]).is_err() {
-            bail!("the build failed:\n{}", util::run("journalctl", &["-q", "-o", "cat", "-n", "30", "-u", &b])?.trim());
+            bail!("the build failed:\n{}", util::run("journalctl", &["-q", "-o", "cat", "-n", "30", &since, "-u", &b])?.trim());
         }
         p.say("Starting", None);
         util::run("systemctl", &["restart", &unit_name(&d.name)])?;
@@ -269,7 +290,7 @@ pub fn set(d: Deployment, zip: Option<String>, p: &mut Progress) -> Result<()> {
             }
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
-        bail!("nothing answered on port {}:\n{}", d.port, util::run("journalctl", &["-q", "-o", "cat", "-n", "20", "-u", &unit_name(&d.name)])?.trim())
+        bail!("nothing answered on port {}:\n{}", d.port, util::run("journalctl", &["-q", "-o", "cat", "-n", "20", &since, "-u", &unit_name(&d.name)])?.trim())
     })();
     if let Err(e) = result {
         // Put the last working version back.
@@ -277,8 +298,8 @@ pub fn set(d: Deployment, zip: Option<String>, p: &mut Progress) -> Result<()> {
             p.say("Going back to the previous version", None);
             let _ = std::fs::remove_dir_all(&src);
             std::fs::rename(&prev, &src)?;
-            util::save("deployments.json", &was)?;
-            if let Some(o) = was.iter().find(|o| o.name == d.name) {
+            put(&d.name, was.as_ref())?;
+            if let Some(o) = &was {
                 write_unit(o)?;
                 util::run("systemctl", &["daemon-reload"])?;
                 if o.runtime != "static" {
@@ -300,7 +321,7 @@ pub fn remove(name: &str) -> Result<()> {
     for u in [unit_name(name), format!("nuvora-build-{name}.service")] {
         let _ = std::fs::remove_file(Path::new(apps::UNITS).join(u));
     }
-    util::save("deployments.json", &load().into_iter().filter(|d| d.name != name).collect::<Vec<_>>())?;
+    put(name, None)?;
     std::fs::remove_dir_all(home(name))?;
     util::run("systemctl", &["daemon-reload"])?;
     sites::apply()?;

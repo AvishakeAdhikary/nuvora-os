@@ -327,6 +327,11 @@ pub fn kernel() -> Option<String> {
     read("/proc/sys/kernel/osrelease")
 }
 /// Running slot from the kernel command line.
+/// Whether a partition is one of ours on the card this system started from. Another NuvoraOS card
+/// in a USB reader has the same ids but is an ordinary drive, so its files can be rescued.
+pub fn own_partition(name: &str, partuuid: Option<&str>) -> bool {
+    name.starts_with("mmcblk") && partuuid.is_some_and(|u| u.to_lowercase().starts_with("4e55564f-5241-4f53-8000"))
+}
 pub fn slot() -> Option<String> {
     read("/proc/cmdline")?.split_whitespace().find_map(|w| w.strip_prefix("nuvora.slot=")).map(str::to_owned)
 }

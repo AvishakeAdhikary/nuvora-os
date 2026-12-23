@@ -1,0 +1,3 @@
+# Every NuvoraOS card has the same partition ids. A card in a USB reader must never be taken for the
+# one this system runs from, so it loses the usual links and gets /dev/disk/nuvora-other/ instead.
+ACTION!="remove", SUBSYSTEM=="block", ENV{DEVTYPE}=="partition", KERNEL!="mmcblk*", ENV{ID_PART_ENTRY_UUID}=="4e55564f-5241-4f53-8000-*", SYMLINK="disk/nuvora-other/$kernel"
