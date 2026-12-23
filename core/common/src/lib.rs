@@ -1,0 +1,54 @@
+//! Types shared by the API service, the privileged helper and the diagnostics tool.
+pub mod hw;
+pub mod manifest;
+pub mod proto;
+
+use std::path::PathBuf;
+
+/// Directory from an environment variable, or the path used on the device. Tests override these.
+fn dir(var: &str, default: &str) -> PathBuf {
+    std::env::var_os(var).map(PathBuf::from).unwrap_or_else(|| default.into())
+}
+/// Core state on the data partition.
+pub fn state_dir() -> PathBuf {
+    dir("NUVORA_STATE", "/data/nuvora")
+}
+/// Installed apps and their data.
+pub fn apps_dir() -> PathBuf {
+    dir("NUVORA_APPS", "/data/apps")
+}
+/// Files shipped in the system image: app manifests and the dashboard.
+pub fn share_dir() -> PathBuf {
+    dir("NUVORA_SHARE", "/usr/share/nuvora")
+}
+/// Media library shared by apps.
+pub fn media_dir() -> PathBuf {
+    dir("NUVORA_MEDIA", "/data/media")
+}
+pub fn run_dir() -> PathBuf {
+    dir("NUVORA_RUN", "/run/nuvora")
+}
+pub fn helper_socket() -> PathBuf {
+    run_dir().join("helper.sock")
+}
+
+/// Tell systemd that a `Type=notify` service is ready.
+pub fn notify_ready() {
+    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else { return };
+    let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() else { return };
+    let name = path.to_string_lossy();
+    if let Some(abs) = name.strip_prefix('@') {
+        use std::os::linux::net::SocketAddrExt;
+        if let Ok(addr) = std::os::unix::net::SocketAddr::from_abstract_name(abs) {
+            let _ = sock.send_to_addr(b"READY=1", &addr);
+        }
+    } else {
+        let _ = sock.send_to(b"READY=1", &*name);
+    }
+}
+
+/// Values from `/etc/nuvora-release`.
+pub fn release(key: &str) -> Option<String> {
+    let text = std::fs::read_to_string(dir("NUVORA_RELEASE", "/etc/nuvora-release")).ok()?;
+    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::to_owned)
+}

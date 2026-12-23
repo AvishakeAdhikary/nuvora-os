@@ -1,0 +1,17 @@
+#!/bin/bash
+# Mark the running slot as good once the essentials work.
+set -euo pipefail
+slot=$(grep -oP 'nuvora\.slot=\K[ab]' /proc/cmdline)
+trial=''
+. /boot/slots
+[ "$trial" = "$slot" ] || exit 0
+for _ in $(seq 60); do
+  if mountpoint -q /data && systemctl is-active -q nuvora-helper ssh systemd-networkd \
+     && curl -fsS -m 3 -o /dev/null http://127.0.0.1/api/health; then
+    /usr/lib/nuvora/boot-config /boot "default=$slot" "good=$slot" trial= tries=0
+    echo "slot $slot is healthy and is now the default"; exit 0
+  fi
+  sleep 2
+done
+echo "slot $slot did not become healthy; it stays on trial" >&2
+exit 1

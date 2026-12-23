@@ -1,0 +1,12 @@
+[Unit]
+Description=Write the boot log to the configuration drive
+After=nuvorad.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 5
+ExecStart=/usr/lib/nuvora/boot-log
+
+[Install]
+WantedBy=multi-user.target

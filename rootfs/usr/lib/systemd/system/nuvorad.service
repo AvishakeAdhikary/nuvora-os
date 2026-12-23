@@ -1,0 +1,39 @@
+[Unit]
+Description=NuvoraOS API and dashboard
+Requires=nuvorad.socket nuvora-helper.service
+After=nuvorad.socket nuvora-helper.service nuvora-boot-setup.service
+RequiresMountsFor=/data
+
+[Service]
+Type=notify
+User=nuvora
+Group=nuvora
+SupplementaryGroups=systemd-journal media
+UMask=0002
+ExecStart=/usr/lib/nuvora/nuvorad
+Restart=on-failure
+RestartSec=2
+MemoryMax=256M
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/data/nuvora/state /data/media -/media
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

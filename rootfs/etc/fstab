@@ -1,0 +1,4 @@
+PARTUUID=4e55564f-5241-4f53-8000-000000000001 /config vfat noatime,umask=0077,nofail,x-systemd.device-timeout=10s 0 0
+PARTUUID=4e55564f-5241-4f53-8000-000000000002 /boot ext4 noatime 0 2
+PARTUUID=4e55564f-5241-4f53-8000-00000000000d /data ext4 noatime,commit=30 0 2
+/data/log/journal /var/log/journal none bind,x-systemd.requires-mounts-for=/data 0 0

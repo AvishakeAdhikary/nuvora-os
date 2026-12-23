@@ -1,0 +1,16 @@
+[Unit]
+Description=NuvoraOS boot setup
+DefaultDependencies=no
+RequiresMountsFor=/data /config
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=basic.target network-pre.target systemd-networkd.service ssh.service shutdown.target
+Wants=network-pre.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/nuvora/boot-setup
+
+[Install]
+WantedBy=basic.target

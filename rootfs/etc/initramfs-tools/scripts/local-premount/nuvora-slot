@@ -1,0 +1,45 @@
+#!/bin/sh
+# Count trial boots of a new system slot and go back to the previous one when they run out.
+# Also leaves a marker on the FAT drive, because this board is often used without a console.
+PREREQ=""
+case "$1" in prereqs) echo "$PREREQ"; exit 0 ;; esac
+slot=a
+for w in $(cat /proc/cmdline); do case $w in nuvora.slot=?) slot=${w#nuvora.slot=} ;; esac; done
+part() { # partuuid -> device
+  i=0
+  while [ $i -lt 100 ]; do
+    for u in /sys/class/block/*/uevent; do
+      if grep -qi "^PARTUUID=$1\$" "$u" 2>/dev/null; then d=${u%/uevent}; echo "/dev/${d##*/}"; return 0; fi
+    done
+    # Older kernels do not list PARTUUID there, so ask blkid as well.
+    d=$(blkid -t "PARTUUID=$1" -o device 2>/dev/null | head -n1)
+    [ -z "$d" ] || { echo "$d"; return 0; }
+    i=$((i + 1)); sleep 0.1
+  done
+  return 1
+}
+mkdir -p /nvb /nvc
+modprobe -q vfat; modprobe -q nls_cp437; modprobe -q nls_ascii; modprobe -q nls_iso8859-1
+if c=$(part 4e55564f-5241-4f53-8000-000000000001) && mount -t vfat -o rw "$c" /nvc 2>/dev/null; then
+  [ ! -f /nvc/boot-log.txt ] || mv -f /nvc/boot-log.txt /nvc/boot-log-previous.txt
+  printf 'Stage 1 of 3: kernel and initramfs started, slot %s\r\n' "$slot" > /nvc/boot-log.txt
+fi
+if b=$(part 4e55564f-5241-4f53-8000-000000000002) && mount -t ext4 -o rw "$b" /nvb; then
+  trial='' tries=0 good=a
+  . /nvb/slots
+  if [ -n "$trial" ] && [ "$slot" = "$trial" ]; then
+    if [ "$tries" -gt 0 ]; then
+      /usr/lib/nuvora/boot-config /nvb "tries=$((tries - 1))"
+      echo "nuvora: trial boot of slot $slot, $((tries - 1)) left"
+    else
+      echo "nuvora: slot $slot never became healthy, returning to slot $good"
+      /usr/lib/nuvora/boot-config /nvb "default=$good" trial= tries=0
+      [ ! -f /nvc/boot-log.txt ] || printf 'Slot %s failed; returning to slot %s\r\n' "$slot" "$good" >> /nvc/boot-log.txt
+      echo "$slot" > /nvb/failed-slot
+      umount /nvb; umount /nvc 2>/dev/null; sync; reboot -f
+    fi
+  fi
+  umount /nvb
+fi
+umount /nvc 2>/dev/null
+exit 0

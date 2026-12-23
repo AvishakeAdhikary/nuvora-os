@@ -1,0 +1,11 @@
+[Unit]
+Description=Mark the running system slot as good
+RequiresMountsFor=/boot
+After=nuvorad.service ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nuvora/boot-ok
+
+[Install]
+WantedBy=multi-user.target

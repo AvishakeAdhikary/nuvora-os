@@ -1,0 +1,54 @@
+//! Core state: one SQLite file.
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Serialize, de::DeserializeOwned};
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub struct Db(Mutex<Connection>);
+
+pub fn now() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL, hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER NOT NULL, seen INTEGER NOT NULL, agent TEXT NOT NULL, address TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, who TEXT NOT NULL, address TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS documents(collection TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(collection, key));
+";
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Db> {
+        let c = Connection::open(path)?;
+        // WAL with normal sync keeps writes to the SD card low.
+        c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-1024;")?;
+        c.execute_batch(SCHEMA)?;
+        Ok(Db(Mutex::new(c)))
+    }
+    pub fn lock(&self) -> MutexGuard<'_, Connection> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
+        self.lock()
+            .query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get::<_, String>(0))
+            .optional()
+            .ok()
+            .flatten()
+            .and_then(|v| serde_json::from_str(&v).ok())
+            .unwrap_or_default()
+    }
+    pub fn set<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
+        self.lock().execute("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![key, serde_json::to_string(value)?])?;
+        Ok(())
+    }
+    pub fn audit(&self, who: &str, address: &str, action: &str, status: u16) {
+        let c = self.lock();
+        let _ = c.execute("INSERT INTO audit(time,who,address,action,status) VALUES(?1,?2,?3,?4,?5)", params![now(), who, address, action, status]);
+        let _ = c.execute("DELETE FROM audit WHERE id <= (SELECT max(id) FROM audit) - 5000", []);
+    }
+}

@@ -1,0 +1,64 @@
+#!/bin/bash
+# Offline checks on a finished image. Uses no mounts, so it runs anywhere with e2fsprogs and mtools.
+. "$(dirname "$0")/../../build/lib.sh"
+IMG=${1:-$OUT/nuvoraos-$VERSION-$BOARD.img}; T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+fail=0
+ok() { echo "PASS  $1"; }
+bad() { echo "FAIL  $1"; fail=1; }
+check() { local n=$1; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
+part() { dd if="$IMG" of="$T/$1" bs=1M skip="$2" count="$3" conv=sparse status=none; }
+c=$FIRST_PART_MIB; b=$((c + CONFIG_MIB)); ra=$((b + BOOT_MIB)); d=$((ra + 2 * ROOT_MIB))
+part config "$c" "$CONFIG_MIB"; part boot "$b" "$BOOT_MIB"; part root "$ra" "$ROOT_MIB"; part data "$d" "$DATA_MIB"
+cat_() { debugfs -R "cat $2" "$T/$1" 2>/dev/null; }
+has() { debugfs -R "stat $2" "$T/$1" 2>/dev/null | grep -q Inode; }
+
+# Bootloader and partitions
+dpkg-deb -x "$CACHE/vendor/u-boot.deb" "$T/uboot"
+same() { cmp -n "$(stat -c%s "$1")" "$1" <(dd if="$IMG" bs=512 skip="$2" count=$(( $(stat -c%s "$1") / 512 + 1 )) status=none); }
+check "idbloader at sector $IDBLOADER_SECTOR matches the pinned package" same "$T/uboot/$UBOOT_DIR/idbloader.img" "$IDBLOADER_SECTOR"
+check "U-Boot at sector $UBOOT_SECTOR matches the pinned package" same "$T/uboot/$UBOOT_DIR/u-boot.itb" "$UBOOT_SECTOR"
+check "partition table is valid" sfdisk --verify "$IMG"
+check "boot partition has the bootable attribute" bash -c "sfdisk --part-attrs '$IMG' 2 | grep -q LegacyBIOSBootable"
+for p in boot root data; do check "$p file system is clean" e2fsck -fn "$T/$p"; done
+
+# Boot files
+cat_ boot /extlinux/extlinux.conf > "$T/extlinux"
+check "extlinux points at slot a by PARTUUID" grep -q "root=PARTUUID=$ROOT_A_PARTUUID nuvora.slot=a" "$T/extlinux"
+check "NPU overlay is applied at boot" grep -q "fdtoverlays .*rk3568-npu-enable.dtbo" "$T/extlinux"
+debugfs -R "dump /a/vmlinuz $T/vmlinuz" "$T/boot" 2>/dev/null; debugfs -R "dump /a/board.dtb $T/dtb" "$T/boot" 2>/dev/null
+debugfs -R "dump /a/dtbo/rk3568-npu-enable.dtbo $T/npu.dtbo" "$T/boot" 2>/dev/null; debugfs -R "dump /a/initrd.img $T/initrd" "$T/boot" 2>/dev/null
+check "kernel is an uncompressed ARM64 Image" test "$(dd if="$T/vmlinuz" bs=1 skip=56 count=4 status=none)" = "ARMd"
+check "device tree is for the ZERO 3E" bash -c "fdtget '$T/dtb' / compatible | grep -q 'radxa,zero-3e\|radxa,zero3'"
+if fdtoverlay -i "$T/dtb" -o "$T/merged" "$T/npu.dtbo" 2>/dev/null; then
+  check "NPU node is enabled after the overlay" test "$(fdtget "$T/merged" /npu@fde40000 status)" = okay
+else bad "NPU overlay applies to the device tree"; fi
+( mkdir "$T/ird"; cd "$T/ird" || exit; gzip -dc "$T/initrd" 2>/dev/null | cpio -idm --quiet 2>/dev/null )
+check "initramfs has the slot script" test -f "$T/ird/scripts/local-premount/nuvora-slot"
+check "initramfs has the FAT driver" bash -c "find '$T/ird' -name 'vfat.ko*' | grep -q ."
+check "initramfs has boot-config" test -x "$T/ird/usr/lib/nuvora/boot-config"
+
+# Root file system
+debugfs -R "ls -p /" "$T/root" >/dev/null 2>&1
+mkdir "$T/r"; debugfs -R "rdump /etc /usr $T/r" "$T/root" >/dev/null 2>&1 || true
+[ -d "$T/r/etc" ] || { debugfs -R "rdump /etc $T/r" "$T/root" >/dev/null 2>&1; debugfs -R "rdump /usr $T/r" "$T/root" >/dev/null 2>&1; }
+R=$T/r
+check "no account has a password" bash -c "! awk -F: '\$2 !~ /^(\\*|!|!\\*|!!)\$/' '$R/etc/shadow' | grep -q ."
+check "no vendor default accounts" bash -c "! grep -Eq '^(radxa|rock):' '$R/etc/passwd'"
+check "no SSH host keys in the image" bash -c "! ls '$R'/etc/ssh/ssh_host_* 2>/dev/null | grep -q ."
+check "machine-id is empty" test ! -s "$R/etc/machine-id"
+for p in docker.io docker-ce containerd qemu-user qemu-user-static proot box64 xserver-xorg xserver-xorg-core kde-plasma-desktop sddm plasma-desktop; do
+  if grep -q "^$p " "$R/usr/share/nuvora/packages.txt"; then bad "package $p must not be installed"; fi
+done; ok "scanned for Docker, emulators and desktop packages"
+check "all packages are arm64 or arch-independent" bash -c "! grep -vE ' (arm64|all)\$' '$R/usr/share/nuvora/packages.txt' | grep -q ."
+foreign=$(find "$R/usr" -type f -size +64c -print0 | xargs -0 -P4 -n400 sh -c '
+  for f; do h=$(dd if="$f" bs=20 count=1 2>/dev/null | od -An -tx1 | tr -d " \n"); case $h in 7f454c46*) case $h in 7f454c46??????????????????????????????b700) ;; *) echo "$f" ;; esac ;; esac; done' sh | head)
+if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
+for f in usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
+w=$R/etc/systemd/system
+for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done
+for u in smbd nmbd nfs-server mosquitto rknpu2; do check "$u is off by default" bash -c "! find '$w' -path '*wants/$u.service' | grep -q ."; done
+mdir -i "$T/config" -b :: > "$T/fat"; check "FAT partition has the settings files" bash -c "grep -qi nuvora.txt '$T/fat' && grep -qi authorized_keys.txt '$T/fat'"
+used=$(dumpe2fs -h "$T/root" 2>/dev/null | awk -F: '/^Block count/{b=$2}/^Free blocks/{f=$2}/^Block size/{s=$2}END{printf "%d", (b-f)*s/1048576}')
+echo "INFO  root slot uses $used of $ROOT_MIB MiB"
+check "root slot has 25% spare" test "$used" -lt $((ROOT_MIB * 3 / 4))
+exit $fail

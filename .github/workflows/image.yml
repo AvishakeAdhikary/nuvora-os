@@ -1,0 +1,69 @@
+name: image
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+concurrency: { group: image, cancel-in-progress: true }
+permissions: { contents: read }
+jobs:
+  image:
+    # Native ARM64. Nothing in this project is built or tested under emulation.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            cache
+            .cargo-cache
+            core/target
+          key: build-${{ hashFiles('core/Cargo.lock', 'board/**/vendor.lock') }}-${{ github.run_id }}
+          restore-keys: |
+            build-${{ hashFiles('core/Cargo.lock', 'board/**/vendor.lock') }}-
+            build-
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Dashboard
+        run: |
+          if [ -f dashboard/package.json ]; then cd dashboard && npm ci && npm run build
+          else mkdir -p dashboard/dist && echo '<!doctype html><html><title>NuvoraOS</title></html>' > dashboard/dist/index.html; fi
+      - name: Core (Debian 12, so it matches the image)
+        run: |
+          mkdir -p .cargo-cache out/bin
+          docker run --rm -v "$PWD:/src" -v "$PWD/.cargo-cache:/usr/local/cargo/registry" -w /src/core rust:1-bookworm \
+            sh -c 'apt-get update -qq && apt-get install -y -qq zstd openssh-client >/dev/null && cargo test --release --locked --workspace && cargo build --release --locked'
+          sudo cp core/target/release/{nuvorad,nuvora-helper,nuvora-diag} out/bin/
+      - name: Image
+        run: |
+          printf '%s' "$KEY" > /tmp/key.pem
+          docker run --rm --privileged -v "$PWD:/src" -v /tmp/key.pem:/key.pem:ro -w /src -e SIGNING_KEY=/key.pem -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends mmdebstrap curl ca-certificates cpp device-tree-compiler e2fsprogs dosfstools mtools fdisk \
+              xz-utils zstd jq openssl python3 cpio >/dev/null && bash build/build.sh && bash tests/image/verify.sh'
+          rm -f /tmp/key.pem
+        env: { KEY: "${{ secrets.UPDATE_SIGNING_KEY }}" }
+      - name: Boot the system in a container and test the API
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq systemd-container mtools >/dev/null
+          sudo bash tests/container/boot.sh up
+          IP=$(sudo bash tests/container/boot.sh ip); echo "IP=$IP" >> "$GITHUB_ENV"
+          sleep 3
+          CODE=$(sudo cat /var/tmp/nuvora-container/data/nuvora/state/setup-code)
+          python3 tests/container/api.py --base "http://$IP" --state /tmp/session --code "$CODE" basic
+      - name: Logs
+        if: failure()
+        run: |
+          sudo journalctl -D /var/tmp/nuvora-container/data/log/journal --no-pager -n 300 -o short-monotonic || true
+          sudo journalctl -u nuvora-nspawn --no-pager -n 60 || true
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: nuvoraos
+          path: |
+            out/*.img.xz
+            out/*.update
+            out/SHA256SUMS
+            out/packages.txt
+          compression-level: 0
+          retention-days: 14

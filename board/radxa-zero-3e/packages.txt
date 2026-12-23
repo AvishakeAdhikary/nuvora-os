@@ -1,0 +1,62 @@
+# Base system
+systemd
+systemd-sysv
+systemd-resolved
+systemd-timesyncd
+systemd-zram-generator
+libpam-systemd
+dbus
+udev
+kmod
+busybox
+initramfs-tools
+tzdata
+ca-certificates
+sudo
+openssh-server
+nftables
+iproute2
+iputils-ping
+ethtool
+curl
+jq
+less
+nano
+procps
+psmisc
+usbutils
+util-linux
+fdisk
+e2fsprogs
+dosfstools
+exfatprogs
+ntfs-3g
+btrfs-progs
+smartmontools
+xz-utils
+zstd
+zip
+git
+# App runtime: container images are unpacked once and run by systemd, with no daemon
+skopeo
+umoci
+# Network tools used by the dashboard
+traceroute
+bind9-dnsutils
+nmap
+iperf3
+whois
+# Built-in services, installed disabled
+samba
+nfs-kernel-server
+syncthing
+qbittorrent-nox
+mosquitto
+mosquitto-clients
+aria2
+# Graphics libraries for the GPU test
+libdrm2
+libegl1
+libgles2
+libgbm1
+libgl1-mesa-dri

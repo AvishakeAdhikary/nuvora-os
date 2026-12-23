@@ -1,0 +1,171 @@
+//! NuvoraOS API and dashboard. Runs without privileges; anything that needs root goes to
+//! `nuvora-helper` as one of the requests in `common::proto`.
+mod ai;
+mod apps;
+mod auth;
+mod db;
+mod files;
+mod jobs;
+mod logs;
+mod mcp;
+mod metrics;
+mod nettools;
+mod network;
+mod platform;
+mod routines;
+mod share;
+mod system;
+mod terminal;
+
+use anyhow::Result;
+use axum::extract::Request;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::middleware::Next;
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::{Json, Router, middleware, routing::get};
+use common::proto;
+use serde_json::{Value, json};
+use std::os::fd::FromRawFd;
+use std::sync::Arc;
+use tower_http::services::{ServeDir, ServeFile};
+
+pub struct App {
+    pub db: db::Db,
+    pub metrics: metrics::Metrics,
+    pub jobs: jobs::Jobs,
+    pub limits: auth::Limits,
+    pub rooms: share::Rooms,
+    pub http: reqwest::Client,
+}
+pub type S = axum::extract::State<Arc<App>>;
+
+/// An error shown to the user as a plain message.
+#[derive(Debug)]
+pub struct E(pub StatusCode, pub String);
+impl<T: Into<anyhow::Error>> From<T> for E {
+    fn from(e: T) -> E {
+        E(StatusCode::BAD_REQUEST, format!("{:#}", e.into()))
+    }
+}
+impl IntoResponse for E {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+pub type R = Result<Json<Value>, E>;
+pub fn ok() -> R {
+    Ok(Json(json!({ "ok": true })))
+}
+pub fn not_found(what: &str) -> E {
+    E(StatusCode::NOT_FOUND, format!("{what} was not found"))
+}
+
+/// Ask the helper and wait without blocking the server.
+pub async fn helper(req: proto::Request) -> Result<Value> {
+    tokio::task::spawn_blocking(move || proto::call(&req, |_, _| ())).await?
+}
+/// Run a program with fixed arguments and a time limit.
+pub async fn command(program: &str, args: &[&str], seconds: u64) -> Result<std::process::Output> {
+    let c = tokio::process::Command::new(program).args(args).env("LC_ALL", "C").kill_on_drop(true).stdin(std::process::Stdio::null()).output();
+    Ok(tokio::time::timeout(std::time::Duration::from_secs(seconds), c).await.map_err(|_| anyhow::anyhow!("{program} took too long"))??)
+}
+
+async fn headers(req: Request, next: Next) -> Response {
+    let mut r = next.run(req).await;
+    let h = r.headers_mut();
+    let set = |h: &mut axum::http::HeaderMap, k, v| {
+        if !h.contains_key(&k) {
+            h.insert(k, HeaderValue::from_static(v));
+        }
+    };
+    set(h, header::CONTENT_SECURITY_POLICY, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    set(h, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(h, header::REFERRER_POLICY, "no-referrer");
+    set(h, header::X_FRAME_OPTIONS, "DENY");
+    r
+}
+
+/// Caddy cannot use port 80, so send requests for its host names to HTTPS from here.
+async fn sites(req: Request, next: Next) -> Response {
+    let via_proxy = req.headers().contains_key("x-forwarded-for");
+    if let (false, Some(host)) = (via_proxy, req.headers().get(header::HOST).and_then(|h| h.to_str().ok())) {
+        if let Some(name) = host.split(':').next().filter(|h| h.contains('.') && platform::https_host(h)) {
+            return Redirect::temporary(&format!("https://{name}{}", req.uri())).into_response();
+        }
+    }
+    next.run(req).await
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    let web = common::share_dir().join("dashboard");
+    let api = Router::new()
+        .route("/health", get(|| async { Json(json!({ "ok": true, "version": common::release("NUVORA_VERSION") })) }))
+        .merge(auth::routes())
+        .merge(system::routes())
+        .merge(apps::routes())
+        .merge(files::routes())
+        .merge(logs::routes())
+        .merge(network::routes())
+        .merge(nettools::routes())
+        .merge(platform::routes())
+        .merge(ai::routes())
+        .merge(routines::routes())
+        .merge(share::routes())
+        .merge(terminal::routes())
+        .merge(jobs::routes())
+        .fallback(|| async { not_found("that API address") })
+        .layer(middleware::from_fn_with_state(app.clone(), auth::gate));
+    Router::new()
+        .nest("/api", api)
+        .merge(mcp::routes())
+        .merge(ai::public_routes())
+        .merge(platform::public_routes())
+        .fallback_service(ServeDir::new(&web).precompressed_gzip().fallback(ServeFile::new(web.join("index.html"))))
+        .layer(middleware::from_fn(headers))
+        .layer(middleware::from_fn(sites))
+        .with_state(app)
+}
+
+pub fn build(db: db::Db) -> Result<Arc<App>> {
+    Ok(Arc::new(App {
+        db,
+        metrics: Default::default(),
+        jobs: Default::default(),
+        limits: Default::default(),
+        rooms: Default::default(),
+        http: reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(std::time::Duration::from_secs(10)).build()?,
+    }))
+}
+
+fn listener() -> Result<std::net::TcpListener> {
+    // Socket passed by systemd (sd_listen_fds protocol).
+    if std::env::var("LISTEN_PID").ok().and_then(|p| p.parse().ok()) == Some(std::process::id()) {
+        return Ok(unsafe { std::net::TcpListener::from_raw_fd(3) });
+    }
+    let addr = std::env::var("NUVORA_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
+    Ok(std::net::TcpListener::bind(addr)?)
+}
+
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let dir = common::state_dir().join("state");
+    std::fs::create_dir_all(&dir)?;
+    let app = build(db::Db::open(&dir.join("nuvora.db"))?)?;
+    tokio::spawn(metrics::sampler(app.clone()));
+    tokio::spawn(jobs::scheduler(app.clone()));
+    let l = listener()?;
+    l.set_nonblocking(true)?;
+    let l = tokio::net::TcpListener::from_std(l)?;
+    common::notify_ready();
+    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    let service = router(app).into_make_service_with_connect_info::<std::net::SocketAddr>();
+    // Open event streams would hold a graceful stop forever, so stop as soon as we are asked to.
+    tokio::select! {
+        r = axum::serve(l, service) => r?,
+        _ = term.recv() => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

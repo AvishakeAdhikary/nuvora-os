@@ -1,0 +1,13 @@
+[Unit]
+Description=Create the persistent journal directory
+DefaultDependencies=no
+RequiresMountsFor=/data
+Before=var-log-journal.mount systemd-journal-flush.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/install -d -m 2755 -g systemd-journal /data/log/journal
+
+[Install]
+RequiredBy=var-log-journal.mount

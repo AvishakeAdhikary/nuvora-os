@@ -1,0 +1,16 @@
+#!/bin/bash
+# Leave a readable record of this boot on the FAT drive. Contains no secrets or keys.
+L=/config/boot-log.txt
+mountpoint -q /config || exit 0
+{
+  echo "Stage 3 of 3: running"
+  . /etc/nuvora-release
+  echo "NuvoraOS $NUVORA_VERSION ($NUVORA_COMMIT), $(grep -o 'nuvora.slot=.' /proc/cmdline)"
+  echo "Kernel $(uname -r), up $(cut -d. -f1 /proc/uptime) s"
+  echo "Memory: $(awk '/MemTotal/{print int($2/1024)" MB"}' /proc/meminfo)"
+  echo; echo "Network:"; ip -br address
+  echo; echo "Failed services:"; systemctl --failed --no-legend --plain || true
+  echo; echo "Boot time:"; systemd-analyze 2>/dev/null || true
+  echo; echo "Kernel warnings:"; dmesg --level=emerg,alert,crit,err 2>/dev/null | tail -n 60
+} 2>&1 | sed 's/$/\r/' >> "$L"
+sync

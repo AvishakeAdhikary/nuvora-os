@@ -1,0 +1,13 @@
+# name version sha256 licence url
+linux-image 6.1.84-10 9c685954f65735a2ee4f778984ff59014313a4b5a04b1e8a7dd7e1687cc9707b GPL-2.0 https://github.com/radxa-pkg/linux-rk2410-nocsf/releases/download/6.1.84-10/linux-image-6.1.84-10-rk2410-nocsf_6.1.84-10_arm64.deb
+linux-headers 6.1.84-10 7c6db6d5191dd9e4167afa54918eab5684394b4df324e213d368cc673b134700 GPL-2.0 https://github.com/radxa-pkg/linux-rk2410-nocsf/releases/download/6.1.84-10/linux-headers-6.1.84-10-rk2410-nocsf_6.1.84-10_arm64.deb
+u-boot 2017.09-51 6c2460ee576de7c177cda46326caa1737bf8d063d6a3bf2cfce521db7f36744a GPL-2.0+Rockchip-blobs https://github.com/radxa-pkg/u-boot-rk2410/releases/download/2017.09-51/u-boot-rk2410_2017.09-51-f7a5177_arm64.deb
+radxa-overlays 0.1.27 2428972525b55c5a666fe54de90bb028debddd5bea90e2682c0581d19d07bb01 GPL-2.0 https://github.com/radxa-pkg/radxa-overlays/releases/download/0.1.27/radxa-overlays-dkms_0.1.27_all.deb
+librga2 2.2.0-1 ca4f18666f6c5d5290c7e41e5901350ecf76530f24364e37b81fa6be4ab5f344 Apache-2.0 https://radxa-repo.github.io/rk3566-bookworm/pool/main/libr/librga/librga2_2.2.0-1_arm64.deb
+librockchip-mpp1 1.5.0-1 6a00cd23eb8ac59bc0e338ad0f88d61757a16c95d183b2983c86535e2a0fd378 Apache-2.0 https://radxa-repo.github.io/rk3566-bookworm/pool/main/m/mpp/librockchip-mpp1_1.5.0-1_arm64.deb
+librockchip-vpu0 1.5.0-1 6219b9b5ea93b8fc8d3fe473335cd5b44d658c152c28718c9728b33476f6bc88 Apache-2.0 https://radxa-repo.github.io/rk3566-bookworm/pool/main/m/mpp/librockchip-vpu0_1.5.0-1_arm64.deb
+rockchip-mpp-demos 1.5.0-1 6c4a93716a5746cebaa087d4c286f427950e34646a926f16d017552e2e09700b Apache-2.0 https://radxa-repo.github.io/rk3566-bookworm/pool/main/m/mpp/rockchip-mpp-demos_1.5.0-1_arm64.deb
+rockchip-udev 0.4.2-5 d5c4b2fc6bca3c780465c6119dc27e10076239937a1b77d788b00229aeb67601 GPL-2.0 https://radxa-repo.github.io/rk3566-bookworm/pool/main/r/rockchip-prebuilt/rockchip-udev_0.4.2-linux-6.1-stan-rkr4-5_all.deb
+radxa-udev 0.1.4 8d1b139de1384a13d6be30ded11fb937e9749002f1237d07fc41789b6964639f GPL-3.0 https://radxa-repo.github.io/bookworm/pool/main/r/radxa-udev/radxa-udev_0.1.4_all.deb
+rknpu2 2.3.0-1 d707862c30b87fbb827406f8416b9c53b5bc249094c619718a37749d10c491bf RKNN-SDK-proprietary https://radxa-repo.github.io/bookworm/pool/main/r/rknn2/rknpu2-rk356x_2.3.0-1_arm64.deb
+rknn-model-zoo 1.6.0-1 1adbccec04572e742884caa155b4b59f7794b4194eae14717cabb5a0b13cc509 GPL-3.0+AGPL-3.0-weights https://radxa-repo.github.io/bookworm/pool/main/r/rknn-model-zoo/rknn-model-zoo-rk3566_1.6.0-1_all.deb

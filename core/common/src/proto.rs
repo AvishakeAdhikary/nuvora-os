@@ -1,0 +1,215 @@
+//! Requests the API service may send to the root helper. This list is the whole interface:
+//! the helper has no way to run a command supplied by a client.
+use crate::manifest::Installed;
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Action {
+    Start,
+    Stop,
+    Restart,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct FirewallRule {
+    /// `allow` or `deny`.
+    pub action: String,
+    /// Address or CIDR; empty means anyone.
+    #[serde(default)]
+    pub source: String,
+    /// `tcp`, `udp` or empty for both.
+    #[serde(default)]
+    pub proto: String,
+    #[serde(default)]
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Forward {
+    pub proto: String,
+    pub port: u16,
+    pub to: String,
+    pub to_port: u16,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Firewall {
+    #[serde(default)]
+    pub rules: Vec<FirewallRule>,
+    #[serde(default)]
+    pub forwards: Vec<Forward>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Network {
+    /// Empty address means DHCP.
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub gateway: String,
+    #[serde(default)]
+    pub dns: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Share {
+    pub name: String,
+    pub path: String,
+    #[serde(default)]
+    pub writable: bool,
+    #[serde(default)]
+    pub smb: bool,
+    /// Client network for NFS, such as `192.168.1.0/24`; empty means not shared over NFS.
+    #[serde(default)]
+    pub nfs: String,
+}
+
+/// A host name or path served by Caddy.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Site {
+    /// `app.example.com`, or `:8088` for a plain port on the LAN.
+    pub host: String,
+    #[serde(default)]
+    pub path: String,
+    /// `port:3000`, `deploy:<name>` or `files:<folder in the media library>`.
+    pub target: String,
+    /// `public` for a real certificate, `internal` for the local CA, `none` for plain HTTP.
+    #[serde(default)]
+    pub tls: String,
+    /// Only allow private network addresses.
+    #[serde(default)]
+    pub lan_only: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Deployment {
+    pub name: String,
+    /// `static`, `node`, `python`, `go`, `php`, `bun` or `deno`.
+    pub runtime: String,
+    #[serde(default)]
+    pub git: String,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub subdir: String,
+    #[serde(default)]
+    pub build: String,
+    #[serde(default)]
+    pub start: String,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    pub port: u16,
+    #[serde(default)]
+    pub memory_mb: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tuning {
+    #[serde(default)]
+    pub governor: String,
+    /// `HH:MM`, or empty for no scheduled reboot.
+    #[serde(default)]
+    pub reboot_at: String,
+    /// systemd day list such as `Sun` or `Mon,Thu`; empty means every day.
+    #[serde(default)]
+    pub reboot_days: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum Request {
+    /// Run the hardware tests in `nuvora-diag` and return their results.
+    Diagnose,
+    /// Values only root can read: NPU load, SMART data, firewall counters.
+    Probe,
+    Smart { disk: String },
+    Unit { unit: String, action: Action },
+    Reboot,
+    PowerOff,
+
+    Mount { device: String },
+    Unmount { device: String },
+    /// Erases a drive. `confirm` must be `erase <device name>`.
+    Format { device: String, fs: String, label: String, confirm: String },
+    Shares { shares: Vec<Share>, password: Option<String> },
+
+    /// Applies at once and reverts after 90 seconds unless `NetworkKeep` arrives.
+    NetworkSet { network: Network },
+    NetworkKeep,
+    FirewallSet { firewall: Firewall },
+    HostSet { hostname: Option<String>, timezone: Option<String> },
+    SshKeys { keys: Option<Vec<String>> },
+    TuningSet { tuning: Tuning },
+    SitesSet { sites: Vec<Site>, email: String },
+    /// Last lines of the web server access log.
+    RequestLog { lines: u32 },
+
+    AppInstall { id: String, settings: BTreeMap<String, String> },
+    AppRemove { id: String, delete_data: bool },
+    AppUpdate { id: String },
+    AppRollback { id: String },
+    AppAction { id: String, action: Action },
+    AppEnable { id: String, enabled: bool },
+    AppSettings { id: String, settings: BTreeMap<String, String>, auto_update: Option<bool> },
+    AppLogin { id: String },
+    /// Read-only copy of an app's SQLite database for the browser in the dashboard.
+    AppDatabases { id: String },
+    AppDatabaseQuery { id: String, path: String, sql: String },
+    /// Runs the media stack link step: connects Prowlarr, Radarr, Sonarr and qBittorrent.
+    MediaLink,
+
+    BackupRun { id: String, dest: String, keep: u32 },
+    BackupList { dest: String },
+    BackupRestore { id: String, dest: String, file: String },
+
+    DeploySet { deployment: Deployment, zip: Option<String> },
+    DeployRemove { name: String },
+    DeployAction { name: String, action: Action },
+
+    UpdateInstall { file: String },
+    UpdateStatus,
+    UpdateRollback,
+
+    /// After the reply, the connection carries raw terminal bytes.
+    Terminal { cols: u16, rows: u16 },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    /// Zero or more of these come first. `percent` is absent when unknown.
+    Progress { message: String, percent: Option<u8> },
+    Ok(Value),
+    Err(String),
+}
+
+/// Send one request and wait. `progress` sees every progress line.
+pub fn call(req: &Request, mut progress: impl FnMut(&str, Option<u8>)) -> Result<Value> {
+    let path = crate::helper_socket();
+    let mut s = UnixStream::connect(&path).with_context(|| "the system helper is not running")?;
+    s.write_all(format!("{}\n", serde_json::to_string(req)?).as_bytes())?;
+    for line in BufReader::new(s).lines() {
+        match serde_json::from_str(&line?)? {
+            Reply::Progress { message, percent } => progress(&message, percent),
+            Reply::Ok(v) => return Ok(v),
+            Reply::Err(e) => bail!(e),
+        }
+    }
+    bail!("the system helper closed the connection")
+}
+
+/// Installed apps, read from the state directory (readable by both services).
+pub fn installed(id: &str) -> Option<Installed> {
+    let f = crate::state_dir().join("system/apps").join(format!("{id}.json"));
+    serde_json::from_slice(&std::fs::read(f).ok()?).ok()
+}

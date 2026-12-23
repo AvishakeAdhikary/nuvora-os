@@ -1,0 +1,83 @@
+#!/bin/bash
+# Build the root filesystem from a fixed Debian snapshot plus the pinned vendor packages.
+. "$(dirname "$0")/lib.sh"
+[ "$(dpkg --print-architecture)" = arm64 ] || die "build the image on a native ARM64 machine (no emulation)"
+[ "$(id -u)" = 0 ] || die "run as root"
+BIN=${BIN:-$ROOT/out/bin}
+WEB=${WEB:-$ROOT/dashboard/dist}
+R=$WORK/rootfs
+rm -rf "$R"; mkdir -p "$WORK" "$OUT"
+snap=http://snapshot.debian.org/archive
+comps="main contrib non-free non-free-firmware"
+mapfile -t pkgs < <(grep -vE '^(#|$)' "$ROOT/board/radxa-zero-3e/packages.txt")
+include=$(IFS=,; echo "${pkgs[*]}")
+
+log "bootstrapping Debian $SUITE at $SNAPSHOT"
+mmdebstrap --mode=root --variant=minbase --architectures=arm64 --include="$include" \
+  --aptopt='Acquire::Check-Valid-Until "false"' --aptopt='Acquire::Retries "10"' \
+  --aptopt='APT::Install-Recommends "false"' \
+  --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/locale/*' \
+  --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' \
+  --setup-hook='mkdir -p "$1/etc/initramfs-tools/conf.d"; printf "MODULES=list\nCOMPRESS=gzip\n" > "$1/etc/initramfs-tools/conf.d/nuvora"' \
+  "$SUITE" "$R" \
+  "deb $snap/debian/$SNAPSHOT $SUITE $comps" \
+  "deb $snap/debian/$SNAPSHOT $SUITE-updates $comps" \
+  "deb $snap/debian-security/$SNAPSHOT $SUITE-security $comps"
+
+log "installing vendor packages"
+mkdir "$R/tmp/v"
+for p in linux-image librga2 librockchip-mpp1 librockchip-vpu0 rockchip-mpp-demos rockchip-udev radxa-udev rknpu2 rknn-model-zoo; do
+  cp "$CACHE/vendor/$p.deb" "$R/tmp/v/"
+done
+cp -a "$ROOT/rootfs/." "$R/"
+# Files from a Windows checkout have no useful modes, so set them here.
+find "$ROOT/rootfs" -type f -printf '%P\0' | while IFS= read -r -d '' f; do
+  case $f in
+    usr/lib/nuvora/*|usr/sbin/*|usr/bin/*|etc/initramfs-tools/hooks/*|etc/initramfs-tools/scripts/*/*) m=755 ;;
+    etc/sudoers.d/*) m=440 ;;
+    *) m=644 ;;
+  esac
+  chmod "$m" "$R/$f"; chown 0:0 "$R/$f"
+done
+find "$ROOT/rootfs" -mindepth 1 -type d -printf '%P\0' | while IFS= read -r -d '' d; do chown 0:0 "$R/$d"; chmod 755 "$R/$d"; done
+install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper"
+install -Dm755 -t "$R/usr/bin" "$BIN/nuvora-diag"
+mkdir -p "$R/usr/share/nuvora"
+cp -r "$WEB" "$R/usr/share/nuvora/dashboard"
+cp -r "$ROOT/applications" "$R/usr/share/nuvora/applications"
+python3 "$ROOT/scripts/app-users.py" "$ROOT/applications" > "$R/usr/lib/sysusers.d/nuvora-apps.conf"
+cat > "$R/etc/nuvora-release" <<X
+NUVORA_VERSION=$VERSION
+NUVORA_BOARD=$BOARD
+NUVORA_KERNEL=$KERNEL
+NUVORA_SNAPSHOT=$SNAPSHOT
+NUVORA_COMMIT=${COMMIT:-unknown}
+X
+
+mount -t proc proc "$R/proc"
+trap 'umount "$R/proc" 2>/dev/null || true' EXIT
+chroot "$R" /bin/bash -euo pipefail <<'X'
+export DEBIAN_FRONTEND=noninteractive
+dpkg -i /tmp/v/*.deb
+rm -rf /tmp/v
+systemd-sysusers
+# Accounts have no password at all. SSH accepts keys only.
+usermod -aG video,render,systemd-journal admin
+passwd -l root >/dev/null
+# rknn_server is a debugging bridge for a PC; on-device inference does not use it.
+systemctl disable rknpu2.service >/dev/null 2>&1 || true
+systemctl preset-all >/dev/null 2>&1
+ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf
+echo nuvora > /etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 nuvora\n::1 localhost ip6-localhost ip6-loopback\n' > /etc/hosts
+rm -f /etc/ssh/ssh_host_* /var/lib/systemd/random-seed /etc/machine-id /var/lib/dbus/machine-id
+: > /etc/machine-id
+update-initramfs -c -k "$(ls /lib/modules)"
+dpkg-query -W -f '${Package} ${Version} ${Architecture}\n' | sort > /usr/share/nuvora/packages.txt
+rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/log/* /var/cache/ldconfig/aux-cache /tmp/* /var/cache/debconf/*-old
+X
+umount "$R/proc"; trap - EXIT
+# Clamp timestamps so two builds from the same inputs give the same files.
+find "$R" -xdev -newermt "@$SOURCE_DATE_EPOCH" -print0 | xargs -0 -r touch -h -d "@$SOURCE_DATE_EPOCH"
+cp "$R/usr/share/nuvora/packages.txt" "$OUT/packages.txt"
+du -sh "$R" | cut -f1 | xargs -I{} echo "root filesystem: {}" >&2

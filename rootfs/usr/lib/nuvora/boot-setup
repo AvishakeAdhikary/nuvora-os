@@ -1,0 +1,75 @@
+#!/bin/bash
+# Runs early on every boot. Settings live in /data so that they survive system updates.
+set -uo pipefail
+S=/data/nuvora
+say() { echo "nuvora-boot-setup: $*"; }
+crlf() { tr -d '\r' < "$1"; }
+new_code() { # The one-time code that creates, or replaces, the owner's dashboard account.
+  ( umask 077; printf '%s' "$1" > "$S/state/setup-code" ); chown nuvora: "$S/state/setup-code"
+  printf 'Dashboard setup code: %s\r\n' "$1" > /config/setup-code.txt 2>/dev/null || true
+}
+random_code() { LC_ALL=C tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom | head -c 12; }
+printf 'Stage 2 of 3: system services starting\r\n' >> /config/boot-log.txt 2>/dev/null || true
+
+install -d -m 755 "$S" "$S/ssh" "$S/ssh/authorized_keys" /data/apps /data/media /data/home /data/log
+install -d -m 700 -o nuvora -g nuvora "$S/state"
+install -d -m 700 "$S/secrets"
+install -d -m 750 -g nuvora "$S/system"
+chown root:media /data/media; chmod 2775 /data/media
+install -d -m 700 -o admin -g admin /data/home/admin
+
+if [ ! -e "$S/system/.grown" ]; then
+  dev=$(readlink -f /dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000d)
+  disk=/dev/$(lsblk -no PKNAME "$dev"); num=$(cat "/sys/class/block/${dev##*/}/partition")
+  # Only the last partition of our own card is resized, and only ever made larger.
+  if sfdisk --no-reread --relocate gpt-bak-std "$disk" >/dev/null \
+     && echo ', +' | sfdisk --no-reread --force -N "$num" "$disk" >/dev/null \
+     && partx -u -n "$num" "$disk" && resize2fs "$dev"; then
+    touch "$S/system/.grown"; say "data partition grown to fill the card"
+  else say "could not grow the data partition; will try again at next boot"; fi
+fi
+
+if [ ! -e "$S/system/.configured" ]; then
+  declare -A c=([hostname]=nuvora [timezone]=UTC [address]="" [gateway]="" [dns]="" [setup_code]="")
+  if [ -f /config/nuvora.txt ]; then
+    while IFS='=' read -r k v; do
+      k=${k//[[:space:]]/}; [[ $k == \#* || -z $k ]] || { [ -z "${c[$k]+x}" ] || c[$k]=$(xargs <<<"$v"); }
+    done < <(crlf /config/nuvora.txt)
+  fi
+  [[ ${c[hostname]} =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || c[hostname]=nuvora
+  [ -f "/usr/share/zoneinfo/${c[timezone]}" ] || c[timezone]=UTC
+  echo "${c[hostname]}" > "$S/system/hostname"; echo "${c[timezone]}" > "$S/system/timezone"
+  if [[ ${c[address]} =~ ^[0-9.]+/[0-9]+$ ]]; then
+    { printf '[Match]\nType=ether\n\n[Network]\nMulticastDNS=yes\nAddress=%s\n' "${c[address]}"
+      [[ ${c[gateway]} =~ ^[0-9.]+$ ]] && echo "Gateway=${c[gateway]}"
+      for d in ${c[dns]//,/ }; do [[ $d =~ ^[0-9a-fA-F.:]+$ ]] && echo "DNS=$d"; done; } > "$S/system/network"
+  fi
+  code=${c[setup_code]}
+  [ ${#code} -ge 8 ] || code=$(random_code)
+  new_code "$code"
+  # Remove a code chosen by the owner from the plain-text drive once it has been read.
+  sed -i 's/^setup_code=.*/setup_code=\r/' /config/nuvora.txt 2>/dev/null || true
+  touch "$S/system/.configured"
+fi
+# Someone who can write to the card may ask for a new code after losing the password.
+if [ -e /config/reset-dashboard.txt ]; then new_code "$(random_code)"; rm -f /config/reset-dashboard.txt; fi
+[ -s "$S/state/setup-code" ] || rm -f /config/setup-code.txt
+# Keys on the FAT drive are added on the first boot, or later if the owner edits the file.
+if [ -f /config/authorized_keys.txt ]; then
+  crlf /config/authorized_keys.txt | grep -E '^(ssh-(ed25519|rsa)|ecdsa-sha2-|sk-)' > /run/nuvora-keys || true
+  if [ -s /run/nuvora-keys ]; then
+    touch "$S/ssh/authorized_keys/admin"
+    while IFS= read -r k; do grep -qxF -- "$k" "$S/ssh/authorized_keys/admin" || printf '%s\n' "$k" >> "$S/ssh/authorized_keys/admin"; done < /run/nuvora-keys
+  fi
+fi
+[ -f "$S/ssh/ssh_host_ed25519_key" ] || ssh-keygen -q -t ed25519 -N '' -C nuvora -f "$S/ssh/ssh_host_ed25519_key"
+
+h=$(cat "$S/system/hostname"); echo "$h" > /etc/hostname; hostname "$h"
+sed -i "s/^127\.0\.1\.1 .*/127.0.1.1 $h/" /etc/hosts
+ln -sfn "/usr/share/zoneinfo/$(cat "$S/system/timezone")" /etc/localtime
+if [ -s "$S/system/network" ]; then install -Dm644 "$S/system/network" /run/systemd/network/10-nuvora.network; fi
+mkdir -p /run/issue.d
+if [ -s "$S/state/setup-code" ]; then
+  printf '\nNuvoraOS setup code: %s\nOpen http://%s.local/ to finish setup.\n\n' "$(cat "$S/state/setup-code")" "$h" > /run/issue.d/nuvora.issue
+fi
+exit 0

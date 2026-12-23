@@ -49,7 +49,7 @@ npm --prefix dashboard ci && npm --prefix dashboard run build
 python3 scripts/render-feature-audit.py --check ../homedroid
 sudo build/build.sh                                 # full image, ARM64 only
 sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
-tests/hardware/run.sh root@nuvora.local             # on-board checks
+tests/hardware/run.sh admin@nuvora.local             # on-board checks
 ```
 
 ## Conventions

@@ -1,0 +1,19 @@
+[Unit]
+Description=NuvoraOS privileged helper
+RequiresMountsFor=/data
+After=nuvora-boot-setup.service dbus.socket nftables.service
+
+[Service]
+Type=notify
+ExecStart=/usr/lib/nuvora/nuvora-helper
+RuntimeDirectory=nuvora
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=2
+UMask=0022
+ProtectKernelTunables=no
+ProtectHome=no
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
