@@ -1,0 +1,55 @@
+# Architecture
+
+Decisions are fixed here and change only when a measurement says so.
+
+## Layers
+
+| Layer | Choice | Why |
+|---|---|---|
+| Bootloader | Radxa U-Boot 2017.09, unmodified, at sectors 64 and 16384 | Known to boot this board |
+| Kernel | Radxa `6.1.84-10-rk2410-nocsf`, then newer only after benchmarks | NPU and video need the vendor kernel |
+| Userspace | Minimal Debian 12, systemd, systemd-networkd | Radxa publishes RK3566 packages for Bookworm only |
+| Core | Rust: `nuvorad` (API) and `nuvora-helper` (privileged) | Small, no runtime needed |
+| Dashboard | Vue 3 and Vite, static files | No Node on the device |
+| Apps | systemd units | No container daemon |
+
+## Card layout
+
+| # | Name | Size | Format | Purpose |
+|---|---|---|---|---|
+| - | bootloader | first 16 MiB | raw | idbloader and U-Boot |
+| 1 | `config` | 16 MiB | FAT | SSH key and settings before first boot, boot logs after |
+| 2 | `boot` | 512 MiB | ext4, bootable attribute | `extlinux/`, and one directory per slot with kernel, initramfs, device tree and overlays |
+| 3 | `root-a` | 4 GiB | ext4 | System slot A |
+| 4 | `root-b` | 4 GiB | ext4 | System slot B |
+| 5 | `data` | rest | ext4 | Everything that must survive an update |
+
+The image ships with a small `data` partition that grows on first boot. Updates write only the inactive root slot and its boot directory. `/data` holds apps, app data, secrets, core state, SSH host keys and the journal.
+
+## Updates and rollback
+
+1. Verify the signed bundle, write it to the inactive slot, and read it back.
+2. Set that slot as default with three trial boots.
+3. An initramfs script counts each trial boot. When none are left, it selects the previous slot and reboots.
+4. `nuvora-boot-ok` marks the slot good after the core, network and data mount are healthy.
+
+The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fails before the initramfs runs is not counted, because U-Boot 2017.09 has no boot counter. That case needs the card edited on a PC, which the troubleshooting guide covers.
+
+## Core
+
+- `nuvorad` runs as user `nuvora` with no capabilities. It serves the API and dashboard on port 80, using a socket passed by systemd.
+- `nuvora-helper` runs as root and listens on a Unix socket that only `nuvora` can open. It accepts a fixed set of typed requests. It never runs a shell command supplied by a client.
+- Accounts use Argon2id. Session tokens are stored hashed. State-changing requests need a same-origin check.
+- State is one SQLite database in `/data/nuvora`.
+
+## Apps
+
+A manifest in `applications/<id>/app.toml` says how to install, run, limit and check an app. Install methods, in order of preference: `apt`, `archive` (pinned upstream ARM64 build with SHA-256), then `oci` (pinned container image unpacked and run by systemd with `RootDirectory=`). Every app gets its own system user, `ProtectSystem=strict`, a memory limit and its own directory under `/data/apps`. Nothing starts until the owner enables it.
+
+## Security defaults
+
+No default password. SSH accepts keys only. The firewall allows the dashboard, SSH and mDNS from private networks, and app ports only when the app is enabled. Nothing is exposed to the internet by default.
+
+## Licence
+
+NuvoraOS is GPL-3.0, which allows reuse of HomeDroid's GPL-3.0 code and data with attribution. Radxa and Rockchip binaries keep their own licences; see [THIRD_PARTY.md](../THIRD_PARTY.md).

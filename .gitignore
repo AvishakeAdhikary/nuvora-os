@@ -1,0 +1,15 @@
+/out/
+/work/
+/cache/
+target/
+node_modules/
+dashboard/dist/
+*.img
+*.img.*
+*.deb
+*.log
+.env
+*.key
+*.pem
+!config/keys/*.pub
+__pycache__/

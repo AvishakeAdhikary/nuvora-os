@@ -1,0 +1,60 @@
+# Working on NuvoraOS
+
+NuvoraOS is a Debian-based home-server operating system for one board: the Radxa ZERO 3E (RK3566, ARM64). Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md).
+
+## Rules
+
+1. Never modify `../radxa-reference/` or `../homedroid/`. Mount the reference image read-only.
+2. Never flash, format, repartition or erase anything without the owner's explicit approval.
+3. Never claim hardware works without a test on the board. Use the labels below.
+4. Never invent benchmark results, build results or sensor values.
+5. Never add emulation (QEMU, PRoot, Android layers) or x86 dependencies. ARM64 images are built on native ARM64 machines.
+6. Never make Docker or another container daemon mandatory.
+7. Never commit passwords, tokens or private keys, and never ship a default password.
+8. Never remove a driver, library or firmware file without knowing what uses it.
+9. Never replace the vendor kernel without benchmarking the replacement.
+10. Never drop a HomeDroid feature silently. Update `docs/data/feature_status.psv`.
+11. Never present an unfinished feature as working. Hide it or mark it.
+12. Pin every download by version and SHA-256, and record its licence in `THIRD_PARTY.md`.
+13. Updates must never write to the `data` partition's user content.
+14. Keep the build working after every commit.
+
+## Labels
+
+| Label | Meaning |
+|---|---|
+| VERIFIED | Passed its test on a ZERO 3E. Cite the result file |
+| CI-TESTED | Passed on a native ARM64 CI machine. Says nothing about RK3566 hardware |
+| UNVERIFIED | Built, not tested where it matters |
+| BLOCKED | Cannot work yet. Give the reason and the nearest alternative |
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `board/radxa-zero-3e/` | Package lock, partition table, boot configuration |
+| `build/` | Image build, run as root on ARM64 Debian or Ubuntu |
+| `rootfs/` | Files copied into the image |
+| `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag` |
+| `dashboard/` | Vue dashboard |
+| `applications/` | One manifest per app |
+| `tests/` | Host, image, container and hardware tests |
+| `benchmarks/` | Benchmark suite and results |
+
+## Commands
+
+```sh
+cargo test --manifest-path core/Cargo.toml          # core unit tests, any host
+npm --prefix dashboard ci && npm --prefix dashboard run build
+python3 scripts/render-feature-audit.py --check ../homedroid
+sudo build/build.sh                                 # full image, ARM64 only
+sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
+tests/hardware/run.sh root@nuvora.local             # on-board checks
+```
+
+## Conventions
+
+- Shell scripts: `set -euo pipefail`, and they must pass `shellcheck`.
+- Root operations go through `nuvora-helper` as a typed request, never as a command string.
+- Missing sensors return `null` in the API and "not available" in the dashboard.
+- The dashboard follows the owner's design language: dark only, one signal colour, self-hosted fonts.
