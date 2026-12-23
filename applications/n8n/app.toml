@@ -15,6 +15,7 @@ disk_mb = 1500
 secrets = ["admin", "key"]
 login = { username = "admin@nuvora.local", secret = "admin" }
 accept = "n8n is not open source. Its Sustainable Use License allows use for your own or internal business purposes, but not selling it as a service. Read it at https://docs.n8n.io/sustainable-use-license/"
+backup_exclude = ["cache"]
 [[image]]
 name = "server"
 reference = "docker.io/n8nio/n8n:3.4.5"
@@ -24,7 +25,7 @@ name = "server"
 image = "server"
 workdir = "/home/node"
 command = ["/usr/local/bin/node", "/usr/local/lib/node_modules/n8n/bin/n8n", "start"]
-binds = [["n8n", "/home/node/.n8n"]]
+binds = [["n8n", "/home/node/.n8n"], ["cache", "/home/node/.cache"]]
 memory_mb = 1024
 # The owner account is made before the page opens, so nobody else on the network can claim it.
 # This uses n8n's own database tables: check it again whenever the version changes.

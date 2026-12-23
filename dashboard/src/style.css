@@ -67,6 +67,7 @@ input[type="checkbox"]:checked::after { transform: translateX(1.05rem); backgrou
 .pill { font: 500 0.75rem/1 var(--mono); display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.6rem; border-radius: 99px; border: 1px solid var(--border); color: var(--muted-foreground); white-space: nowrap; }
 .pill::before { content: ""; width: 0.45rem; height: 0.45rem; border-radius: 50%; background: var(--subtle-foreground); }
 .pill.good::before { background: var(--success); } .pill.warn::before { background: var(--warning); } .pill.bad { color: var(--foreground); } .pill.bad::before { background: var(--signal); }
+select { text-overflow: ellipsis; }
 .pill.plain::before { display: none; }
 
 .scroll { overflow-x: auto; margin: 0 -1.2rem; padding: 0 1.2rem; }

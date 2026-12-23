@@ -15,14 +15,18 @@ async fn status() -> R {
     let (addr, routes, neigh) = tokio::join!(json_cmd("ip", &["-j", "address"]), json_cmd("ip", &["-j", "route"]), json_cmd("ip", &["-j", "neighbour"]));
     let dns = common::hw::read("/run/systemd/resolve/resolv.conf").unwrap_or_default();
     let ports = command("ss", &["-H", "-tuln"], 10).await.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    let listening: Vec<Value> = ports
+    let mut listening: Vec<(u16, &str, &str)> = ports
         .lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split_whitespace().collect();
             let (a, p) = f.get(4)?.rsplit_once(':')?;
-            Some(json!({ "proto": f[0], "address": a, "port": p.parse::<u16>().ok()? }))
+            Some((p.parse().ok()?, f[0], a))
         })
         .collect();
+    // Some programs open the same port several times.
+    listening.sort_unstable();
+    listening.dedup();
+    let listening: Vec<Value> = listening.iter().map(|(port, proto, a)| json!({ "proto": proto, "address": a, "port": port })).collect();
     let fixed = std::fs::read_to_string(common::state_dir().join("system/network")).unwrap_or_default();
     let get = |k: &str| fixed.lines().filter_map(|l| l.strip_prefix(k)).collect::<Vec<_>>();
     Ok(Json(json!({

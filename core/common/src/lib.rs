@@ -33,6 +33,14 @@ pub fn helper_socket() -> PathBuf {
 }
 
 /// Tell systemd that a `Type=notify` service is ready.
+/// Give large blocks back to the system as soon as they are free. By default glibc keeps them:
+/// a few logins, at 19 MB each for Argon2, would otherwise hold over 200 MB for good.
+pub fn return_memory() {
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 256 << 10);
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+    }
+}
 pub fn notify_ready() {
     let Some(path) = std::env::var_os("NOTIFY_SOCKET") else { return };
     let Ok(sock) = std::os::unix::net::UnixDatagram::unbound() else { return };

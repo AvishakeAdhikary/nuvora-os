@@ -146,8 +146,15 @@ fn listener() -> Result<std::net::TcpListener> {
     Ok(std::net::TcpListener::bind(addr)?)
 }
 
-#[tokio::main(worker_threads = 2)]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    common::return_memory();
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let r = rt.block_on(run());
+    // Work in the helper goes on without us. Waiting for it here would block a restart.
+    rt.shutdown_background();
+    r
+}
+async fn run() -> Result<()> {
     let dir = common::state_dir().join("state");
     std::fs::create_dir_all(&dir)?;
     let app = build(db::Db::open(&dir.join("nuvora.db"))?)?;

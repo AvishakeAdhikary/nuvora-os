@@ -56,6 +56,7 @@ fn main() -> Result<()> {
     if args.get(1).map(String::as_str) == Some("--sqlite") {
         return sqlite::child(&args[2..]);
     }
+    common::return_memory();
     let sock = common::helper_socket();
     std::fs::create_dir_all(common::run_dir())?;
     let _ = std::fs::remove_file(&sock);

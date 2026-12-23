@@ -14,7 +14,7 @@ need() { command -v "$1" >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get in
 command -v fio >/dev/null && command -v iperf3 >/dev/null || apt-get update -qq >&2
 need fio; need iperf3; need jq
 T=$(mktemp -d -p "$([ -d /data ] && echo /data || echo /var/tmp)"); trap 'rm -rf "$T"' EXIT
-temp() { sort -n /sys/class/thermal/thermal_zone*/temp | tail -1 | awk '{printf "%.1f", $1/1000}'; }
+temp() { cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1 | awk '{printf "%.1f", $1/1000}'; }
 busy() { awk '/^cpu /{print $2+$3+$4+$6+$7+$8, $2+$3+$4+$5+$6+$7+$8}' /proc/stat; }
 idle_temp=$(temp); read -r b0 t0 < <(busy); sleep 60; read -r b1 t1 < <(busy)
 idle=$(awk "BEGIN{printf \"%.2f\", ($b1-$b0)*100/($t1-$t0)}")
@@ -32,11 +32,11 @@ tx=null rx=null; if [ -n "$S" ]; then
   tx=$(iperf3 -c "$S" -t 10 -J | jq '.end.sum_received.bits_per_second/1e6|floor'); rx=$(iperf3 -c "$S" -t 10 -R -J | jq '.end.sum_received.bits_per_second/1e6|floor'); fi
 d() { "$D" "$1" 2>/dev/null | jq -c . 2>/dev/null || echo null; }
 cpu=$(d cpu) gpu=$(d gpu) npu=$(d npu) video=$(d video)
-n=$(nproc); for _ in $(seq "$n"); do timeout 60 sh -c 'while :; do :; done' & done; sleep 58; load_temp=$(temp); mhz=$(( $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq) / 1000 )); wait
+n=$(nproc); for _ in $(seq "$n"); do timeout 60 sh -c 'while :; do :; done' & done; sleep 58; load_temp=$(temp); mhz=$(awk "{print int(\$1/1000)}" /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq); wait
 jq -n --arg date "$(date -u +%F)" --arg os "$(. /etc/os-release; echo "$PRETTY_NAME")" --arg rel "$(sed -n 's/^NUVORA_VERSION=//p' /etc/nuvora-release 2>/dev/null)" --arg kernel "$(uname -r)" --arg boot "$boot" \
   --argjson mem "${mem:-null}" --argjson idle "${idle:-null}" --argjson own "${own:-null}" --argjson procs "$(ps -e --no-headers | wc -l)" --argjson pk "$(dpkg -l | grep -c ^ii)" --argjson disk "$(df -m --output=used / | tail -1)" \
   --argjson sw "${sw:-null}" --argjson sr "${sr:-null}" --argjson rr "${rr:-null}" --argjson rw "${rw:-null}" --argjson tx "${tx:-null}" --argjson rx "${rx:-null}" \
-  --argjson it "$idle_temp" --argjson lt "$load_temp" --argjson mhz "$mhz" --argjson cpu "$cpu" --argjson gpu "$gpu" --argjson npu "$npu" --argjson video "$video" \
+  --argjson it "${idle_temp:-null}" --argjson lt "${load_temp:-null}" --argjson mhz "${mhz:-null}" --argjson cpu "$cpu" --argjson gpu "$gpu" --argjson npu "$npu" --argjson video "$video" \
   '{date:$date, os:$os, nuvora:$rel, kernel:$kernel, boot_time:$boot, idle:{memory_mb:$mem, cpu_percent:$idle, processes:$procs, packages:$pk, root_used_mb:$disk, core_memory_mb:$own, temperature:$it},
     load:{temperature:$lt, mhz:$mhz}, storage:{seq_write_mb_s:$sw, seq_read_mb_s:$sr, rand_read_iops:$rr, rand_write_iops:$rw}, network:{send_mbit_s:$tx, receive_mbit_s:$rx}, cpu:$cpu, gpu:$gpu, npu:$npu, video:$video}'
 R
