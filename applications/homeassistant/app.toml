@@ -1,0 +1,29 @@
+id = "homeassistant"
+name = "Home Assistant"
+category = "Home"
+summary = "Home automation hub, with USB radios for Zigbee, Z-Wave and Thread."
+method = "oci"
+licence = "Apache-2.0"
+website = "https://www.home-assistant.io"
+version = "2026.12.3"
+uid = 2130
+port = 8123
+wait = 420
+groups = ["dialout"]
+ram_mb = [350, 700]
+disk_mb = 2000
+notice = "Open it right after installing and create your account; until then anyone on your network can."
+[[image]]
+name = "server"
+reference = "ghcr.io/home-assistant/home-assistant:2026.12.3"
+digest = "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/config"
+command = ["/usr/local/bin/python3", "-m", "homeassistant", "--config", "/config"]
+env = { HOME = "/config", PYTHONDONTWRITEBYTECODE = "1" }
+binds = [["config", "/config"]]
+memory_mb = 1536
+raw_net = true
+devices = ["char-ttyUSB", "char-ttyACM"]

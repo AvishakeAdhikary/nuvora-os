@@ -1,0 +1,43 @@
+id = "sonarr"
+name = "Sonarr"
+category = "Downloads"
+summary = "Watches for new episodes, downloads them and files them by show and season."
+method = "archive"
+licence = "GPL-3.0"
+website = "https://sonarr.tv"
+version = "4.0.20.3014"
+uid = 2116
+port = 8989
+health = "/ping"
+wait = 180
+groups = ["media"]
+ram_mb = [180, 300]
+disk_mb = 260
+secrets = ["api", "admin"]
+login = { username = "admin", secret = "admin" }
+[[archive]]
+url = "https://github.com/Sonarr/Sonarr/releases/download/v4.0.20.3014/Sonarr.main.4.0.20.3014.linux-arm64.tar.gz"
+sha256 = "bd93f7f06b8cb940da0814106d1293df12bf9199af0514e95b893f0c603fc7b9"
+strip = 1
+[[service]]
+name = "server"
+command = ["{{release}}/Sonarr", "-nobrowser", "-data={{data}}"]
+env = { DOTNET_gcServer = "0", DOTNET_GCHeapHardLimitPercent = "0x32", ARR_PASSWORD = "{{secret.admin}}" }
+memory_mb = 640
+prepare = '''
+if [ ! -e {{data}}/config.xml ]; then
+umask 077
+cat > {{data}}/config.xml <<X
+<Config>
+  <BindAddress>*</BindAddress>
+  <Port>{{port}}</Port>
+  <ApiKey>{{secret.api}}</ApiKey>
+  <AuthenticationMethod>Forms</AuthenticationMethod>
+  <AuthenticationRequired>Enabled</AuthenticationRequired>
+  <UpdateMechanism>External</UpdateMechanism>
+  <AnalyticsEnabled>False</AnalyticsEnabled>
+  <LogLevel>info</LogLevel>
+</Config>
+X
+fi
+'''

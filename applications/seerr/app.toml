@@ -1,0 +1,27 @@
+id = "seerr"
+name = "Jellyseerr"
+category = "Media"
+summary = "A friendly page for asking for films and shows. Requests go to Radarr and Sonarr. The project is now called Seerr."
+method = "oci"
+licence = "MIT"
+website = "https://github.com/seerr-team/seerr"
+version = "3.5.2"
+uid = 2117
+port = 5055
+health = "/api/v1/status"
+wait = 240
+ram_mb = [190, 300]
+disk_mb = 400
+notice = "Sign in with your Jellyfin account first, then use Connect the media apps on the Media page."
+[[image]]
+name = "server"
+reference = "ghcr.io/seerr-team/seerr:v3.5.2"
+digest = "sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/app"
+command = ["/usr/local/bin/node", "dist/index.js"]
+env = { NODE_ENV = "production", PORT = "5055", NODE_OPTIONS = "--max-old-space-size=384" }
+binds = [["config", "/app/config"]]
+memory_mb = 640

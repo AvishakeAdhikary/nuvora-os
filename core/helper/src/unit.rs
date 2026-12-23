@@ -242,7 +242,10 @@ mod tests {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../applications");
         for app in App::load_all(&dir).unwrap() {
             let secrets = app.secrets.iter().map(|s| (s.clone(), "s3cret".to_owned())).collect();
-            let v = vars(&app, &Installed::default(), &place(), &secrets);
+            let mut v = vars(&app, &Installed::default(), &place(), &secrets);
+            for s in &app.secrets {
+                v.insert(format!("bcrypt.{s}"), "s3cret".into());
+            }
             for s in &app.service {
                 let r = render(&app, s, &place(), &v, &BTreeMap::new()).unwrap_or_else(|e| panic!("{}: {e:#}", app.id));
                 assert!(r.unit.contains("NoNewPrivileges=yes"));

@@ -40,6 +40,10 @@ git
 # App runtime: container images are unpacked once and run by systemd, with no daemon
 skopeo
 umoci
+# Libraries that native app releases expect
+libicu72
+libsqlite3-0
+openssl
 # Network tools used by the dashboard
 traceroute
 bind9-dnsutils

@@ -1,1 +1,57 @@
-# Language images for deployments. Digests are filled in by scripts/pin-apps.py.
+# Languages for deployments. The images are unpacked and run by systemd like any other app.
+# Digests are filled in by scripts/pin-apps.py. The app gets its port in $PORT.
+[[runtime]]
+name = "node"
+reference = "docker.io/library/node:22-bookworm"
+digest = "sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63"
+build = '''
+if [ -f package-lock.json ]; then npm ci; elif [ -f package.json ]; then npm install; fi
+[ ! -f package.json ] || npm run build --if-present
+'''
+start = "exec npm start"
+
+[[runtime]]
+name = "python"
+reference = "docker.io/library/python:3.13-bookworm"
+digest = "sha256:13fd93ea124518ab0c504b2eabd13e11d22706a958c82c0091b0399f22c2f82f"
+build = '''
+python3 -m venv .venv
+[ ! -f requirements.txt ] || .venv/bin/pip install --no-cache-dir -r requirements.txt
+[ -f requirements.txt ] || [ ! -f pyproject.toml ] || .venv/bin/pip install --no-cache-dir .
+'''
+start = '''
+. .venv/bin/activate
+for f in main.py app.py server.py; do [ ! -f $f ] || exec python3 $f; done
+echo "No main.py, app.py or server.py: set a start command"; exit 1
+'''
+
+[[runtime]]
+name = "go"
+reference = "docker.io/library/golang:1-bookworm"
+digest = "sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e"
+build = "CGO_ENABLED=0 go build -o /home/app/server ."
+start = "exec /home/app/server"
+
+[[runtime]]
+name = "bun"
+reference = "docker.io/oven/bun:1"
+digest = "sha256:01967713f1169462f5d7a800801b3371a1061262bb44b9425a9049cee5d8eed8"
+build = "[ ! -f package.json ] || bun install"
+start = "exec bun run start"
+
+[[runtime]]
+name = "deno"
+reference = "docker.io/denoland/deno:2.9.10"
+digest = "sha256:1a0ab94dea00a082299e85063c19ffb821ab797f3c5f7539212a866bb1ebe34c"
+build = "true"
+start = "exec deno run --allow-net --allow-env --allow-read=. main.ts"
+
+[[runtime]]
+name = "php"
+reference = "docker.io/library/php:8.4-cli-bookworm"
+digest = "sha256:eec8e51a94704052a2f2bee0eac0338b2b7c232428c0a6cc5f7d3374165de4bf"
+build = "true"
+start = '''
+[ -d public ] && exec php -S "0.0.0.0:$PORT" -t public
+exec php -S "0.0.0.0:$PORT"
+'''

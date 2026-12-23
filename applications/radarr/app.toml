@@ -1,0 +1,43 @@
+id = "radarr"
+name = "Radarr"
+category = "Downloads"
+summary = "Finds, downloads and files your films."
+method = "archive"
+licence = "GPL-3.0"
+website = "https://radarr.video"
+version = "7.1.2.11103"
+uid = 2115
+port = 7878
+health = "/ping"
+wait = 180
+groups = ["media"]
+ram_mb = [180, 300]
+disk_mb = 250
+secrets = ["api", "admin"]
+login = { username = "admin", secret = "admin" }
+[[archive]]
+url = "https://github.com/Radarr/Radarr/releases/download/v7.1.2.11103/Radarr.master.7.1.2.11103.linux-core-arm64.tar.gz"
+sha256 = "8abbbc5c2a06c29a1ba43819500a57d78bc79b0c104ad96c78051e618406c763"
+strip = 1
+[[service]]
+name = "server"
+command = ["{{release}}/Radarr", "-nobrowser", "-data={{data}}"]
+env = { DOTNET_gcServer = "0", DOTNET_GCHeapHardLimitPercent = "0x32", ARR_PASSWORD = "{{secret.admin}}" }
+memory_mb = 640
+prepare = '''
+if [ ! -e {{data}}/config.xml ]; then
+umask 077
+cat > {{data}}/config.xml <<X
+<Config>
+  <BindAddress>*</BindAddress>
+  <Port>{{port}}</Port>
+  <ApiKey>{{secret.api}}</ApiKey>
+  <AuthenticationMethod>Forms</AuthenticationMethod>
+  <AuthenticationRequired>Enabled</AuthenticationRequired>
+  <UpdateMechanism>External</UpdateMechanism>
+  <AnalyticsEnabled>False</AnalyticsEnabled>
+  <LogLevel>info</LogLevel>
+</Config>
+X
+fi
+'''

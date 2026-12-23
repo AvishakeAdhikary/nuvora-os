@@ -1,0 +1,43 @@
+id = "qbittorrent"
+name = "qBittorrent"
+category = "Downloads"
+summary = "Torrent client. Downloads go to the media library."
+method = "builtin"
+licence = "GPL-2.0"
+website = "https://www.qbittorrent.org"
+version = "debian12"
+uid = 2112
+port = 8081
+tcp = [6881]
+udp = [6881]
+groups = ["media"]
+ram_mb = [40, 150]
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+[[service]]
+name = "server"
+command = ["/usr/bin/qbittorrent-nox", "--profile={{data}}", "--webui-port=8081"]
+memory_mb = 512
+prepare = '''
+c={{data}}/qBittorrent/config; mkdir -p "$c" {{media}}/Downloads
+if [ ! -e "$c/qBittorrent.conf" ]; then
+  umask 077
+  salt=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+  key=$(openssl kdf -keylen 64 -kdfopt digest:SHA512 -kdfopt "pass:{{secret.admin}}" -kdfopt "hexsalt:$salt" -kdfopt iter:100000 -binary PBKDF2 | base64 -w0)
+  cat > "$c/qBittorrent.conf" <<X
+[LegalNotice]
+Accepted=true
+
+[BitTorrent]
+Session\DefaultSavePath={{media}}/Downloads
+Session\Port=6881
+Session\TempPathEnabled=false
+
+[Preferences]
+WebUI\Port=8081
+WebUI\Username=admin
+WebUI\Password_PBKDF2="@ByteArray($(printf %s "$salt" | busybox xxd -r -p | base64 -w0):$key)"
+WebUI\LocalHostAuth=true
+X
+fi
+'''

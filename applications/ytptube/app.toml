@@ -1,0 +1,38 @@
+id = "ytptube"
+name = "YTPTube"
+category = "Downloads"
+summary = "Queue downloads from YouTube and many other sites with yt-dlp."
+method = "oci"
+licence = "MIT"
+website = "https://github.com/arabcoders/ytptube"
+version = "2026.12"
+uid = 2118
+port = 8480
+wait = 240
+groups = ["media"]
+ram_mb = [135, 400]
+disk_mb = 1200
+notice = "Open it right after installing and create your account; until then anyone on your network can."
+[[image]]
+name = "server"
+reference = "ghcr.io/arabcoders/ytptube"
+digest = "sha256:7dc43e637ba1bc514a6b38646e1bfe681e9d631beef0a0ac991032acbd5c9ff6"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/app"
+command = ["/opt/python/bin/python", "/app/app/main.py", "--ytp-process"]
+binds = [["config", "/config"], ["@media/Downloads", "/downloads"]]
+memory_mb = 768
+prepare = "mkdir -p /downloads/tmp"
+[service.env]
+YTP_HOST = "0.0.0.0"
+YTP_PORT = "8480"
+YTP_CONFIG_PATH = "/config"
+YTP_DOWNLOAD_PATH = "/downloads"
+YTP_TEMP_PATH = "/downloads/tmp"
+YTP_CHECK_FOR_UPDATES = "false"
+YTP_CONSOLE_ENABLED = "false"
+YTP_BGUTIL_ENABLED = "false"
+YTP_MAX_WORKERS = "2"
+YTP_YTDLP_AUTO_UPDATE = "false"

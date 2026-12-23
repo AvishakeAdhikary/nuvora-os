@@ -1,0 +1,31 @@
+id = "opencode"
+name = "opencode"
+category = "AI"
+summary = "AI coding agent that works on projects stored on this server. Listens on this server only."
+method = "archive"
+licence = "MIT"
+website = "https://opencode.ai"
+version = "2.6.7"
+uid = 2142
+port = 4096
+local = true
+wait = 180
+ram_mb = [340, 600]
+disk_mb = 400
+secrets = ["admin"]
+login = { username = "opencode", secret = "admin" }
+notice = "It runs commands and sends code to the AI provider you choose. To open it in a browser, add a private site for port 4096 on the Sites page."
+[[archive]]
+url = "https://github.com/anomalyco/opencode/releases/download/v2.6.7/opencode-linux-arm64.tar.gz"
+sha256 = "0dfa90d9c80b232d017b6d14432306e47ed491eb9e99efdf2a8c2b4e261ee184"
+[[service]]
+name = "server"
+command = ["{{release}}/opencode", "serve", "--hostname", "127.0.0.1", "--port", "4096"]
+workdir = "{{data}}/projects"
+binds = [["projects", "/run/opencode-projects"]]
+memory_mb = 1024
+[service.env]
+OPENCODE_PASSWORD = "{{secret.admin}}"
+OPENCODE_SERVER_PASSWORD = "{{secret.admin}}"
+OPENCODE_DISABLE_AUTOUPDATE = "1"
+SHELL = "/bin/bash"

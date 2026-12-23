@@ -1,0 +1,63 @@
+id = "n8n"
+name = "n8n"
+category = "Automation"
+summary = "Connect apps, webhooks and schedules in a visual editor."
+method = "oci"
+licence = "Sustainable Use License (not open source)"
+website = "https://n8n.io"
+version = "3.4.5"
+uid = 2153
+port = 5678
+health = "/healthz"
+wait = 420
+ram_mb = [400, 650]
+disk_mb = 1500
+secrets = ["admin", "key"]
+login = { username = "admin@nuvora.local", secret = "admin" }
+accept = "n8n is not open source. Its Sustainable Use License allows use for your own or internal business purposes, but not selling it as a service. Read it at https://docs.n8n.io/sustainable-use-license/"
+[[image]]
+name = "server"
+reference = "docker.io/n8nio/n8n:3.4.5"
+digest = "sha256:099941b764c43f6f3acd2683714fe32abb3a7eb3a2f3cb9ace1c7ad9bd0d668d"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/home/node"
+command = ["/usr/local/bin/node", "/usr/local/lib/node_modules/n8n/bin/n8n", "start"]
+binds = [["n8n", "/home/node/.n8n"]]
+memory_mb = 1024
+# The owner account is made before the page opens, so nobody else on the network can claim it.
+# This uses n8n's own database tables: check it again whenever the version changes.
+prepare = '''
+[ ! -f /home/node/.n8n/.owner ] || exit 0
+/usr/local/bin/node /usr/local/lib/node_modules/n8n/bin/n8n list:workflow >/dev/null
+/usr/local/bin/node -e '
+const { createRequire } = require("node:module");
+const { DatabaseSync } = require("node:sqlite");
+const bcrypt = createRequire("/usr/local/lib/node_modules/n8n/package.json")("bcryptjs");
+const db = new DatabaseSync("/home/node/.n8n/database.sqlite");
+const owner = db.prepare("SELECT id, email, password FROM \"user\" WHERE roleSlug = ? LIMIT 1").get("global:owner");
+if (!owner) throw new Error("n8n has no owner row");
+if (!owner.email && !owner.password) {
+  db.prepare("UPDATE \"user\" SET email=?, firstName=?, lastName=?, password=? WHERE id=?").run("admin@nuvora.local", "Admin", "NuvoraOS", bcrypt.hashSync(process.env.OWNER_PASSWORD, 10), owner.id);
+  db.prepare("INSERT INTO \"settings\" (key, value, loadOnStartup) VALUES (?, ?, 1) ON CONFLICT(key) DO UPDATE SET value = excluded.value, loadOnStartup = 1").run("userManagement.isInstanceOwnerSetUp", "true");
+}
+db.close();'
+touch /home/node/.n8n/.owner
+'''
+[service.env]
+HOME = "/home/node"
+OWNER_PASSWORD = "{{secret.admin}}"
+N8N_USER_FOLDER = "/home/node"
+N8N_LISTEN_ADDRESS = "0.0.0.0"
+N8N_PORT = "5678"
+N8N_SECURE_COOKIE = "false"
+N8N_ENCRYPTION_KEY = "{{secret.key}}"
+N8N_DIAGNOSTICS_ENABLED = "false"
+N8N_VERSION_NOTIFICATIONS_ENABLED = "false"
+N8N_HIRING_BANNER_ENABLED = "false"
+N8N_PERSONALIZATION_ENABLED = "false"
+DB_SQLITE_POOL_SIZE = "2"
+EXECUTIONS_DATA_PRUNE = "true"
+EXECUTIONS_DATA_MAX_AGE = "168"
+NODE_OPTIONS = "--max-old-space-size=512"

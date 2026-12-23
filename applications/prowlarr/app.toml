@@ -1,0 +1,43 @@
+id = "prowlarr"
+name = "Prowlarr"
+category = "Downloads"
+summary = "Keeps your indexers in one place and hands them to Radarr and Sonarr."
+method = "archive"
+licence = "GPL-3.0"
+website = "https://prowlarr.com"
+version = "3.2.1.5871"
+uid = 2114
+port = 9696
+health = "/ping"
+wait = 180
+ram_mb = [150, 200]
+disk_mb = 230
+secrets = ["api", "admin"]
+login = { username = "admin", secret = "admin" }
+notice = "Sites that need a browser check are not supported; there is no maintained solver for this board."
+[[archive]]
+url = "https://github.com/Prowlarr/Prowlarr/releases/download/v3.2.1.5871/Prowlarr.master.3.2.1.5871.linux-core-arm64.tar.gz"
+sha256 = "4b2b644e2dc9be3bbed3492dc593c2c62b574df1b378b098701dd919accb31b8"
+strip = 1
+[[service]]
+name = "server"
+command = ["{{release}}/Prowlarr", "-nobrowser", "-data={{data}}"]
+env = { DOTNET_gcServer = "0", DOTNET_GCHeapHardLimitPercent = "0x32", ARR_PASSWORD = "{{secret.admin}}" }
+memory_mb = 512
+prepare = '''
+if [ ! -e {{data}}/config.xml ]; then
+umask 077
+cat > {{data}}/config.xml <<X
+<Config>
+  <BindAddress>*</BindAddress>
+  <Port>{{port}}</Port>
+  <ApiKey>{{secret.api}}</ApiKey>
+  <AuthenticationMethod>Forms</AuthenticationMethod>
+  <AuthenticationRequired>Enabled</AuthenticationRequired>
+  <UpdateMechanism>External</UpdateMechanism>
+  <AnalyticsEnabled>False</AnalyticsEnabled>
+  <LogLevel>info</LogLevel>
+</Config>
+X
+fi
+'''

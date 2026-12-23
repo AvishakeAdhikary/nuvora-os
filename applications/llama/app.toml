@@ -1,0 +1,38 @@
+id = "llama"
+name = "Local AI"
+category = "AI"
+summary = "Runs language models on this server with llama.cpp. Pick a model and chat on the AI page."
+method = "oci"
+licence = "MIT"
+website = "https://github.com/ggml-org/llama.cpp"
+version = "2026.12"
+uid = 2140
+port = 8085
+local = true
+health = "/health"
+wait = 300
+groups = ["media"]
+ram_mb = [600, 2500]
+disk_mb = 300
+notice = "Models run on the four processor cores. The NPU runtime for this chip does not run language models. Download a model on the AI page first."
+[[setting]]
+key = "model"
+label = "Model file"
+default = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
+[[setting]]
+key = "context"
+label = "Context length"
+default = "4096"
+choices = ["2048", "4096", "8192"]
+[[image]]
+name = "server"
+reference = "ghcr.io/ggml-org/llama.cpp:server"
+digest = "sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/app"
+command = ["/app/llama-server", "--model", "/models/{{set.model}}", "--host", "127.0.0.1", "--port", "8085", "--ctx-size", "{{set.context}}", "--threads", "4", "--parallel", "1", "--no-webui"]
+binds = [["@media/Models", "/models"]]
+memory_mb = 4096
+prepare = '[ -s "/models/{{set.model}}" ] || { echo "The model {{set.model}} is not downloaded yet. Get it on the AI page."; exit 1; }'

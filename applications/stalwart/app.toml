@@ -1,0 +1,27 @@
+id = "stalwart"
+name = "Stalwart Mail"
+category = "Communication"
+summary = "Your own mail server with SMTP, IMAP, JMAP and a web admin."
+method = "archive"
+licence = "AGPL-3.0"
+website = "https://stalw.art"
+version = "1.3.2"
+uid = 2152
+port = 8825
+tcp = [25, 465, 587, 993, 4190]
+wait = 180
+ram_mb = [80, 200]
+disk_mb = 230
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+notice = "Running mail needs your own domain, DNS records and an internet line that allows port 25. Many home connections block it. Finish setup in the web admin with the login shown here."
+[[archive]]
+url = "https://github.com/stalwartlabs/stalwart/releases/download/v1.3.2/stalwart-aarch64-unknown-linux-gnu.tar.gz"
+sha256 = "b5d5b44c1280932595ca14d01ce7114dff4c6c5a51c52fc487ef7a63cbf916f9"
+[[service]]
+name = "server"
+command = ["{{release}}/stalwart", "--config", "{{data}}/etc/config.json"]
+env = { STALWART_RECOVERY_ADMIN = "admin:{{secret.admin}}", STALWART_RECOVERY_MODE_PORT = "8825", STALWART_RECOVERY_MODE_BIND = "0.0.0.0", TOKIO_WORKER_THREADS = "2" }
+memory_mb = 512
+low_ports = true
+prepare = "mkdir -p {{data}}/etc {{data}}/data"

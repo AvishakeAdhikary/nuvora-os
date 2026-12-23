@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const UNITS: &str = "/run/systemd/system";
+const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
 
 pub fn home(id: &str) -> PathBuf {
     common::apps_dir().join(id)
@@ -70,7 +71,14 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     std::fs::create_dir_all(&p.run)?;
     util::chown(&p.run, uid, uid)?;
     util::chmod(&p.run, 0o750)?;
-    let vars = unit::vars(app, inst, &p, &secrets(app)?);
+    let secrets = secrets(app)?;
+    let mut vars = unit::vars(app, inst, &p, &secrets);
+    for (name, value) in &secrets {
+        // Hashing is slow on purpose, so only do it for apps that ask for it.
+        if app.service.iter().any(|s| s.prepare.contains(&format!("{{{{bcrypt.{name}}}}}"))) {
+            vars.insert(format!("bcrypt.{name}"), bcrypt::hash(value, 10)?);
+        }
+    }
     for s in &app.service {
         for [from, _] in &s.binds {
             let src = unit::source(&p, from);
@@ -305,7 +313,7 @@ pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     let mut tries = 0;
     while let Err(e) = util::run(
         "skopeo",
-        &["--insecure-policy", "--override-arch", "arm64", "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q", &pinned(im), &format!("oci:{l}:app")],
+        &["--insecure-policy", "--override-arch", ARCH, "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q", &pinned(im), &format!("oci:{l}:app")],
     ) {
         tries += 1;
         if tries == 3 {
@@ -315,8 +323,9 @@ pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     }
     let config = util::run("skopeo", &["inspect", "--config", &format!("oci:{l}:app")])?;
     let v: Value = serde_json::from_str(&config)?;
-    if v["architecture"] != "arm64" {
-        bail!("{} is built for {}, not arm64", im.reference, v["architecture"]);
+    // Only native code runs here: an image for another processor is refused, never emulated.
+    if v["architecture"] != ARCH {
+        bail!("{} is built for {}, not {ARCH}", im.reference, v["architecture"]);
     }
     let root = dest.join("rootfs");
     util::run("umoci", &["raw", "unpack", "--image", &format!("{l}:app"), &root.to_string_lossy()])?;

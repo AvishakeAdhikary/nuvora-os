@@ -1,0 +1,42 @@
+id = "node-red"
+name = "Node-RED"
+category = "Home"
+summary = "Connect devices, MQTT, web services and schedules by drawing flows."
+method = "oci"
+licence = "Apache-2.0"
+website = "https://nodered.org"
+version = "5.0.10"
+uid = 2132
+port = 1880
+ram_mb = [110, 150]
+disk_mb = 250
+secrets = ["admin", "key"]
+login = { username = "admin", secret = "admin" }
+[[image]]
+name = "server"
+reference = "docker.io/nodered/node-red:5.0.10-minimal"
+digest = "sha256:a708670129c72ea50d48a6f31bee2f7f8fc61bd0502807e68e861db878e3d111"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/usr/src/node-red"
+command = ["/usr/local/bin/node", "node_modules/node-red/red.js", "--userDir", "/data"]
+env = { HOME = "/data", NODE_RED_CREDENTIAL_SECRET = "{{secret.key}}", NODE_OPTIONS = "--max-old-space-size=256", npm_config_cache = "/data/.npm" }
+binds = [["data", "/data"]]
+memory_mb = 448
+prepare = '''
+[ ! -f /data/settings.js ] || exit 0
+cat > /data/settings.js <<'X'
+// Written on the first start and never changed again. Defaults come from the installed version.
+const defaults = require("/usr/src/node-red/node_modules/node-red/settings.js");
+module.exports = {
+  ...defaults,
+  uiHost: "0.0.0.0",
+  uiPort: 1880,
+  flowFile: "flows.json",
+  credentialSecret: process.env.NODE_RED_CREDENTIAL_SECRET,
+  adminAuth: { type: "credentials", users: [{ username: "admin", password: "{{bcrypt.admin}}", permissions: "*" }] },
+  telemetry: { enabled: false, updateNotification: false },
+};
+X
+'''

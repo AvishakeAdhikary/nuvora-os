@@ -1,0 +1,60 @@
+id = "fireshare"
+name = "Fireshare"
+category = "Media"
+summary = "Share game clips and videos as a gallery with public links."
+method = "oci"
+licence = "GPL-3.0"
+website = "https://github.com/ShaneIsrael/fireshare"
+version = "1.9.8"
+uid = 2119
+port = 8010
+wait = 240
+groups = ["media"]
+ram_mb = [200, 400]
+disk_mb = 550
+secrets = ["admin", "key"]
+login = { username = "admin", secret = "admin" }
+[[image]]
+name = "server"
+reference = "docker.io/shaneisrael/fireshare:1.9.8-lite"
+digest = "sha256:2b7df076729e8574317da827b00d28723afa95ff05aaa33695aa7f0c7546f047"
+[[service]]
+name = "api"
+image = "server"
+workdir = "/app/server"
+command = ["/bin/sh", "-ec", "exec gunicorn --config /app/server/gunicorn.conf.py --bind=127.0.0.1:5010 --workers 1 --threads 4 --worker-tmp-dir /tmp 'fireshare:create_app(init_schedule=True)'"]
+binds = [["data", "/data"], ["@media/Clips", "/videos"], ["images", "/images"], ["processed", "/processed"]]
+memory_mb = 640
+prepare = "flask db upgrade"
+[service.env]
+FLASK_APP = "/app/server/fireshare:create_app()"
+ENVIRONMENT = "production"
+DATA_DIRECTORY = "/data"
+VIDEO_DIRECTORY = "/videos"
+IMAGE_DIRECTORY = "/images"
+PROCESSED_DIRECTORY = "/processed"
+TEMPLATE_PATH = "/app/server/fireshare/templates"
+ADMIN_USERNAME = "admin"
+ADMIN_PASSWORD = "{{secret.admin}}"
+SECRET_KEY = "{{secret.key}}"
+FIRESHARE_LITE = "true"
+MINUTES_BETWEEN_VIDEO_SCANS = "15"
+THUMBNAIL_VIDEO_LOCATION = "50"
+ENABLE_TRANSCODING = "false"
+SECURE_COOKIES = "false"
+GUNICORN_WORKERS = "1"
+GUNICORN_THREADS = "4"
+GUNICORN_WORKER_CAP = "1"
+DOMAIN = ""
+[[service]]
+name = "web"
+image = "server"
+after = ["api"]
+command = ["/bin/sh", "-ec", "exec nginx -c /tmp/nginx.conf -g 'daemon off;'"]
+binds = [["data", "/data"], ["@media/Clips", "/videos"], ["images", "/images"], ["processed", "/processed"], ["nginx", "/var/cache/nginx"], ["@run/nginx", "/run/nginx"], ["nginx-lib", "/var/lib/nginx"], ["nginx-log", "/var/log/nginx"]]
+memory_mb = 128
+prepare = '''
+mkdir -p /var/cache/nginx/auth
+sed -e 's/__FIRESHARE_PORT__/8010/' -e 's/127\.0\.0\.1:5000/127.0.0.1:5010/g' -e '/^user /d' -e 's#^pid .*#pid /tmp/nginx.pid;#' /etc/nginx/nginx.conf.template > /tmp/nginx.conf
+grep -q '^pid ' /tmp/nginx.conf || sed -i '1i pid /tmp/nginx.pid;' /tmp/nginx.conf
+'''

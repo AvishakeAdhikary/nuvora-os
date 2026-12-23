@@ -16,7 +16,7 @@ cp "$WORK/overlays/out/"*.dtbo "$B/dtbo/"
 sed -n 's/^OVERLAYS_ENABLED=//p' "$ROOT/board/radxa-zero-3e/board.env" | tr -d '"' > "$B/overlays"
 cp "$ROOT/board/radxa-zero-3e/cmdline" "$B/cmdline"
 printf 'default=a\ntrial=\ntries=0\ngood=a\n' > "$I/boot/slots"
-"$ROOT/rootfs/usr/lib/nuvora/boot-config" "$I/boot"
+bash "$ROOT/rootfs/usr/lib/nuvora/boot-config" "$I/boot"
 # The kernel and initramfs live on the boot partition, not in the slot.
 rm -f "$R"/boot/vmlinuz-* "$R"/boot/initrd.img-* "$R"/boot/System.map-*
 find "$I/boot" "$R/boot" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +

@@ -1,0 +1,101 @@
+id = "romm"
+name = "RomM"
+category = "Media"
+summary = "Library for retro games with box art, and play in the browser."
+method = "oci"
+licence = "AGPL-3.0"
+website = "https://romm.app"
+version = "5.5.2"
+uid = 2120
+port = 8095
+wait = 420
+groups = ["media"]
+ram_mb = [450, 800]
+disk_mb = 1100
+secrets = ["db", "cache", "key"]
+notice = "Open it right after installing and create your account; until then anyone on your network can."
+[[image]]
+name = "server"
+reference = "docker.io/rommapp/romm:5.5.2"
+digest = "sha256:2a25d29b01e74189b6d64565a9a71ca4c5bd578a2acf45abdc13477599da7076"
+[[image]]
+name = "db"
+reference = "docker.io/library/mariadb:11.4.8"
+digest = "sha256:bc474f00629f0123c10f9e1bca193a45d18af15a274cf0656acda64f1086c3b6"
+[[image]]
+name = "cache"
+reference = "docker.io/valkey/valkey:8-alpine"
+digest = "sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"
+[[service]]
+name = "db"
+image = "db"
+command = ["/usr/local/bin/docker-entrypoint.sh", "mariadbd", "--innodb-buffer-pool-size=64M", "--skip-name-resolve", "--bind-address=127.0.0.1", "--port=3307"]
+env = { MARIADB_DATABASE = "romm", MARIADB_USER = "romm", MARIADB_PASSWORD = "{{secret.db}}", MARIADB_ROOT_PASSWORD = "{{secret.db}}" }
+binds = [["db", "/var/lib/mysql"], ["@run/mysqld", "/run/mysqld"]]
+memory_mb = 512
+[[service]]
+name = "cache"
+image = "cache"
+command = ["/usr/local/bin/valkey-server", "/data/valkey.conf", "--bind", "127.0.0.1", "--port", "6380", "--dir", "/data", "--save", ""]
+env = { CACHE_PASSWORD = "{{secret.cache}}" }
+binds = [["cache", "/data"]]
+memory_mb = 192
+prepare = "umask 077; printf 'requirepass %s\\n' \"$CACHE_PASSWORD\" > /data/valkey.conf"
+[[service]]
+name = "api"
+image = "server"
+after = ["db", "cache"]
+workdir = "/backend"
+command = ["/bin/sh", "-ec", "exec gunicorn --bind=127.0.0.1:5095 --worker-class uvicorn_worker.UvicornWorker --workers 1 --config /etc/gunicorn/gunicorn.conf.py --timeout 300 --keep-alive 65 --max-requests 1000 --error-logfile - main:app"]
+binds = [["@media/Roms", "/romm/library"], ["resources", "/romm/resources"], ["assets", "/romm/assets"], ["config", "/romm/config"], ["tmp", "/romm/tmp"]]
+memory_mb = 896
+prepare = '''
+i=0; until python3 -c 'import socket; socket.create_connection(("127.0.0.1", 3307), 2)' 2>/dev/null; do i=$((i+1)); [ $i -lt 120 ] || exit 1; sleep 1; done
+alembic upgrade head
+python3 /backend/startup.py
+'''
+[service.env]
+PYTHONPATH = "/backend"
+DB_HOST = "127.0.0.1"
+DB_PORT = "3307"
+DB_NAME = "romm"
+DB_USER = "romm"
+DB_PASSWD = "{{secret.db}}"
+REDIS_HOST = "127.0.0.1"
+REDIS_PORT = "6380"
+REDIS_PASSWORD = "{{secret.cache}}"
+ROMM_AUTH_SECRET_KEY = "{{secret.key}}"
+SCAN_WORKERS = "2"
+WEB_SERVER_CONCURRENCY = "1"
+OTEL_SDK_DISABLED = "true"
+HASHEOUS_API_ENABLED = "true"
+[[service]]
+name = "worker"
+image = "server"
+after = ["api"]
+workdir = "/backend"
+command = ["/bin/sh", "-ec", "export RQ_REDIS_URL=\"redis://:${REDIS_PASSWORD}@127.0.0.1:6380/0\"; exec rq worker --path /backend --worker-class handler.rq_worker.RomMWorker --connection-class handler.redis_handler.RomMRedis --results-ttl 86400 --logging_level INFO --with-scheduler high default low"]
+binds = [["@media/Roms", "/romm/library"], ["resources", "/romm/resources"], ["assets", "/romm/assets"], ["config", "/romm/config"], ["tmp", "/romm/tmp"]]
+memory_mb = 512
+[service.env]
+PYTHONPATH = "/backend"
+DB_HOST = "127.0.0.1"
+DB_PORT = "3307"
+DB_NAME = "romm"
+DB_USER = "romm"
+DB_PASSWD = "{{secret.db}}"
+REDIS_HOST = "127.0.0.1"
+REDIS_PORT = "6380"
+REDIS_PASSWORD = "{{secret.cache}}"
+ROMM_AUTH_SECRET_KEY = "{{secret.key}}"
+OTEL_SDK_DISABLED = "true"
+HASHEOUS_API_ENABLED = "true"
+[[service]]
+name = "web"
+image = "server"
+after = ["api"]
+command = ["/bin/sh", "-ec", "exec nginx -e stderr -c /etc/nginx/nginx.conf -g 'daemon off;'"]
+binds = [["@media/Roms", "/romm/library"], ["resources", "/romm/resources"], ["nginx-conf", "/etc/nginx/conf.d"], ["nginx", "/var/cache/nginx"], ["nginx-log", "/var/log/nginx"], ["tmp", "/romm/tmp"]]
+env = { ROMM_PORT = "8095", DEV_PORT = "5095", ROMM_BASE_PATH = "/romm", ROMM_TMP_PATH = "/tmp/romm", ROMM_CACHE_BASE_PATH = "/tmp/romm/cache", IPV6_LISTEN = "", NGINX_ACCESS_LOG = "" }
+memory_mb = 128
+prepare = "mkdir -p /tmp/romm/cache; /docker-entrypoint.d/20-envsubst-on-templates.sh >/dev/null"

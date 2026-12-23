@@ -26,9 +26,11 @@ mmdebstrap --mode=root --variant=minbase --architectures=arm64 --include="$inclu
 
 log "installing vendor packages"
 mkdir "$R/tmp/v"
-for p in linux-image librga2 librockchip-mpp1 librockchip-vpu0 rockchip-mpp-demos rockchip-udev radxa-udev rknpu2 rknn-model-zoo; do
+for p in linux-image librga2 librockchip-mpp1 librockchip-vpu0 rockchip-mpp-demos rockchip-udev radxa-udev rknpu2; do
   cp "$CACHE/vendor/$p.deb" "$R/tmp/v/"
 done
+# Only the compiled detection model is wanted, not the demo programs the package depends on.
+dpkg-deb -x "$CACHE/vendor/rknn-model-zoo.deb" "$R"
 cp -a "$ROOT/rootfs/." "$R/"
 # Files from a Windows checkout have no useful modes, so set them here.
 find "$ROOT/rootfs" -type f -printf '%P\0' | while IFS= read -r -d '' f; do

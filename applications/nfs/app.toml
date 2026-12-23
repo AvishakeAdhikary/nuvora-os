@@ -1,0 +1,11 @@
+id = "nfs"
+name = "NFS server"
+category = "Files"
+summary = "Fast shared folders for Linux and media players. Choose the folders and client network on the Storage page."
+method = "system"
+licence = "GPL-2.0"
+website = "https://linux-nfs.org"
+version = "debian12"
+units = ["nfs-server.service"]
+tcp = [2049]
+ram_mb = [5, 30]

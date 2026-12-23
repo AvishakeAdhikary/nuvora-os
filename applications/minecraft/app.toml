@@ -1,0 +1,39 @@
+id = "minecraft"
+name = "Minecraft (Paper)"
+category = "Games"
+summary = "Minecraft Java Edition server for a few friends."
+method = "oci"
+licence = "GPL-3.0; Minecraft server proprietary"
+website = "https://papermc.io"
+version = "26.3-273"
+uid = 2155
+tcp = [25565]
+ram_mb = [900, 2000]
+disk_mb = 600
+accept = "Running this server means you agree to the Minecraft End User License Agreement at https://aka.ms/MinecraftEULA"
+backup_exclude = ["server/cache", "server/libraries", "server/versions"]
+[[setting]]
+key = "memory"
+label = "Memory for the server in MB"
+default = "1536"
+choices = ["1024", "1536", "2048", "3072"]
+[[image]]
+name = "java"
+reference = "docker.io/library/eclipse-temurin:25-jre"
+digest = "sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a"
+[[archive]]
+url = "https://fill-data.papermc.io/v1/objects/2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364/paper-26.3-273.jar"
+sha256 = "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"
+file = "paper.jar"
+dest = "paper"
+[[service]]
+name = "server"
+image = "java"
+workdir = "/server"
+command = ["/opt/java/openjdk/bin/java", "-Xms512M", "-Xmx{{set.memory}}M", "-XX:+UseG1GC", "-XX:+ParallelRefProcEnabled", "-XX:MaxGCPauseMillis=200", "-Dterminal.jline=false", "-jar", "/paper/paper.jar", "--nogui"]
+binds = [["server", "/server"], ["@release/paper", "/paper"]]
+memory_mb = 4096
+prepare = '''
+echo eula=true > eula.txt
+[ -f server.properties ] || printf 'online-mode=true\nenable-rcon=false\nmax-players=5\nview-distance=6\nsimulation-distance=4\n' > server.properties
+'''

@@ -1,0 +1,32 @@
+id = "filex"
+name = "filex"
+category = "Files"
+summary = "File sharing in the browser: links with a PIN, expiry and download limit, accounts per person, and WebDAV."
+method = "archive"
+licence = "AGPL-3.0"
+website = "https://github.com/BRF-Tech/filex"
+version = "0.64.0"
+uid = 2102
+port = 5212
+groups = ["media"]
+ram_mb = [70, 200]
+disk_mb = 230
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+[[archive]]
+url = "https://github.com/BRF-Tech/filex/releases/download/v0.64.0/filex_0.64.0_linux_arm64.tar.gz"
+sha256 = "da61ce910466637312d2192b9edd7dbf45385425d235ccf93ee26cc450cb86eb"
+[[service]]
+name = "server"
+command = ["{{release}}/filex", "serve"]
+binds = [["@media/Shared", "/run/filex-files"]]
+memory_mb = 512
+[service.env]
+FILEX_DATA_DIR = "{{data}}"
+FILEX_LISTEN = "0.0.0.0:5212"
+FILEX_DEFAULT_STORAGE_DRIVER = "local"
+FILEX_DEFAULT_STORAGE_PATH = "/run/filex-files"
+FILEX_DEFAULT_STORAGE_NAME = "Files"
+FILEX_UPDATE_CHECK = "0"
+FILEX_ADMIN_EMAIL = "admin@local"
+FILEX_ADMIN_PASSWORD = "{{secret.admin}}"

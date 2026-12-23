@@ -1,0 +1,53 @@
+id = "tailscale"
+name = "Tailscale"
+category = "Network"
+summary = "Private access to this server from anywhere, without opening ports on your router."
+method = "archive"
+licence = "BSD-3-Clause"
+website = "https://tailscale.com"
+version = "1.106.6"
+uid = 2104
+udp = [41641]
+ram_mb = [35, 90]
+disk_mb = 70
+notice = "Without an auth key, open the app's log after installing and follow the sign-in link shown there."
+[[setting]]
+key = "auth_key"
+label = "Auth key (optional)"
+secret = true
+[[setting]]
+key = "login_server"
+label = "Headscale address (leave empty for Tailscale)"
+[[setting]]
+key = "serve"
+label = "Offer the dashboard over HTTPS inside your tailnet"
+default = "no"
+choices = ["no", "yes"]
+[[archive]]
+url = "https://pkgs.tailscale.com/stable/tailscale_1.106.6_arm64.tgz"
+sha256 = "76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28"
+strip = 1
+[[service]]
+name = "daemon"
+command = ["{{release}}/tailscaled", "--state={{data}}/tailscaled.state", "--statedir={{data}}", "--socket={{data}}/tailscaled.sock", "--port=41641"]
+memory_mb = 256
+net_admin = true
+devices = ["/dev/net/tun"]
+[[service]]
+name = "login"
+after = ["daemon"]
+command = ["/bin/sh", "{{data}}/up.sh"]
+env = { TS_KEY = "{{set.auth_key}}", TS_SERVER = "{{set.login_server}}", TS_SERVE = "{{set.serve}}" }
+memory_mb = 128
+prepare = '''
+cat > {{data}}/up.sh <<'X'
+t() { {{release}}/tailscale --socket={{data}}/tailscaled.sock "$@"; }
+i=0; until t version --daemon >/dev/null 2>&1; do i=$((i+1)); [ $i -lt 60 ] || exit 1; sleep 1; done
+set -- up --accept-dns=false --hostname={{host}}
+[ -z "$TS_SERVER" ] || set -- "$@" --login-server="$TS_SERVER"
+if [ -n "$TS_KEY" ]; then printf %s "$TS_KEY" > {{data}}/.key; set -- "$@" --auth-key=file:{{data}}/.key; fi
+t "$@"; rm -f {{data}}/.key
+if [ "$TS_SERVE" = yes ]; then t serve --bg 80; else t serve reset; fi
+exec sleep infinity
+X
+'''

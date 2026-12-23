@@ -1,0 +1,104 @@
+id = "brightbean"
+name = "BrightBean Studio"
+category = "Automation"
+summary = "Plan, approve and schedule social media posts."
+method = "oci"
+licence = "AGPL-3.0"
+website = "https://github.com/brightbeanxyz/brightbean-studio"
+version = "14b92fc"
+uid = 2154
+port = 8020
+wait = 1500
+groups = ["media"]
+ram_mb = [220, 450]
+disk_mb = 1300
+secrets = ["db", "admin", "key"]
+login = { username = "admin@nuvora.local", secret = "admin" }
+notice = "The first start builds the app and takes 10 minutes or more on this board."
+backup_exclude = ["app", "home"]
+[[image]]
+name = "server"
+reference = "docker.io/library/python:3.12-bookworm"
+digest = "sha256:1881c05f01b230414fa4b1fc23f0ac4890a34d1ebdfddbf8e06324dc0bf02ff3"
+[[image]]
+name = "node"
+reference = "docker.io/library/node:22-bookworm-slim"
+digest = "sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e"
+[[image]]
+name = "db"
+reference = "docker.io/library/postgres:16-alpine"
+digest = "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
+[[archive]]
+url = "https://github.com/brightbeanxyz/brightbean-studio/archive/14b92fc18549de47d42e62054215b38b4d994449.tar.gz"
+sha256 = "a11ce87fe5e589843667aa435fedc9a469e3ace50b6abdcff4d6082b3d3f23b2"
+strip = 1
+dest = "src"
+[[service]]
+name = "db"
+image = "db"
+command = ["/usr/local/bin/docker-entrypoint.sh", "postgres", "-c", "listen_addresses=127.0.0.1", "-c", "port=5433", "-c", "shared_buffers=32MB", "-c", "max_connections=25"]
+env = { POSTGRES_PASSWORD = "{{secret.db}}", POSTGRES_DB = "brightbean", PGPORT = "5433", PGDATA = "/var/lib/postgresql/data", POSTGRES_INITDB_ARGS = "--auth-host=scram-sha-256" }
+binds = [["db", "/var/lib/postgresql/data"], ["@run/postgresql", "/run/postgresql"]]
+memory_mb = 256
+[[service]]
+name = "server"
+image = "server"
+after = ["db"]
+workdir = "/app"
+command = ["/app/venv/bin/python", "-m", "gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8020", "--workers", "1", "--threads", "4", "--worker-tmp-dir", "/tmp"]
+binds = [["app", "/app"], ["home", "/home/app"], ["@release/src", "/src"], ["@release/node/rootfs/usr/local", "/node"], ["@media/BrightBean", "/uploads"]]
+memory_mb = 1536
+prepare = '''
+export HOME=/home/app PATH=/node/bin:$PATH
+if [ "$(cat /app/.built 2>/dev/null)" != 14b92fc ]; then
+  echo "Building the app. This takes a while the first time."
+  find /app -mindepth 1 -delete; cp -r /src/. /app/
+  grep -vE '^(ruff|mypy|django-stubs|types-python-dateutil|pytest|factory-boy)' requirements.txt > requirements.prod.txt
+  python3 -m venv venv; venv/bin/pip install -q --no-cache-dir -r requirements.prod.txt
+  (cd theme/static_src && node /node/lib/node_modules/npm/bin/npm-cli.js ci --no-audit --no-fund && node /node/lib/node_modules/npm/bin/npm-cli.js run build && rm -rf node_modules)
+  cat > config/settings/nuvora.py <<'P'
+from .production import *  # noqa: F401, F403
+
+# The local network uses plain HTTP; Caddy adds HTTPS in front when a site is set up.
+SECURE_SSL_REDIRECT = False
+SECURE_HSTS_SECONDS = 0
+SESSION_COOKIE_SECURE = False
+CSRF_COOKIE_SECURE = False
+USE_X_FORWARDED_HOST = True
+ALLOWED_HOSTS = ["*"]
+P
+  DATABASE_URL=sqlite:////tmp/build.db venv/bin/python manage.py collectstatic --noinput >/dev/null
+  printf 14b92fc > .built
+fi
+i=0; until python3 -c 'import socket; socket.create_connection(("127.0.0.1", 5433), 2)' 2>/dev/null; do i=$((i+1)); [ $i -lt 120 ] || exit 1; sleep 1; done
+venv/bin/python manage.py migrate --noinput
+venv/bin/python manage.py shell -c "import os; from django.contrib.auth import get_user_model; from allauth.account.models import EmailAddress; U = get_user_model(); u = U.objects.create_superuser('admin@nuvora.local', os.environ['OWNER_PASSWORD'], name='Admin') if not U.objects.exists() else None; u and EmailAddress.objects.get_or_create(user=u, email=u.email, defaults={'primary': True, 'verified': True})"
+'''
+[service.env]
+DJANGO_SETTINGS_MODULE = "config.settings.nuvora"
+DATABASE_URL = "postgres://postgres:{{secret.db}}@127.0.0.1:5433/brightbean"
+SECRET_KEY = "{{secret.key}}{{secret.key}}"
+ENCRYPTION_KEY_SALT = "{{secret.key}}"
+APP_URL = "http://{{host}}.local:8020"
+SIGNUP_MODE = "invite"
+EMAIL_BACKEND_TYPE = "console"
+MEDIA_ROOT = "/uploads"
+OWNER_PASSWORD = "{{secret.admin}}"
+PYTHONUNBUFFERED = "1"
+[[service]]
+name = "worker"
+image = "server"
+after = ["server"]
+workdir = "/app"
+command = ["/app/venv/bin/python", "manage.py", "run_studio_worker", "--duration", "3600"]
+binds = [["app", "/app"], ["@media/BrightBean", "/uploads"]]
+memory_mb = 512
+[service.env]
+DJANGO_SETTINGS_MODULE = "config.settings.nuvora"
+DATABASE_URL = "postgres://postgres:{{secret.db}}@127.0.0.1:5433/brightbean"
+SECRET_KEY = "{{secret.key}}{{secret.key}}"
+ENCRYPTION_KEY_SALT = "{{secret.key}}"
+APP_URL = "http://{{host}}.local:8020"
+EMAIL_BACKEND_TYPE = "console"
+MEDIA_ROOT = "/uploads"
+PYTHONUNBUFFERED = "1"

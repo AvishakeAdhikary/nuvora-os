@@ -1,0 +1,45 @@
+id = "jellyfin"
+name = "Jellyfin"
+category = "Media"
+summary = "Films, shows and music on every device."
+method = "oci"
+licence = "GPL-2.0"
+website = "https://jellyfin.org"
+version = "12.4"
+uid = 2110
+port = 8096
+udp = [7359]
+health = "/health"
+wait = 240
+groups = ["media", "video", "render"]
+ram_mb = [200, 450]
+disk_mb = 900
+notice = "Open Jellyfin right after installing and create your account; until then anyone on your network can. Hardware video (RKMPP) is switched on, but Jellyfin does not officially support the RK3566: run the hardware test first."
+backup_exclude = ["cache", "config/transcodes"]
+[[image]]
+name = "server"
+reference = "docker.io/jellyfin/jellyfin:12.4"
+digest = "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
+[[service]]
+name = "server"
+image = "server"
+command = ["/jellyfin/jellyfin", "--ffmpeg=/usr/lib/jellyfin-ffmpeg/ffmpeg"]
+env = { JELLYFIN_DATA_DIR = "/config", JELLYFIN_CONFIG_DIR = "/config/config", JELLYFIN_CACHE_DIR = "/cache", JELLYFIN_LOG_DIR = "/config/log", DOTNET_gcServer = "0", XDG_CACHE_HOME = "/cache" }
+binds = [["config", "/config"], ["cache", "/cache"], ["@media", "/media"]]
+memory_mb = 1536
+devices = ["char-drm", "char-dma_heap", "/dev/mpp_service", "/dev/rga"]
+prepare = '''
+mkdir -p /config/config /media/Movies /media/Shows /media/Music
+if [ ! -e /config/config/encoding.xml ] && [ -e /dev/mpp_service ]; then
+cat > /config/config/encoding.xml <<'X'
+<?xml version="1.0" encoding="utf-8"?>
+<EncodingOptions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+  <HardwareAccelerationType>rkmpp</HardwareAccelerationType>
+  <EnableHardwareEncoding>true</EnableHardwareEncoding>
+  <AllowHevcEncoding>false</AllowHevcEncoding>
+  <EnableTonemapping>false</EnableTonemapping>
+  <HardwareDecodingCodecs><string>h264</string><string>hevc</string><string>vp9</string><string>vp8</string><string>mpeg2video</string></HardwareDecodingCodecs>
+</EncodingOptions>
+X
+fi
+'''

@@ -1,0 +1,24 @@
+id = "go2rtc"
+name = "Cameras"
+category = "Home"
+summary = "Live view of network cameras in the dashboard. Add them on the Cameras page."
+method = "archive"
+licence = "MIT"
+website = "https://github.com/AlexxIT/go2rtc"
+version = "1.11.0"
+uid = 2133
+port = 1984
+local = true
+ram_mb = [20, 80]
+disk_mb = 20
+[[archive]]
+url = "https://github.com/AlexxIT/go2rtc/releases/download/v1.11.0/go2rtc_linux_arm64"
+sha256 = "876cb62cd9140e8bb21db02b4539d44aed5b565bc24996cb94f8b9e87ea035f0"
+file = "go2rtc"
+[[service]]
+name = "server"
+command = ["{{release}}/go2rtc", "-config", "{{data}}/go2rtc.yaml"]
+memory_mb = 256
+prepare = '''
+[ -e {{data}}/go2rtc.yaml ] || (umask 077; printf 'app:\n  modules: [api, rtsp, mp4, mjpeg, http, onvif]\napi:\n  listen: "127.0.0.1:1984"\nrtsp:\n  listen: ""\n' > {{data}}/go2rtc.yaml)
+'''

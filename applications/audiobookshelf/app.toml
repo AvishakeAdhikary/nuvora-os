@@ -1,0 +1,51 @@
+id = "audiobookshelf"
+name = "Audiobookshelf"
+category = "Media"
+summary = "Audiobooks and podcasts, with progress kept across devices."
+method = "oci"
+licence = "GPL-3.0"
+website = "https://www.audiobookshelf.org"
+version = "2.38.0"
+uid = 2111
+port = 13378
+health = "/healthcheck"
+groups = ["media"]
+ram_mb = [120, 300]
+disk_mb = 430
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+[[image]]
+name = "server"
+reference = "ghcr.io/advplyr/audiobookshelf:2.38.0"
+digest = "sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/app"
+command = ["/usr/local/bin/node", "index.js"]
+env = { PORT = "13378", CONFIG_PATH = "/config", METADATA_PATH = "/metadata", SOURCE = "docker", NODE_ENV = "production", ABS_FIRST_PASSWORD = "{{secret.admin}}" }
+binds = [["config", "/config"], ["metadata", "/metadata"], ["@media", "/media"]]
+memory_mb = 768
+prepare = '''
+mkdir -p /media/Audiobooks /media/Podcasts
+[ ! -e /config/.owner ] || exit 0
+# Create the owner's account on a private port first, so nobody else on the network can.
+HOST=127.0.0.1 PORT=13379 node index.js & pid=$!
+node -e '
+const u = "http://127.0.0.1:13379";
+(async () => {
+  for (let i = 0; i < 120; i++) {
+    try {
+      const s = await (await fetch(u + "/status")).json();
+      if (!s.isInit) {
+        const r = await fetch(u + "/init", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ newRoot: { username: "admin", password: process.env.ABS_FIRST_PASSWORD } }) });
+        if (!r.ok) throw new Error("init " + r.status);
+      }
+      return;
+    } catch (e) { await new Promise((r) => setTimeout(r, 1000)); }
+  }
+  process.exit(1);
+})();'
+kill $pid; wait $pid || true
+touch /config/.owner
+'''

@@ -1,0 +1,11 @@
+id = "samba"
+name = "Samba"
+category = "Files"
+summary = "Shared folders for Windows, macOS, Linux and phones. Choose the folders on the Storage page."
+method = "system"
+licence = "GPL-3.0"
+website = "https://www.samba.org"
+version = "debian12"
+units = ["smbd.service"]
+tcp = [445]
+ram_mb = [30, 90]

@@ -1,0 +1,19 @@
+id = "npu-vision"
+name = "Object detection"
+category = "AI"
+summary = "Finds people, animals, vehicles and 76 other kinds of object in pictures, on the NPU."
+method = "builtin"
+licence = "GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary"
+website = "https://github.com/airockchip/rknn_model_zoo"
+version = "1"
+uid = 2141
+port = 8990
+local = true
+health = "/health"
+groups = ["video", "render"]
+ram_mb = [40, 90]
+[[service]]
+name = "server"
+command = ["/usr/bin/nuvora-diag", "serve", "--port", "8990"]
+memory_mb = 384
+devices = ["char-drm", "char-dma_heap"]

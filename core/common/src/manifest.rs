@@ -117,7 +117,7 @@ pub struct Image {
     pub name: String,
     /// Image name with tag, for people.
     pub reference: String,
-    /// Digest of the arm64 image manifest. This is what gets installed.
+    /// Digest of the published image index. It fixes the arm64 image that gets installed.
     pub digest: String,
 }
 

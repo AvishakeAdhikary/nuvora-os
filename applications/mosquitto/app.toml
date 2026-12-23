@@ -1,0 +1,32 @@
+id = "mosquitto"
+name = "Mosquitto"
+category = "Home"
+summary = "MQTT broker for Home Assistant, Zigbee2MQTT and other smart home devices."
+method = "builtin"
+licence = "EPL-2.0"
+website = "https://mosquitto.org"
+version = "debian12"
+uid = 2131
+tcp = [1883]
+ram_mb = [5, 15]
+secrets = ["admin"]
+login = { username = "nuvora", secret = "admin" }
+[[service]]
+name = "server"
+command = ["/usr/sbin/mosquitto", "-c", "{{data}}/mosquitto.conf"]
+memory_mb = 128
+prepare = '''
+umask 077
+if [ ! -s {{data}}/passwords ]; then
+  printf 'nuvora:%s\n' '{{secret.admin}}' > {{data}}/passwords
+  mosquitto_passwd -U {{data}}/passwords
+fi
+[ -e {{data}}/mosquitto.conf ] || cat > {{data}}/mosquitto.conf <<X
+listener 1883
+allow_anonymous false
+password_file {{data}}/passwords
+persistence true
+persistence_location {{data}}/
+log_dest stderr
+X
+'''

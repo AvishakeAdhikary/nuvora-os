@@ -1,0 +1,26 @@
+id = "cloudflared"
+name = "Cloudflare Tunnel"
+category = "Network"
+summary = "Public access to chosen services through Cloudflare, without port forwarding."
+method = "archive"
+licence = "Apache-2.0"
+website = "https://github.com/cloudflare/cloudflared"
+version = "2026.12.2"
+uid = 2105
+ram_mb = [25, 60]
+disk_mb = 40
+notice = "Everything you publish through a tunnel can be reached from the internet. Do not publish the dashboard."
+[[setting]]
+key = "token"
+label = "Tunnel token"
+secret = true
+required = true
+[[archive]]
+url = "https://github.com/cloudflare/cloudflared/releases/download/2026.12.2/cloudflared-linux-arm64"
+sha256 = "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947"
+file = "cloudflared"
+[[service]]
+name = "server"
+command = ["{{release}}/cloudflared", "tunnel", "--no-autoupdate", "run"]
+env = { TUNNEL_TOKEN = "{{set.token}}" }
+memory_mb = 256

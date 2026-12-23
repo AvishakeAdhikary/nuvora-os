@@ -1,0 +1,32 @@
+id = "syncthing"
+name = "Syncthing"
+category = "Files"
+summary = "Keeps folders in step between this server and your other devices, encrypted and without a cloud account."
+method = "builtin"
+licence = "MPL-2.0"
+website = "https://syncthing.net"
+version = "debian12"
+uid = 2101
+port = 8384
+tcp = [22000]
+udp = [22000, 21027]
+groups = ["media"]
+ram_mb = [40, 150]
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+backup_exclude = ["config/index-*"]
+[[service]]
+name = "server"
+command = ["/usr/bin/syncthing", "serve", "--home={{data}}/config", "--no-browser", "--no-restart", "--no-default-folder"]
+env = { STNOUPGRADE = "1" }
+memory_mb = 512
+prepare = '''
+if [ ! -e {{data}}/config/config.xml ]; then
+  mkdir -p {{data}}/config
+  /usr/bin/syncthing generate --home={{data}}/config --no-default-folder --gui-user=admin --gui-password="{{secret.admin}}"
+  sed -i -e 's#<address>127\.0\.0\.1:8384</address>#<address>0.0.0.0:8384</address>#' \
+    -e 's#<urAccepted>[^<]*</urAccepted>#<urAccepted>-1</urAccepted>#' \
+    -e 's#<crashReportingEnabled>[^<]*</crashReportingEnabled>#<crashReportingEnabled>false</crashReportingEnabled>#' \
+    -e 's#<folder id="" label="" path="[^"]*"#<folder id="" label="" path="{{media}}"#' {{data}}/config/config.xml
+fi
+'''

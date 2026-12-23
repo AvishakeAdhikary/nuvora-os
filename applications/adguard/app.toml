@@ -1,0 +1,64 @@
+id = "adguard"
+name = "AdGuard Home"
+category = "Network"
+summary = "Blocks ads and trackers for the whole network. Set this server as the DNS server in your router."
+method = "archive"
+licence = "GPL-3.0"
+website = "https://adguard.com/adguard-home/overview.html"
+version = "1.0.3"
+uid = 2106
+port = 3000
+tcp = [53]
+udp = [53]
+ram_mb = [40, 100]
+disk_mb = 40
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+backup_exclude = ["data/querylog*"]
+[[archive]]
+url = "https://github.com/AdguardTeam/AdGuardHome/releases/download/v1.0.3/AdGuardHome_linux_arm64.tar.gz"
+sha256 = "87ccc0d235f4d6b1746ca173d4df9e6badda0a03ff91c499c4bf6d2df78cee45"
+strip = 2
+[[service]]
+name = "server"
+command = ["{{release}}/AdGuardHome", "--work-dir", "{{data}}", "--config", "{{data}}/AdGuardHome.yaml", "--no-check-update", "--no-permcheck"]
+memory_mb = 384
+low_ports = true
+prepare = '''
+if [ ! -e {{data}}/AdGuardHome.yaml ]; then
+umask 077
+cat > {{data}}/AdGuardHome.yaml <<'Y'
+http:
+  address: 0.0.0.0:3000
+  session_ttl: 720h
+users:
+  - name: admin
+    password: '{{bcrypt.admin}}'
+auth_attempts: 5
+block_auth_min: 15
+dns:
+  bind_hosts:
+    - 0.0.0.0
+  port: 53
+  upstream_dns:
+    - https://dns.quad9.net/dns-query
+    - https://cloudflare-dns.com/dns-query
+  bootstrap_dns:
+    - 9.9.9.9
+    - 1.1.1.1
+  ratelimit: 100
+filters:
+  - enabled: true
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
+    name: AdGuard DNS filter
+    id: 1
+  - enabled: true
+    url: https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt
+    name: AdAway Default Blocklist
+    id: 2
+dhcp:
+  enabled: false
+schema_version: 29
+Y
+fi
+'''
