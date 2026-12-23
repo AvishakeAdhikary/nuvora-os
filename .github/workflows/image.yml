@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       apps: { type: boolean, default: false, description: Also install and test every app }
+      twice: { type: boolean, default: false, description: Build the image twice and compare }
 concurrency: { group: image, cancel-in-progress: true }
 permissions: { contents: read }
 jobs:
@@ -44,8 +45,15 @@ jobs:
           docker run --rm --privileged -v "$PWD:/src" -v /tmp/key.pem:/key.pem:ro -w /src -e SIGNING_KEY=/key.pem -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
             apt-get update -qq && apt-get install -y -qq --no-install-recommends mmdebstrap curl ca-certificates cpp device-tree-compiler e2fsprogs dosfstools mtools fdisk \
               xz-utils zstd jq openssl python3 cpio >/dev/null && bash build/build.sh && bash tests/image/verify.sh'
+          if [ "$TWICE" = true ]; then
+            sudo mv out out-first; sudo rm -rf work; mkdir out; cp -r out-first/bin out/
+            docker run --rm --privileged -v "$PWD:/src" -v /tmp/key.pem:/key.pem:ro -w /src -e SIGNING_KEY=/key.pem -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
+              apt-get update -qq && apt-get install -y -qq --no-install-recommends mmdebstrap curl ca-certificates cpp device-tree-compiler e2fsprogs dosfstools mtools fdisk \
+                xz-utils zstd jq openssl python3 cpio >/dev/null && bash build/build.sh && bash tests/image/same.sh out-first out'
+            sudo rm -rf out-first
+          fi
           rm -f /tmp/key.pem
-        env: { KEY: "${{ secrets.UPDATE_SIGNING_KEY }}" }
+        env: { KEY: "${{ secrets.UPDATE_SIGNING_KEY }}", TWICE: "${{ inputs.twice }}" }
       - uses: actions/cache/save@v4
         if: always()
         with:

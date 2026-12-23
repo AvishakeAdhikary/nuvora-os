@@ -25,6 +25,7 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 |---|---|
 | VERIFIED | Passed its test on a ZERO 3E. Cite the result file |
 | CI-TESTED | Passed on a native ARM64 CI machine. Says nothing about RK3566 hardware |
+| PC-TESTED | Passed in the x86-64 test copy (`tests/container/twin.sh`): same units, sandbox and tests, other processor |
 | UNVERIFIED | Built, not tested where it matters |
 | BLOCKED | Cannot work yet. Give the reason and the nearest alternative |
 
@@ -49,7 +50,10 @@ npm --prefix dashboard ci && npm --prefix dashboard run build
 python3 scripts/render-feature-audit.py --check ../homedroid
 sudo build/build.sh                                 # full image, ARM64 only
 sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
-tests/hardware/run.sh admin@nuvora.local             # on-board checks
+sudo tests/image/slots.sh out/bin/nuvora-helper     # update, rollback and rescue on a loop disk
+sudo tests/container/boot.sh up                     # start the image in a container, then tests/container/api.py
+node tests/dashboard/flows.mjs                      # use the dashboard in a real browser
+tests/hardware/run.sh admin@nuvora.local            # on-board checks
 ```
 
 ## Conventions

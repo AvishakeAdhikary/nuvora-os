@@ -4,13 +4,13 @@
 #   all-apps.sh BASE_URL STATE_FILE     (NuvoraOS must be set up already, see api.py basic)
 # Groups keep disk and memory use low enough for a small runner. npu-vision needs the board.
 set -uo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit
 BASE=$1 STATE=$2 OUT=$(mktemp -d) bad=0
 t() { python3 api.py --base "$BASE" --state "$STATE" --shell "sudo bash $PWD/boot.sh sh bash -c" "$@"; }
 both() { # what "ids" "ids": two at a time
   local w=$1; shift; local n=0
   for ids; do n=$((n + 1)); t "$w" $ids > "$OUT/$n" 2>&1 & done
-  for i in $(seq $n); do wait -n || bad=1; done
+  for _ in $(seq $n); do wait -n || bad=1; done
   cat "$OUT"/*; rm -f "$OUT"/*
 }
 while IFS='|' read -r one two; do

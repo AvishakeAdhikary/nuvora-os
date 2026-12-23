@@ -1,0 +1,85 @@
+# Third-party parts
+
+NuvoraOS itself is GPL-3.0. This lists what it contains or downloads.
+
+## Read this before you pass an image on
+
+These parts are **not open source**. Nobody has reviewed their terms for redistribution, so the repository and images stay private for now.
+
+| Part | Where | Terms |
+|---|---|---|
+| RKNN runtime (`librknnrt.so`) | In the image | Rockchip RKNN SDK licence |
+| First bootloader stage and trusted firmware | In the image | Rockchip binaries, shipped by Radxa in every image for this board |
+| YOLOv8 model weights | In the image | AGPL-3.0, from Ultralytics through Rockchip's model zoo |
+
+## In the image from Radxa and Rockchip
+
+Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`.
+
+| Package | Version | Licence |
+|---|---|---|
+| linux-image | 6.1.84-10 | GPL-2.0 |
+| linux-headers | 6.1.84-10 | GPL-2.0 |
+| u-boot | 2017.09-51 | GPL-2.0+Rockchip-blobs |
+| radxa-overlays | 0.1.27 | GPL-2.0 |
+| librga2 | 2.2.0-1 | Apache-2.0 |
+| librockchip-mpp1 | 1.5.0-1 | Apache-2.0 |
+| librockchip-vpu0 | 1.5.0-1 | Apache-2.0 |
+| rockchip-mpp-demos | 1.5.0-1 | Apache-2.0 |
+| rockchip-udev | 0.4.2-5 | GPL-2.0 |
+| radxa-udev | 0.1.4 | GPL-3.0 |
+| rknpu2 | 2.3.0-1 | RKNN-SDK-proprietary |
+| rknn-model-zoo | 1.6.0-1 | GPL-3.0+AGPL-3.0-weights |
+
+All other system packages are Debian 12. Their licences are in `/usr/share/doc/*/copyright` on the server, and `packages.txt` beside each image lists the exact versions.
+
+## Reused work
+
+| Work | Licence | Used for |
+|---|---|---|
+| HomeDroid 2.0.2, commit `8098b38` | GPL-3.0 | App recipes, resource estimates, media linking, validation rules, assistant tools |
+| design-language by Avishake Adhikary | CC BY 4.0 | Dashboard colours, type and layout |
+| Vue, Vue Router, Vite, xterm.js | MIT | Dashboard |
+| Lucide icons | ISC | Dashboard |
+| Inter, JetBrains Mono | OFL-1.1 | Dashboard fonts, served from the board |
+| Rust crates | See `core/Cargo.lock`; mostly MIT or Apache-2.0 | Core |
+
+## Downloaded only when you install the app
+
+Nothing here is in the image, except apps marked "in the image".
+
+| App | Version | Licence | Source |
+|---|---|---|---|
+| AdGuard Home | 1.0.3 | GPL-3.0 | adguard.com/adguard-home/overview.html |
+| aria2 | debian12 | GPL-2.0 | aria2.github.io (in the image) |
+| Audiobookshelf | 2.38.0 | GPL-3.0 | www.audiobookshelf.org |
+| BrightBean Studio | 14b92fc | AGPL-3.0 | github.com/brightbeanxyz/brightbean-studio |
+| Caddy | 2.11.9 | Apache-2.0 | caddyserver.com |
+| Cloudflare Tunnel | 2026.12.2 | Apache-2.0 | github.com/cloudflare/cloudflared |
+| filex | 0.64.0 | AGPL-3.0 | github.com/BRF-Tech/filex |
+| Fireshare | 1.9.8 | GPL-3.0 | github.com/ShaneIsrael/fireshare |
+| Cameras | 1.11.0 | MIT | github.com/AlexxIT/go2rtc |
+| Home Assistant | 2026.12.3 | Apache-2.0 | www.home-assistant.io |
+| Immich | 3.2.4 | AGPL-3.0 | immich.app |
+| Jellyfin | 12.4 | GPL-2.0 | jellyfin.org |
+| Local AI | 2026.12 | MIT | github.com/ggml-org/llama.cpp |
+| Minecraft (Paper) | 26.3-273 | GPL-3.0; Minecraft server proprietary | papermc.io |
+| Mosquitto | debian12 | EPL-2.0 | mosquitto.org (in the image) |
+| n8n | 3.4.5 | Sustainable Use License (not open source) | n8n.io |
+| NFS server | debian12 | GPL-2.0 | linux-nfs.org (in the image) |
+| Node-RED | 5.0.10 | Apache-2.0 | nodered.org |
+| Object detection | 1 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
+| opencode | 2.6.7 | MIT | opencode.ai |
+| OpenTubeX Sync | 2026.12 | AGPL-3.0 | github.com/opentubex/sync-server |
+| Prowlarr | 3.2.1.5871 | GPL-3.0 | prowlarr.com |
+| qBittorrent | debian12 | GPL-2.0 | www.qbittorrent.org (in the image) |
+| Radarr | 7.1.2.11103 | GPL-3.0 | radarr.video |
+| RomM | 5.5.2 | AGPL-3.0 | romm.app |
+| Samba | debian12 | GPL-3.0 | www.samba.org (in the image) |
+| Jellyseerr | 3.5.2 | MIT | github.com/seerr-team/seerr |
+| Sonarr | 4.0.20.3014 | GPL-3.0 | sonarr.tv |
+| Stalwart Mail | 1.3.2 | AGPL-3.0 | stalw.art |
+| Syncthing | debian12 | MPL-2.0 | syncthing.net (in the image) |
+| Tailscale | 1.106.6 | BSD-3-Clause | tailscale.com |
+| Vaultwarden | 1.38.0 | AGPL-3.0 | github.com/dani-garcia/vaultwarden |
+| YTPTube | 2026.12 | MIT | github.com/arabcoders/ytptube |

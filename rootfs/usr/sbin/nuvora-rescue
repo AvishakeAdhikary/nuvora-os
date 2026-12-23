@@ -2,7 +2,8 @@
 # Repair the NuvoraOS card of another server, connected through a USB card reader.
 set -euo pipefail
 usage() { cat <<'X'
-Repair another NuvoraOS card in a USB reader. Start this server from a working card first.
+Repair another NuvoraOS card in a USB reader. Start this server from a working card first,
+and connect the reader only after it has started: the board tries USB before its own card slot.
 
   sudo nuvora-rescue                          show the connected NuvoraOS cards
   sudo nuvora-rescue check DISK               check and repair the file systems
@@ -68,6 +69,7 @@ case ${1:-} in
   reinstall)
     [ $# = 3 ] || { usage; exit 1; }; pick "$2"; [ -f "$3" ] || die "no such file: $3"
     f=$(realpath "$3"); get() { tar -xOf "$f" "./$1"; }
+    # shellcheck source=/dev/null
     . "${NUVORA_RELEASE:-/etc/nuvora-release}"
     W=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"; rm -rf "$W"' EXIT
     get manifest.json > "$W/m"; get manifest.sig > "$W/s"

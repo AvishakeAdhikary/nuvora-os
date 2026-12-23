@@ -31,7 +31,8 @@ The image ships with a small `data` partition that grows on first boot. Updates 
 1. Verify the signed bundle, write it to the inactive slot, and read it back.
 2. Set that slot as default with three trial boots.
 3. An initramfs script counts each trial boot. When none are left, it selects the previous slot and reboots.
-4. `nuvora-boot-ok` marks the slot good after the core, network and data mount are healthy.
+4. `nuvora-boot-ok` marks the slot good once the core, network, SSH and data mount are healthy. If they are not after a few minutes, it restarts the board, which uses up the trial boots.
+5. `use-other-version.txt` on the FAT drive makes the initramfs switch versions, so a PC is enough to go back.
 
 The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fails before the initramfs runs is not counted, because U-Boot 2017.09 has no boot counter. That case needs the card edited on a PC, which the troubleshooting guide covers.
 
@@ -44,7 +45,15 @@ The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fai
 
 ## Apps
 
-A manifest in `applications/<id>/app.toml` says how to install, run, limit and check an app. Install methods, in order of preference: `apt`, `archive` (pinned upstream ARM64 build with SHA-256), then `oci` (pinned container image unpacked and run by systemd with `RootDirectory=`). Every app gets its own system user, `ProtectSystem=strict`, a memory limit and its own directory under `/data/apps`. Nothing starts until the owner enables it.
+A manifest in `applications/<id>/app.toml` says how to install, run, limit and check an app. Install methods: `builtin` and `system` (Debian packages already in the image, off until enabled), `archive` (pinned upstream ARM64 build with SHA-256) and `oci` (pinned container image unpacked by skopeo and umoci, run by systemd with `RootDirectory=`).
+
+Each installed release keeps the manifest it came with in `/data/nuvora/system/manifests`. A system update replaces the catalogue, so without that copy an older installed version would be started with the settings of a newer one. An app update copies the data first and goes back by itself if the new version does not answer.
+
+Web deployments use the same sandbox. Each has its own account (`deploy00` to `deploy31`) and a pinned language image. Every app gets its own system user, `ProtectSystem=strict`, a memory limit and its own directory under `/data/apps`. Nothing starts until the owner enables it.
+
+## Ports
+
+`nuvorad` owns port 80. Caddy, when installed, uses 443 and 8080, and `nuvorad` redirects a known host name on port 80 to HTTPS.
 
 ## Security defaults
 
