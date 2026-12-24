@@ -38,7 +38,7 @@ def call(method, path, body=None, raw=None, timeout=60, token=None):
     return code, b, head
 
 def ok(name, good, why=""):
-    print(("PASS  " if good else "FAIL  ") + name + ("" if good else f"  {str(why)[:900]}"), flush=True)
+    print(("PASS  " if good else "FAIL  ") + name + ("" if good else f"  {str(why)[:1600]}"), flush=True)
     if not good:
         failed.append(name)
     return good
@@ -142,6 +142,14 @@ def wait_running(i, when, limit=180):
             break
         time.sleep(1)
     ok(f"{i}: running {when}", x["state"] == "running", x["services"])
+    if i == "homeassistant":
+        for _ in range(limit):
+            h = call("GET", "/api/homeassistant")[1]
+            if h.get("status"): break
+            time.sleep(2)
+        ok(f"{i}: Supervisor healthy {when}", h.get("status") and h["status"]["healthy"] and not h["status"]["unhealthy"], h)
+    if x["port"] and not x["local"]:
+        ok(f"{i}: answers {when}", get(f"http://{HOST}:{x['port']}{x['path'] or '/'}", tries=limit)[0], "no answer")
 
 def remove(i):
     ok(f"{i}: data is kept without the typed word", call("POST", f"/api/apps/{i}/remove", {"delete_data": True})[0] == 400)
@@ -340,6 +348,100 @@ def schedules():
         call("PUT", "/api/apps-autoupdate", {"enabled": False, "at": "04:30"})
         sh(f"mv /run/go2rtc.toml {f}")
 
+PA = "PULSE_SERVER=unix:/run/nuvora-audio/pulse/native PIPEWIRE_RUNTIME_DIR=/run/nuvora-audio "
+def audio(**a):
+    return call("POST", "/api/audio", a)
+def sound():
+    job("sound: turn on", audio(do="power", on=True))
+    st = lambda: call("GET", "/api/audio")[1]
+    ok("sound: is on", st().get("on"), st())
+    for n in "ab":
+        sh(PA + f"pactl load-module module-null-sink sink_name=test_{n} sink_properties=device.description=Speaker-{n}")
+    time.sleep(2)  # a new output first gets the volume it had last time
+    names = [o["name"] for o in st()["outputs"]]
+    ok("sound: outputs are listed", {"test_a", "test_b"} <= set(names), names)
+    ok("sound: volume", audio(do="volume", name="test_a", percent=70, muted=False)[0] == 200 and next(o for o in st()["outputs"] if o["name"] == "test_a")["volume"] == 70, st())
+    audio(do="volume", name="test_a", percent=100, muted=False); audio(do="volume", name="test_b", percent=100, muted=False)
+    ok("sound: unknown output refused", audio(do="volume", name="nothing", percent=5, muted=False)[0] == 400)
+    ok("sound: a group needs two speakers", audio(do="group", name="One", members=["test_a"])[0] == 400)
+    r = audio(do="group", name="Whole House", members=["test_a", "test_b"])
+    ok("sound: make a group", r[0] == 200, r[1])
+    g = next((o for o in st()["outputs"] if o["name"] == "group_whole_house"), {})
+    ok("sound: the group is an output", g.get("members") == ["test_a", "test_b"] and g["label"] == "Whole House", g)
+    ok("sound: make it the default", audio(do="default", name="group_whole_house")[0] == 200 and next(o for o in st()["outputs"] if o["name"] == "group_whole_house")["default"])
+    # One recording with speaker a on the left and speaker b on the right, while the group plays.
+    j = audio(do="test", name="group_whole_house", seconds=8)
+    raw = sh(PA + "bash -c 'timeout 6 pw-record --target 0 --channels 2 --rate 48000 --format s16 -P node.name=rec /tmp/rec.wav & sleep 2; pw-link test_a:monitor_FL rec:input_FL; pw-link test_b:monitor_FL rec:input_FR; wait'; base64 -w0 /tmp/rec.wav; rm -f /tmp/rec.wav")
+    job("sound: test sound on the group", j)
+    import array, base64
+    pcm = array.array("h", base64.b64decode(raw.strip().split("\n")[-1] or "")[44:] [: None])
+    left, right = pcm[0::2], pcm[1::2]
+    # Beats start after silence. The time between the same beat left and right is the error.
+    def starts(x):
+        out, quiet = [], 0
+        for i, v in enumerate(x):
+            if abs(v) > 1500:
+                if quiet > 9600: out.append(i)
+                quiet = 0
+            else: quiet += 1
+        return out
+    l, r = starts(left), starts(right)
+    off = [min((abs(i - k) for k in r), default=10**6) / 48 for i in l]
+    if ok("sound: both speakers play", len(l) >= 3 and len(r) >= 3, (len(pcm), len(l), len(r))):
+        ok("sound: they play in step", max(off) < 5, off)
+        print(f"INFO  sound: largest difference between the speakers {max(off):.2f} ms")
+    ok("sound: remove the group", audio(do="ungroup", name="group_whole_house")[0] == 200 and not any(o["name"].startswith("group_") for o in st()["outputs"]))
+    ok("sound: looking for speakers without an adapter is explained", (lambda b: "USB adapter" in b["message"])(wait_job(audio(do="scan")))) if not st()["adapters"] else None
+
+def smart_speaker():
+    """Speech goes in through a virtual microphone and the answer is heard on a virtual speaker."""
+    import re
+    job("speaker: turn sound on", audio(do="power", on=True))
+    sh(PA + "bash -c 'pactl load-module module-null-sink sink_name=spk; pactl load-module module-null-sink sink_name=micin; pactl load-module module-remap-source master=micin.monitor source_name=vmic source_properties=device.description=vmic; pactl set-default-sink spk; pactl set-default-source vmic'")
+    v = "R=$(ls -d /data/apps/voice/releases/*/ | head -1); V=\"/usr/lib/nuvora/nuvora-voice\"; L=$R/sherpa/lib/libsherpa-onnx-c-api.so; "
+    # A microphone appeared, so the speaker service has to start listening by itself.
+    unit, t0 = "nuvora-app-voice-satellite.service", time.time()
+    seen = lambda: "vmic" in sh(f"journalctl -u nuvora-helper -o cat --no-pager --since @{int(t0) - 1} | grep 'microphones changed'")
+    while time.time() - t0 < 60 and not seen():
+        time.sleep(2)
+    ok("speaker: notices the new microphone", seen())
+    job("speaker: connect to Home Assistant", call("POST", "/api/voice/link"))
+    time.sleep(8)
+    say = lambda text, f: sh(v + f"$V say --lib $L --voices $R/voices --voice ryan --text '{text}' --out /run/{f}.wav")
+    say("Okay Nabu.", "wake"); say("What time is it?", "ask")
+    for n in range(3):
+        sh(PA + "bash -c 'timeout 16 pw-record --target spk -P stream.capture.sink=true --channels 1 --rate 16000 --format s16 /run/answer.wav & sleep 1; pw-play --target micin /run/wake.wav; sleep 1.2; pw-play --target micin /run/ask.wav; wait'")
+        heard = json.loads(sh(v + "$V hear --lib $L --cpu-model $R/cpu/model.int8.onnx --in /run/answer.wav").strip().split("\n")[-1] or "{}")
+        if re.search(r"\d|o.clock|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve", heard.get("text", "").lower()):
+            break
+    print(f"INFO  speaker: asked 'What time is it?', heard back: {heard.get('text')!r} (try {n + 1})")
+    ok("speaker: wake word, question and spoken answer", re.search(r"\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve", heard.get("text", "").lower()), sh(f"journalctl -u {unit} -o cat --no-pager -n 25")[-1500:])
+    r = call("POST", "/api/voice/announce", {"text": "The washing machine is finished."})
+    rec = subprocess.Popen(shlex.split(a.shell) + [PA + "timeout 14 pw-record --target spk -P stream.capture.sink=true --channels 1 --rate 16000 --format s16 /run/said.wav"])
+    job("speaker: announcement", r); rec.wait()
+    heard = sh(v + "$V hear --lib $L --cpu-model $R/cpu/model.int8.onnx --in /run/said.wav")
+    ok("speaker: the announcement is heard", "washing machine" in heard.lower(), heard)
+
+def hass_apps():
+    """Installs an app from Home Assistant's own app store through its Supervisor, and removes it again."""
+    st = call("GET", "/api/homeassistant")[1].get("status") or {}
+    ok("home assistant: healthy Supervisor", st.get("healthy") and not st["unhealthy"], st)
+    print(f"INFO  home assistant: Supervisor {st.get('supervisor')}, marked unsupported for {st.get('unsupported')}")
+    ha = lambda line: sh("D=$(ls /data/apps/homeassistant/releases/*/docker/docker | tail -1); $D exec hassio_cli ha " + line)
+    out = ha("apps install core_mosquitto --no-progress; $D exec hassio_cli ha apps start core_mosquitto; sleep 6; $D exec hassio_cli ha apps info core_mosquitto --raw-json")
+    ok("home assistant: install and start an app from its store", '"state":"started"' in out.replace(" ", ""), out[-600:])
+    st = call("GET", "/api/homeassistant")[1].get("status") or {}
+    ok("home assistant: the app shows in the dashboard", any(x["slug"] == "core_mosquitto" for x in st.get("apps", [])), st)
+    ok("home assistant: sound goes through NuvoraOS", "nuvora" in ha("audio info --raw-json"), ha("audio info --raw-json")[:600])
+    ha("apps uninstall core_mosquitto")
+
+def wait_job(r, limit=120):
+    for _ in range(limit):
+        j = next((j for j in call("GET", "/api/jobs")[1] if j["id"] == r[1].get("job")), None)
+        if j and j["state"] != "running": return j
+        time.sleep(1)
+    return {"state": "timeout", "message": str(r[1])}
+
 def sh(line):
     return subprocess.run(shlex.split(a.shell) + [line], capture_output=True, text=True).stdout
 def update(i):
@@ -365,10 +467,21 @@ def update(i):
     finally:
         sh(f"mv /run/{i}.toml {f}")
 
+if a.what != "basic" and call("GET", "/api/overview")[0] == 401:  # the saved session is gone
+    code, b, h = call("POST", "/api/login", {"name": "owner", "password": "test password"})
+    if code == 200:
+        cookie = h["Set-Cookie"].split(";")[0]
+        state.write_text(cookie)
 if a.what == "basic":
     basic()
 elif a.what == "platform":
     platform()
+elif a.what == "sound":
+    sound()
+elif a.what == "hass-apps":
+    hass_apps()
+elif a.what == "smart-speaker":
+    smart_speaker()
 elif a.what == "schedules":
     schedules()
 else:

@@ -1,4 +1,5 @@
 //! Types shared by the API service, the privileged helper and the diagnostics tool.
+pub mod dl;
 pub mod hw;
 pub mod manifest;
 pub mod proto;

@@ -40,6 +40,10 @@ pub fn query(id: &str, path: &str, sql: &str) -> Result<Value> {
     if !file.starts_with(&base) {
         bail!("no such database");
     }
+    // Home Assistant's files belong to root. The reader still runs without rights, on a copy.
+    use std::os::unix::fs::MetadataExt;
+    let copy = if file.metadata()?.uid() == uid { None } else { Some(Copy::of(&file, &apps::home(id), uid)?) };
+    let file = copy.as_ref().map_or(file, |c| c.0.join("copy.db"));
     let mut c = std::process::Command::new(std::env::current_exe()?);
     c.args(["--sqlite", &file.to_string_lossy(), sql]).uid(uid).gid(uid).env_clear().current_dir("/");
     let out = util_timeout(c)?;
@@ -47,6 +51,36 @@ pub fn query(id: &str, path: &str, sql: &str) -> Result<Value> {
     match v["error"].as_str() {
         Some(e) => bail!("{e}"),
         None => Ok(v),
+    }
+}
+/// A private copy of a database with its write-ahead log. It is deleted after the query.
+struct Copy(PathBuf);
+impl Copy {
+    fn of(file: &Path, home: &Path, uid: u32) -> Result<Copy> {
+        let free = common::hw::space(home).map(|s| s.available).unwrap_or(0);
+        if file.metadata()?.len() * 2 > free {
+            bail!("there is not enough free space to look into this database");
+        }
+        let dir = home.join(format!("query-{}", util::random(8)?));
+        std::fs::create_dir(&dir)?;
+        util::chmod(&dir, 0o700)?;
+        let c = Copy(dir);
+        for end in ["", "-wal"] {
+            let from = PathBuf::from(format!("{}{end}", file.display()));
+            let to = c.0.join(format!("copy.db{end}"));
+            // The log is absent when nothing has the database open.
+            if from.exists() {
+                std::fs::copy(&from, &to)?;
+                util::chown(&to, uid, uid)?;
+            }
+        }
+        util::chown(&c.0, uid, uid)?;
+        Ok(c)
+    }
+}
+impl Drop for Copy {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 fn util_timeout(mut c: std::process::Command) -> Result<Vec<u8>> {

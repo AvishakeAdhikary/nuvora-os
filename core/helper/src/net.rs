@@ -74,7 +74,8 @@ pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16]) -> Result<String> {
         }
         // The board's kernel has no nft_fib_inet, so `fib daddr type local` cannot be used. The server routes
         // nothing else (the forward chain drops it), so packets sent to its network card are for itself.
-        let _ = writeln!(o, "add rule inet nuvora_nat prerouting meta nfproto ipv4 meta pkttype host {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
+        // Container bridges are the one exception, and their traffic is left alone.
+        let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != {{ \"docker0\", \"hassio\" }} meta nfproto ipv4 meta pkttype host {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
         let _ = writeln!(o, "add rule inet nuvora_nat postrouting ip daddr {to} {} dport {} ct status dnat masquerade", w.proto, w.to_port);
     }
     Ok(o)
@@ -99,7 +100,9 @@ pub fn apply_firewall() -> Result<()> {
     }
     let f: Firewall = util::load("firewall.json");
     util::run_in("nft", &["-f", "-"], Some(&ruleset(&f, &tcp, &udp)?))?;
-    let fwd = if f.forwards.is_empty() { "0" } else { "1" };
+    // Home Assistant's containers reach the network through this machine.
+    let containers = common::proto::installed("homeassistant").is_some_and(|i| i.enabled);
+    let fwd = if f.forwards.is_empty() && !containers { "0" } else { "1" };
     std::fs::write("/proc/sys/net/ipv4/ip_forward", fwd).or_else(|e| if fwd == "0" { Ok(()) } else { Err(e) })?;
     Ok(())
 }

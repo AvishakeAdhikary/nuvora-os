@@ -69,7 +69,7 @@ for d, _, names in os.walk(sys.argv[1]):
 PY
 )
 if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
-for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
+for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/lib/nuvora/nuvora-voice usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
 w=$R/etc/systemd/system
 for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done
 for u in smbd nmbd nfs-server mosquitto rknpu2; do check "$u is off by default" bash -c "! find '$w' -path '*wants/$u.service' | grep -q ."; done

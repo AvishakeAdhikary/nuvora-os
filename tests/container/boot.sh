@@ -12,8 +12,9 @@ start() {
   if [ ! -e "$N" ]; then
     mkdir -p "${N%/*}"
     { cat /usr/lib/systemd/network/80-container-ve.network; printf '\n[DHCPServer]\nDNS=1.1.1.1\nEmitDNS=yes\n'; } > "$N"
-    systemctl start systemd-networkd; networkctl reload
+    networkctl reload 2>/dev/null || true
   fi
+  systemctl start systemd-networkd
   systemctl reset-failed nuvora-nspawn 2>/dev/null || true
   rmdir "/run/systemd/nspawn/unix-export/$M" 2>/dev/null || true
   systemd-run --quiet --unit=nuvora-nspawn --property=Delegate=yes --property=KillMode=mixed --property=DevicePolicy=auto --setenv=SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=1 \

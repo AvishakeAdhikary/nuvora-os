@@ -66,8 +66,12 @@ def archive(url):
 
 
 def to_amd64(url):
+    if "k2-fsa/sherpa-onnx" in url:  # models are the same files everywhere
+        return url.replace("-rknn-linux-aarch64-shared", "-linux-x64-shared-lib")
     if "/archive/" in url or "papermc" in url:
         return url
+    if "docker.com/linux/static" in url:
+        return url.replace("aarch64", "x86_64")
     if "/filex/" in url:
         return url.replace("arm64", "x86_64")
     for a, b in [("linux-core-arm64", "linux-core-x64"), ("opencode-linux-arm64", "opencode-linux-x64"),

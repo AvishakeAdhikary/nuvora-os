@@ -1,0 +1,99 @@
+id = "voice"
+name = "Voice assistant"
+category = "Home"
+summary = "Turns this machine into a smart speaker for Home Assistant. Your speech never leaves the house."
+method = "archive"
+licence = "Apache-2.0 and GPL-3.0; SenseVoice model under the FunASR model licence; RKNN runtime proprietary"
+website = "https://github.com/OHF-Voice/linux-voice-assistant"
+version = "1"
+uid = 2156
+port = 10300
+local = true
+groups = ["nuvora-audio", "video", "render"]
+ram_mb = [700, 1300]
+disk_mb = 1900
+wait = 300
+notice = "Needs Home Assistant, which understands the commands, plus a USB microphone and a speaker. Speech recognition knows English, Chinese, Japanese, Korean and Cantonese; it answers in English or Chinese. Without a microphone the speaker still works for music and announcements."
+[[setting]]
+key = "language"
+label = "Language"
+default = "en"
+choices = ["en", "zh"]
+[[setting]]
+key = "voice"
+label = "Voice"
+default = "kristin"
+choices = ["kristin", "ryan", "cori", "alan", "xiao_ya"]
+[[setting]]
+key = "wake"
+label = "Wake word"
+default = "okay_nabu"
+choices = ["okay_nabu", "hey_jarvis", "hey_home_assistant", "okay_computer", "hey_mycroft", "alexa"]
+[[setting]]
+key = "engine"
+label = "Speech recognition runs on"
+default = "auto"
+choices = ["auto", "npu", "cpu"]
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-rknn-linux-aarch64-shared.tar.bz2"
+sha256 = "6fa85c2615feb5d3e501cbeee00f6f321720164ea50239683e7c37a3baea8353"
+dest = "sherpa"
+strip = 1
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-rk3566-10-seconds-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
+sha256 = "9cc439d46e63cce9a3d495f120df7f9baf3d5b54a22c726b21809e435e59fdc8"
+dest = "npu"
+strip = 1
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"
+sha256 = "7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"
+dest = "cpu"
+strip = 1
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-kristin-medium-int8.tar.bz2"
+sha256 = "16289d7ee8e6b2311a0a0af6531a55f498f82499644a1bb6fddb991fe6fa950c"
+dest = "voices"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-ryan-medium-int8.tar.bz2"
+sha256 = "376eb489d42e98cb49f0e13a633e8d88580bd247ed8aacc298a733210404f771"
+dest = "voices"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-cori-medium-int8.tar.bz2"
+sha256 = "169ca8aff3adb271f009a4924c99928a811dbf2b52eaca2dbb460e8c34478c93"
+dest = "voices"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_GB-alan-medium-int8.tar.bz2"
+sha256 = "f0b2526c9600657141ccbbe412f6159dceedab5bab4ba4e8857d9443acb50de4"
+dest = "voices"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-xiao_ya-medium-int8.tar.bz2"
+sha256 = "eab027e194e70289233cf12308373611fa4e2e96ef2d97354ef433ab663d831f"
+dest = "voices"
+[[image]]
+name = "satellite"
+reference = "ghcr.io/ohf-voice/linux-voice-assistant:2.2.1"
+digest = "sha256:122c6ebf06f7329211c17c19a79d610167e46b75335be60906277368362aa4b9"
+[[service]]
+name = "speech"
+command = ["/usr/lib/nuvora/nuvora-voice", "serve", "--lib", "{{release}}/sherpa/lib/libsherpa-onnx-c-api.so", "--npu-model", "{{release}}/npu/model.rknn", "--cpu-model", "{{release}}/cpu/model.int8.onnx", "--voices", "{{release}}/voices", "--voice", "{{set.voice}}", "--language", "{{set.language}}", "--engine", "{{set.engine}}"]
+memory_mb = 1600
+devices = ["char-drm", "char-dma_heap"]
+[[service]]
+name = "satellite"
+image = "satellite"
+after = ["speech"]
+workdir = "/app"
+# Without a microphone it starts as a speaker only. NuvoraOS starts it again when one is plugged in.
+command = ["/bin/sh", "-c", "if pactl list short sources | grep -v '[.]monitor' | grep -q .; then export ENABLE_OUTPUT_ONLY=0; else export ENABLE_OUTPUT_ONLY=1; fi; exec /app/docker-entrypoint.sh"]
+memory_mb = 500
+binds = [["@audio", "/run/audio"], ["configuration", "/app/configuration"], ["wakewords", "/app/wakewords/downloaded"]]
+[service.env]
+LVA_COMPOSE_VERSION = "2"
+CLIENT_NAME = "NuvoraOS"
+HOST = "127.0.0.1"
+PULSE_SERVER = "unix:/run/audio/native"
+PULSE_COOKIE = "DISABLED"
+XDG_RUNTIME_DIR = "/tmp"
+WAKE_MODEL = "{{set.wake}}"
+DISABLE_PERIPHERAL_API = "1"
+ENABLE_ZEROCONF = "0"

@@ -1,0 +1,6 @@
+# Sound for the whole machine: USB sound cards, microphones and Bluetooth speakers.
+# The helper starts it when sound is turned on in the dashboard.
+[Unit]
+Description=NuvoraOS sound
+Wants=nuvora-audio.service nuvora-audio-session.service nuvora-audio-pulse.service bluetooth.service
+After=nuvora-audio.service nuvora-audio-session.service nuvora-audio-pulse.service

@@ -14,6 +14,7 @@ mod network;
 mod platform;
 mod routines;
 mod share;
+mod sound;
 mod system;
 mod terminal;
 
@@ -111,6 +112,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(ai::routes())
         .merge(routines::routes())
         .merge(share::routes())
+        .merge(sound::routes())
         .merge(terminal::routes())
         .merge(jobs::routes())
         .fallback(|| async { not_found("that API address") })

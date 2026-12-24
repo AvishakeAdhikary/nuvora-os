@@ -48,7 +48,9 @@ fn view(m: &Manifest, newest: &str, inst: Option<&Installed>, units: &[HashMap<S
         "id": m.id, "name": m.name, "category": m.category, "summary": m.summary, "licence": m.licence, "website": m.website,
         "method": m.method, "port": m.port, "path": m.path, "local": m.local, "tcp": m.tcp, "udp": m.udp, "ram_mb": m.ram_mb, "disk_mb": m.disk_mb, "notice": m.notice, "accept": m.accept,
         "has_login": m.login.is_some(), "has_data": m.method != Method::System, "settings": m.setting, "version": newest, "state": state, "services": mine,
-        "memory": mine.iter().filter_map(|u| u["memory"].as_u64()).sum::<u64>(),
+        "memory": mine.iter().filter_map(|u| u["memory"].as_u64()).sum::<u64>()
+            // Containers that an app starts itself run in a slice of its own.
+            + if mine.is_empty() { 0 } else { crate::system::used(&format!("nuvora.slice/nuvora-{}.slice", m.id)).unwrap_or(0) },
         "installed": inst.map(|i| json!({ "version": i.version, "enabled": i.enabled, "previous": i.previous, "auto_update": i.auto_update, "outdated": i.version != newest,
             // Secret settings are write-only: the dashboard only learns whether one is set.
             "settings": i.settings.iter().map(|(k, v)| (k.clone(), if secret.contains(&k.as_str()) { json!({ "set": !v.is_empty() }) } else { json!(v) })).collect::<BTreeMap<_, _>>() })),

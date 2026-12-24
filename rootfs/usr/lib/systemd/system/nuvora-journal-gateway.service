@@ -1,0 +1,14 @@
+[Unit]
+Description=Journal gateway for Home Assistant
+Requires=nuvora-journal-gateway.socket
+
+[Service]
+ExecStart=/lib/systemd/systemd-journal-gatewayd
+User=systemd-journal-gateway
+SupplementaryGroups=systemd-journal
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+NoNewPrivileges=yes

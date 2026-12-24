@@ -1,6 +1,6 @@
 //! Object detection with YOLOv8 on the RK3566 NPU through `librknnrt.so`.
 //! Structure layouts follow rknn_api.h from the 2.3.0 runtime.
-use crate::lib_::Lib;
+use common::dl::Lib;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::ffi::c_void;

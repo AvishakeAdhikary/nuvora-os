@@ -1,0 +1,36 @@
+[Unit]
+Description=Sound server (PipeWire)
+PartOf=nuvora-audio.target
+RequiresMountsFor=/data
+StartLimitIntervalSec=0
+
+[Service]
+User=nuvora-audio
+Group=nuvora-audio
+SupplementaryGroups=audio bluetooth
+Environment=XDG_RUNTIME_DIR=/run/nuvora-audio PIPEWIRE_RUNTIME_DIR=/run/nuvora-audio PULSE_RUNTIME_PATH=/run/nuvora-audio/pulse
+Environment=HOME=/data/nuvora/audio XDG_STATE_HOME=/data/nuvora/audio XDG_CONFIG_HOME=/data/nuvora/audio/config
+Restart=always
+RestartSec=2
+UMask=0007
+# Sound must not wait behind other work, or it stutters.
+LimitRTPRIO=88
+LimitNICE=-11
+LimitMEMLOCK=64M
+CPUWeight=400
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/nuvora-audio /data/nuvora/audio
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryMax=200M
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_BLUETOOTH
+ExecStart=/usr/bin/pipewire

@@ -37,7 +37,7 @@ jobs:
           mkdir -p .cargo-cache out/bin
           docker run --rm -v "$PWD:/src" -v "$PWD/.cargo-cache:/usr/local/cargo/registry" -w /src/core rust:1-bookworm \
             sh -c 'apt-get update -qq && apt-get install -y -qq zstd openssh-client >/dev/null && cargo test --release --locked --workspace && cargo build --release --locked'
-          sudo cp core/target/release/{nuvorad,nuvora-helper,nuvora-diag} out/bin/
+          sudo cp core/target/release/{nuvorad,nuvora-helper,nuvora-diag,nuvora-voice} out/bin/
           python3 scripts/pin-apps.py --check
       - name: Image
         run: |

@@ -169,6 +169,15 @@ pub struct Service {
     /// Needs `CAP_NET_ADMIN` and `/dev/net/tun`.
     #[serde(default)]
     pub net_admin: bool,
+    /// Runs as root without a sandbox. Only for apps that manage containers themselves.
+    #[serde(default)]
+    pub root: bool,
+    /// Tells systemd when it is ready.
+    #[serde(default)]
+    pub notify: bool,
+    /// Command that stops the service, for `root` services.
+    #[serde(default)]
+    pub stop: Vec<String>,
 }
 
 fn token(s: &str) -> bool {
@@ -259,6 +268,9 @@ impl App {
         for s in &self.service {
             if !token(&s.name) || s.command.is_empty() {
                 bail!("bad service {}", s.name);
+            }
+            if s.root && !s.image.is_empty() || !s.root && (s.notify || !s.stop.is_empty()) {
+                bail!("service {}: root services run without an image, and only they have notify and stop", s.name);
             }
             if !s.image.is_empty() && !self.image.iter().any(|i| i.name == s.image) {
                 bail!("service {} names an unknown image", s.name);

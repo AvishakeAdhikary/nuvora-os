@@ -1,0 +1,8 @@
+# Lets Home Assistant's Supervisor show system logs. Started by the Home Assistant app only.
+[Unit]
+Description=Journal gateway for Home Assistant
+RefuseManualStart=no
+
+[Socket]
+ListenStream=/run/nuvora-journal-gateway.sock
+SocketMode=0600

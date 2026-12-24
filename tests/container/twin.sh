@@ -11,7 +11,7 @@ find "$ROOT/rootfs/etc" "$ROOT/rootfs/usr/lib/systemd" -type f -printf '%P\n' | 
   for b in etc usr/lib/systemd; do [ ! -f "$R/$b/$f" ] || chmod 644 "$R/$b/$f"; done
 done
 chmod 440 "$R"/etc/sudoers.d/*
-install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper"
+install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper" "$BIN/nuvora-voice"
 install -Dm755 -t "$R/usr/bin" "$BIN/nuvora-diag"
 rm -rf "$R/usr/share/nuvora/"{dashboard,applications}; mkdir -p "$R/usr/share/nuvora/dashboard"
 if [ -d "${WEB:-$ROOT/dashboard/dist}" ]; then cp -r "${WEB:-$ROOT/dashboard/dist}/." "$R/usr/share/nuvora/dashboard/"

@@ -125,6 +125,27 @@ pub struct Tuning {
     pub reboot_days: String,
 }
 
+/// What the owner can do with sound. Outputs and microphones are named as in `AudioStatus`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum AudioAction {
+    Power { on: bool },
+    /// Looks for Bluetooth speakers for 15 seconds.
+    Scan,
+    Pair { mac: String },
+    Connect { mac: String },
+    Disconnect { mac: String },
+    Forget { mac: String },
+    Volume { name: String, percent: u32, muted: bool },
+    Default { name: String },
+    /// One output that plays on all members in step. An existing group with this name is replaced.
+    Group { name: String, members: Vec<String> },
+    Ungroup { name: String },
+    /// Correction for a speaker that is early or late inside a group.
+    Delay { name: String, ms: i64 },
+    Test { name: String, seconds: u8 },
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
@@ -167,6 +188,14 @@ pub enum Request {
     AppDatabaseQuery { id: String, path: String, sql: String },
     /// Runs the media stack link step: connects Prowlarr, Radarr, Sonarr and qBittorrent.
     MediaLink,
+    /// Connects the Voice app to Home Assistant and makes it the default assistant.
+    VoiceLink,
+    /// Speaks a text through Home Assistant's voice satellite on this machine.
+    Announce { text: String },
+    /// Version, health and apps of Home Assistant's Supervisor.
+    HomeStatus,
+    AudioStatus,
+    Audio { action: AudioAction },
 
     BackupRun { id: String, dest: String, keep: u32 },
     BackupList { dest: String },

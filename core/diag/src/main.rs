@@ -2,7 +2,6 @@
 //! requires the hardware's own interrupt counter to have moved. A pass is never inferred from a
 //! driver or library being present.
 mod gpu;
-mod lib_;
 mod npu;
 mod report;
 mod rga;

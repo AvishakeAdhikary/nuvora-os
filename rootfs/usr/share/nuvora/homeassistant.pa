@@ -1,0 +1,8 @@
+# Written by NuvoraOS. Home Assistant's sound goes through the NuvoraOS audio service.
+.nofail
+unload-module module-udev-detect
+unload-module module-bluetooth-discover
+load-module module-tunnel-sink-new server=unix:/data/nuvora/pulse.sock sink_name=nuvora sink_properties=device.description=NuvoraOS
+load-module module-tunnel-source-new server=unix:/data/nuvora/pulse.sock source_name=nuvora_mic source_properties=device.description=NuvoraOS-microphone
+set-default-sink nuvora
+set-default-source nuvora_mic

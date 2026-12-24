@@ -62,6 +62,8 @@ pub fn source(place: &Place, from: &str) -> PathBuf {
         join(&place.media, r)
     } else if let Some(r) = from.strip_prefix("@release") {
         join(&place.release, r)
+    } else if from == "@audio" {
+        "/run/nuvora-audio/pulse".into()
     } else if let Some(r) = from.strip_prefix("@run") {
         join(&place.run, r)
     } else {
@@ -141,6 +143,13 @@ pub fn render(
         let u = app.unit(a);
         let _ = writeln!(o, "After={u}\nWants={u}");
     }
+    // Sound is a service of the machine. Apps in its group can play and listen.
+    if app.groups.iter().any(|g| g == "nuvora-audio") {
+        o.push_str("After=nuvora-audio.target\nWants=nuvora-audio.target\n");
+    }
+    if svc.root {
+        return root_unit(o, svc, place, vars);
+    }
     o.push_str("\n[Service]\nType=exec\nRestart=always\nRestartSec=5\nTimeoutStopSec=60\nTimeoutStartSec=600\n");
     let mut caps = vec![];
     if svc.low_ports {
@@ -192,6 +201,28 @@ pub fn render(
         svc.command.iter().map(|c| template(c, vars).map(|c| word(&c))).collect::<Result<_>>()?;
     let _ = writeln!(o, "ExecStart={}", cmd.join(" "));
     Ok(Rendered { unit: o, env: env_file(&env), prepare })
+}
+
+/// A service that manages containers itself. It has its own slice, so that its limits do not count
+/// against the other apps, and gets its cgroup delegated.
+fn root_unit(mut o: String, svc: &Service, place: &Place, vars: &BTreeMap<String, String>) -> Result<Rendered> {
+    let line = |c: &[String]| -> Result<String> { Ok(c.iter().map(|c| template(c, vars).map(|c| word(&c))).collect::<Result<Vec<_>>>()?.join(" ")) };
+    let _ = write!(
+        o,
+        "\n[Service]\nType={}\nRestart=always\nRestartSec=5\nTimeoutStopSec=150\nTimeoutStartSec=1800\nKillMode=mixed\nDelegate=yes\nTasksMax=infinity\nLimitNOFILE=1048576\nOOMScoreAdjust=-250\n\
+         EnvironmentFile={}\nExecStart={}\n",
+        if svc.notify { "notify" } else { "exec" },
+        place.run.join(format!("{}.env", svc.name)).display(),
+        line(&svc.command)?,
+    );
+    if svc.memory_mb > 0 {
+        let _ = writeln!(o, "MemoryMax={}M", svc.memory_mb);
+    }
+    if !svc.stop.is_empty() {
+        let _ = writeln!(o, "ExecStop={}", line(&svc.stop)?);
+    }
+    let env = svc.env.iter().map(|(k, v)| Ok((k.clone(), template(v, vars)?))).collect::<Result<BTreeMap<_, _>>>()?;
+    Ok(Rendered { unit: o, env: env_file(&env), prepare: None })
 }
 
 pub fn target(app: &App) -> String {
@@ -248,7 +279,8 @@ mod tests {
             }
             for s in &app.service {
                 let r = render(&app, s, &place(), &v, &BTreeMap::new()).unwrap_or_else(|e| panic!("{}: {e:#}", app.id));
-                assert!(r.unit.contains("NoNewPrivileges=yes"));
+                assert_eq!(r.unit.contains("NoNewPrivileges=yes"), !s.root);
+                assert!(!s.root || app.id == "homeassistant", "{} may not run as root", app.id);
                 assert!(!r.unit.contains("s3cret"), "{}: a secret would be readable in the unit file", app.id);
             }
         }

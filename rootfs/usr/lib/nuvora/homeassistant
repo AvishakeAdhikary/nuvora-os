@@ -1,0 +1,77 @@
+#!/bin/bash
+# Runs Home Assistant's Supervisor and the Docker engine it needs. Only the Home Assistant app starts this.
+#   homeassistant docker|agent|supervisor|stop RELEASE DATA
+set -euo pipefail
+what=$1 release=$2 data=$3
+run=/run/nuvora-homeassistant
+export PATH=$release/docker:/usr/sbin:/usr/bin:/sbin:/bin
+# Images and layers live beside the data, so that backups and update copies do not include them.
+engine=${data%/data}/docker
+hass=$data/supervisor
+case $(uname -m) in
+  aarch64) arch=aarch64 machine=qemuarm-64 ;;
+  *) arch=amd64 machine=qemux86-64 ;;
+esac
+name=hassio_supervisor image=ghcr.io/home-assistant/$arch-hassio-supervisor
+mkdir -p "$run" "$engine" "$hass"
+
+case $what in
+docker)
+  for m in overlay br_netfilter veth nf_nat xt_MASQUERADE xt_addrtype xt_conntrack iptable_raw ip6table_raw; do modprobe -q "$m" || true; done
+  cat > "$run/daemon.json" <<X
+{ "data-root": "$engine", "exec-root": "$run/exec", "pidfile": "$run/docker.pid", "hosts": ["unix:///run/docker.sock"],
+  "log-driver": "journald", "log-opts": { "tag": "{{.Name}}" }, "ip6tables": true, "live-restore": false, "cgroup-parent": "nuvora-homeassistant.slice", "shutdown-timeout": 45 }
+X
+  exec dockerd --config-file "$run/daemon.json" ;;
+agent)
+  exec "$release/agent/os-agent" ;;
+stop)
+  docker stop -t 40 "$name" >/dev/null 2>&1 || true
+  # The Supervisor leaves Home Assistant and its apps running when it stops, so stop those too.
+  docker ps -q | xargs -r docker stop -t 30 >/dev/null 2>&1 || true
+  umount -l "$hass/audio/nuvora" 2>/dev/null || true ;;
+supervisor)
+  for _ in $(seq 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+  systemctl start nuvora-journal-gateway.socket
+  mkdir -p /run/supervisor "$hass/audio/nuvora"
+  mountpoint -q "$hass/audio/nuvora" || mount --bind /run/nuvora-audio/ha "$hass/audio/nuvora"
+  # Home Assistant's audio plug-in reads custom.pa after its own setup. It then leaves the sound cards and
+  # Bluetooth speakers to NuvoraOS and plays through them, so both can use the same speakers.
+  install -m 644 /usr/share/nuvora/homeassistant.pa "$hass/audio/custom.pa"
+  version=$(jq -r '.supervisor // empty' "$hass/updater.json" 2>/dev/null || true)
+  if ! docker image inspect "$image:latest" >/dev/null 2>&1; then
+    [ -n "$version" ] || version=$(curl -fsS --retry 5 --max-time 30 https://version.home-assistant.io/stable.json | jq -er .supervisor)
+    docker pull -q "$image:$version"
+    docker tag "$image:$version" "$image:latest"
+  fi
+  secure=()
+  if [ "$(cat /sys/module/apparmor/parameters/enabled 2>/dev/null)" = Y ]; then
+    mkdir -p "$hass/apparmor/cache"
+    [ -s "$hass/apparmor/hassio-supervisor" ] || curl -fsS --retry 5 --max-time 30 -o "$hass/apparmor/hassio-supervisor" https://version.home-assistant.io/apparmor_stable.txt
+    for p in "$hass"/apparmor/*; do [ ! -f "$p" ] || apparmor_parser -r -W -L "$hass/apparmor/cache" "$p" || echo "could not load the profile $p"; done
+    secure=(--security-opt "apparmor=$name")
+    grep -q "^profile hassio-supervisor" "$hass/apparmor/hassio-supervisor" && secure=(--security-opt apparmor=hassio-supervisor)
+  fi
+  # With a Supervisor, Home Assistant wants port 80, which belongs to the dashboard. Without a free port it
+  # starts in recovery mode, so give it its classic port. A port chosen by the owner stays.
+  store=$hass/homeassistant/.storage
+  if [ ! -s "$store/http" ]; then
+    mkdir -p "$store"
+    echo '{"version":3,"minor_version":2,"key":"http","data":{"stable":{"server_port":80,"ssl_peer_certificate_remote":false,"cors_allowed_origins":["https://cast.home-assistant.io"],"login_attempts_threshold":-1,"ip_ban_enabled":true,"ssl_profile":"intermediate_v6","use_x_frame_options":true,"created_at":"2026-01-01T00:00:00+00:00","error":null,"error_message":null},"pending":null,"yaml_migration_done":true}}' > "$store/http"
+  fi
+  jq '(.data.stable, .data.pending | select(. != null and .server_port == 80)).server_port = 8123' "$store/http" > "$store/.http.new"
+  chmod 600 "$store/.http.new"; mv "$store/.http.new" "$store/http"
+  # Stopping this app stops Home Assistant too. Without this, the Supervisor takes the next start for a
+  # restart of itself alone and leaves Home Assistant and its apps off.
+  if [ -s "$hass/config.json" ]; then
+    jq 'del(.last_boot)' "$hass/config.json" > "$hass/config.json.new" && mv "$hass/config.json.new" "$hass/config.json"
+  fi
+  # A new container each time picks up a new image, and costs less than a second.
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  docker create --name "$name" --privileged "${secure[@]}" \
+    -v /run/docker.sock:/run/docker.sock:rw -v "$run/exec/containerd/containerd.sock:/run/containerd/containerd.sock:rw" \
+    -v /run/nuvora-journal-gateway.sock:/run/systemd-journal-gatewayd.sock:rw -v /run/dbus:/run/dbus:ro \
+    -v /run/supervisor:/run/os:rw -v /run/udev:/run/udev:ro -v /etc/machine-id:/etc/machine-id:ro -v "$hass:/data:rw,slave" \
+    -e SUPERVISOR_SHARE="$hass" -e SUPERVISOR_NAME="$name" -e SUPERVISOR_MACHINE="$machine" "$image:latest" >/dev/null
+  exec docker start -a "$name" ;;
+esac

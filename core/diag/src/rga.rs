@@ -1,6 +1,6 @@
 //! Copies and converts pictures with the RGA2 2D engine using DMA buffers, without CPU copies.
 //! RGA2 can only address the first 4 GB of memory, which matters on boards with 8 GB.
-use crate::lib_::Lib;
+use common::dl::Lib;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::ffi::{CStr, c_char};

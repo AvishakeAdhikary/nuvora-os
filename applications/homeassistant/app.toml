@@ -1,29 +1,44 @@
 id = "homeassistant"
 name = "Home Assistant"
 category = "Home"
-summary = "Home automation hub, with USB radios for Zigbee, Z-Wave and Thread."
-method = "oci"
-licence = "Apache-2.0"
+summary = "Home automation hub with its own Supervisor, app store, backups and voice assistant."
+method = "archive"
+licence = "Apache-2.0; Docker Engine Apache-2.0"
 website = "https://www.home-assistant.io"
-version = "2026.12.3"
+# The Supervisor, Home Assistant and its apps update themselves from Home Assistant's settings page.
+# This version covers the parts below them: Docker, the OS agent and the way they start.
+version = "supervised-1"
 uid = 2130
 port = 8123
-wait = 420
-groups = ["dialout"]
-ram_mb = [350, 700]
-disk_mb = 2000
-notice = "Open it right after installing and create your account; until then anyone on your network can."
-[[image]]
-name = "server"
-reference = "ghcr.io/home-assistant/home-assistant:2026.12.3"
-digest = "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+health = "/manifest.json"
+wait = 1800
+ram_mb = [900, 1600]
+disk_mb = 4500
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+notice = "Includes Docker, because Home Assistant's apps are containers. Docker is used by this app only and leaves with it. Home Assistant calls every system other than its own \"unsupported\" and will say so under Settings; apps, updates and backups work all the same."
+[[archive]]
+url = "https://download.docker.com/linux/static/stable/aarch64/docker-29.10.2.tgz"
+sha256 = "99b00c61e432feedd1c723fb95c9d8b639e7d46948d527346764f467611d205f"
+[[archive]]
+url = "https://github.com/home-assistant/os-agent/releases/download/1.14.1/os-agent_1.14.1_linux_arm64.tar.gz"
+sha256 = "e5415b810122603e17aad8bd2bdf21c6560de67107d9f34d67cf76b73fab6224"
+dest = "agent"
 [[service]]
-name = "server"
-image = "server"
-workdir = "/config"
-command = ["/usr/local/bin/python3", "-m", "homeassistant", "--config", "/config"]
-env = { HOME = "/config", PYTHONDONTWRITEBYTECODE = "1" }
-binds = [["config", "/config"]]
-memory_mb = 1536
-raw_net = true
-devices = ["char-ttyUSB", "char-ttyACM"]
+name = "docker"
+root = true
+notify = true
+command = ["/usr/lib/nuvora/homeassistant", "docker", "{{release}}", "{{data}}"]
+memory_mb = 0
+[[service]]
+name = "agent"
+root = true
+command = ["/usr/lib/nuvora/homeassistant", "agent", "{{release}}", "{{data}}"]
+memory_mb = 128
+[[service]]
+name = "supervisor"
+root = true
+after = ["docker", "agent"]
+command = ["/usr/lib/nuvora/homeassistant", "supervisor", "{{release}}", "{{data}}"]
+stop = ["/usr/lib/nuvora/homeassistant", "stop", "{{release}}", "{{data}}"]
+memory_mb = 128

@@ -64,3 +64,17 @@ libegl1
 libgles2
 libgbm1
 libgl1-mesa-dri
+# Audio: one PipeWire for USB, HDMI and Bluetooth sound (PipeWire comes from Debian backports, see backports.pref)
+pipewire
+pipewire-pulse
+wireplumber
+libspa-0.2-bluetooth
+pulseaudio-utils
+alsa-utils
+bluez
+rfkill
+# Host parts that Home Assistant's Supervisor expects. Docker itself is not here: only that app downloads it
+iptables
+apparmor
+systemd-journal-remote
+bzip2

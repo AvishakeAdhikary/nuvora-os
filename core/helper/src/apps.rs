@@ -105,7 +105,7 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     for s in &app.service {
         for [from, _] in &s.binds {
             let src = unit::source(&p, from);
-            if from.starts_with("@release") {
+            if from.starts_with("@release") || from == "@audio" {
                 continue;
             }
             if from.starts_with("@media") {
@@ -218,9 +218,20 @@ pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -
     write_units(&app, &inst)?;
     util::run("systemctl", &["daemon-reload"])?;
     net::apply_firewall()?;
+    if matches!(id, "homeassistant" | "voice") {
+        p.say("Turning sound on", Some(94));
+        crate::audio::ensure()?;
+    }
     p.say("Starting", Some(95));
     start(&app)?;
     wait_healthy(&app)?;
+    if id == "homeassistant" {
+        crate::home::onboard(p)?;
+    }
+    // Whichever of the two comes second connects them.
+    if matches!(id, "homeassistant" | "voice") && installed("homeassistant").is_some_and(|i| i.enabled) && installed("voice").is_some_and(|i| i.enabled) {
+        crate::home::link_voice(p)?;
+    }
     Ok(json!({ "version": inst.version }))
 }
 fn clean(app: &App, mut s: BTreeMap<String, String>) -> BTreeMap<String, String> {
@@ -502,6 +513,8 @@ pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
     std::fs::remove_file(common::state_dir().join("system/apps").join(format!("{id}.json")))?;
     let _ = std::fs::remove_dir_all(common::run_dir().join("apps").join(id));
     p.say("Deleting files", None);
+    // Never delete through a mount that an app left behind.
+    unmount_below(&home(id));
     let _ = std::fs::remove_dir_all(home(id).join("releases"));
     if delete_data {
         let _ = std::fs::remove_dir_all(home(id));
@@ -509,6 +522,15 @@ pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
     }
     util::run("systemctl", &["daemon-reload"])?;
     net::apply_firewall()
+}
+
+fn unmount_below(dir: &Path) {
+    let base = format!("{}/", dir.display());
+    let mounts = std::fs::read_to_string("/proc/self/mounts").unwrap_or_default();
+    // The innermost come last.
+    for m in mounts.lines().rev().filter_map(|l| l.split(' ').nth(1)).filter(|m| m.starts_with(&base)) {
+        let _ = util::run("umount", &["-l", m]);
+    }
 }
 
 pub fn update(id: &str, p: &mut Progress) -> Result<Value> {

@@ -71,19 +71,28 @@ async fn hardware_test(State(app): S) -> R {
 }
 
 pub async fn units(pattern: &str) -> Result<Vec<HashMap<String, String>>> {
-    let o = command("systemctl", &["show", pattern, "--all", "-p", "Id,Description,LoadState,ActiveState,SubState,UnitFileState,MemoryCurrent,CPUUsageNSec,NRestarts,ActiveEnterTimestampMonotonic,Result"], 15).await?;
+    let o = command("systemctl", &["show", pattern, "--all", "-p", "Id,Description,LoadState,ActiveState,SubState,UnitFileState,MemoryCurrent,CPUUsageNSec,NRestarts,ActiveEnterTimestampMonotonic,Result,ControlGroup"], 15).await?;
     Ok(String::from_utf8_lossy(&o.stdout)
         .split("\n\n")
         .map(|b| b.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_owned(), v.to_owned())).collect::<HashMap<_, _>>())
         .filter(|u| u.get("LoadState").is_some_and(|l| l == "loaded"))
         .collect())
 }
+/// Memory a unit really needs. `MemoryCurrent` also counts copies of files that the kernel drops when
+/// something else needs the room, which can be gigabytes after a download.
+pub fn used(cgroup: &str) -> Option<u64> {
+    let dir = std::path::Path::new("/sys/fs/cgroup").join(cgroup.trim_start_matches('/'));
+    let all: u64 = std::fs::read_to_string(dir.join("memory.current")).ok()?.trim().parse().ok()?;
+    let stat = std::fs::read_to_string(dir.join("memory.stat")).ok()?;
+    let cache: u64 = stat.lines().find_map(|l| l.strip_prefix("inactive_file ")?.parse().ok()).unwrap_or(0);
+    Some(all.saturating_sub(cache))
+}
 pub fn unit_json(u: &HashMap<String, String>) -> Value {
     let g = |k: &str| u.get(k).cloned().unwrap_or_default();
     // systemd prints "[not set]" or the largest number when a value is unknown.
     let n = |k: &str| g(k).parse::<u64>().ok().filter(|n| *n < u64::MAX / 2);
     json!({ "unit": g("Id"), "description": g("Description"), "state": g("ActiveState"), "detail": g("SubState"), "boot": g("UnitFileState"),
-        "memory": n("MemoryCurrent"), "cpu_seconds": n("CPUUsageNSec").map(|n| n as f64 / 1e9), "restarts": n("NRestarts"), "result": g("Result"),
+        "memory": u.get("ControlGroup").filter(|c| c.len() > 1).and_then(|c| used(c)).or(n("MemoryCurrent")), "cpu_seconds": n("CPUUsageNSec").map(|n| n as f64 / 1e9), "restarts": n("NRestarts"), "result": g("Result"),
         "since": n("ActiveEnterTimestampMonotonic").filter(|n| *n > 0).and_then(|n| Some((hw::uptime()? - n as f64 / 1e6).max(0.0) as u64)) })
 }
 async fn services() -> R {

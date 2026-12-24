@@ -1,5 +1,5 @@
 //! Draws and computes on the GPU through OpenGL ES without a display, and checks the results.
-use crate::lib_::Lib;
+use common::dl::Lib;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::ffi::{CStr, CString, c_char, c_void};

@@ -1,7 +1,9 @@
 //! Root helper. Listens on a Unix socket for the fixed set of requests in `common::proto`.
 mod apps;
+mod audio;
 mod backup;
 mod deploy;
+mod home;
 mod media;
 mod net;
 mod sites;
@@ -32,6 +34,11 @@ fn subject(r: &Request) -> String {
         | AppSettings { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } => format!("app {id}"),
         DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
+        VoiceLink | Announce { .. } => "voice".into(),
+        // A test sound goes on while the volume or delay is changed.
+        Audio { action: common::proto::AudioAction::Test { .. } } => "sound test".into(),
+        Audio { action: common::proto::AudioAction::Volume { .. } | common::proto::AudioAction::Delay { .. } } => "sound level".into(),
+        Audio { .. } => "sound".into(),
         Diagnose => "hardware".into(),
         Reboot | PowerOff => "power".into(),
         _ => "system".into(),
@@ -77,7 +84,10 @@ fn main() -> Result<()> {
         }
     }
     common::notify_ready();
+    // Programs started from here must not talk to systemd in our name. No other thread runs yet.
+    unsafe { std::env::remove_var("NOTIFY_SOCKET") };
     apps::start_enabled();
+    std::thread::spawn(audio::watch);
     for c in listener.incoming() {
         let c = c?;
         std::thread::spawn(move || {
@@ -131,6 +141,8 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         AppDatabaseQuery { id, path, sql } => return sqlite::query(id, path, sql),
         BackupList { dest } => return backup::list(dest),
         UpdateStatus => return update::status(),
+        HomeStatus => return home::status(),
+        AudioStatus => return audio::status(),
         NetworkKeep => return net::keep(),
         RequestLog { lines } => return sites::request_log(*lines),
         SshKeys { keys: None } => return system::ssh_keys(None),
@@ -167,6 +179,9 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         AppEnable { id, enabled } => done(apps::enable(&id, enabled)),
         AppSettings { id, settings, auto_update } => done(apps::settings(&id, settings, auto_update)),
         MediaLink => media::link(p),
+        Audio { action } => audio::act(action, p),
+        VoiceLink => home::link_voice(p),
+        Announce { text } => done(home::announce(&text)),
         BackupRun { id, dest, keep } => backup::run(&id, &dest, keep, p),
         BackupRestore { id, dest, file } => done(backup::restore(&id, &dest, &file, p)),
         DeploySet { deployment, zip } => done(deploy::set(deployment, zip, p)),

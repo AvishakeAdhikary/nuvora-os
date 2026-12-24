@@ -1,0 +1,256 @@
+//! Talks to Home Assistant on this machine: makes the owner's account, and connects the voice services.
+use crate::{Progress, apps, util};
+use anyhow::{Context, Result, bail};
+use common::proto::installed;
+use serde_json::{Value, json};
+use std::time::{Duration, Instant};
+
+const BASE: &str = "http://127.0.0.1:8123";
+const CLIENT: &str = "http://127.0.0.1:8123/";
+const ID: &str = "homeassistant";
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(60))).http_status_as_error(false).build().into()
+}
+fn send(token: Option<&str>, path: &str, body: Option<&Value>) -> Result<(u16, Value)> {
+    let auth = format!("Bearer {}", token.unwrap_or(""));
+    let a = agent();
+    let mut r = match body {
+        None => a.get(format!("{BASE}{path}")).header("Authorization", &auth).call()?,
+        Some(b) => a.post(format!("{BASE}{path}")).header("Authorization", &auth).send_json(b)?,
+    };
+    Ok((r.status().as_u16(), r.body_mut().read_json().unwrap_or(Value::Null)))
+}
+fn exchange(kind: &str, name: &str, value: &str) -> Result<Value> {
+    let mut r = agent().post(format!("{BASE}/auth/token")).send_form([("client_id", CLIENT), ("grant_type", kind), (name, value)])?;
+    let code = r.status();
+    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+    if v["access_token"].is_null() {
+        bail!("Home Assistant refused the login (HTTP {code})");
+    }
+    Ok(v)
+}
+fn refresh_file() -> std::path::PathBuf {
+    common::state_dir().join("secrets").join(ID).join("refresh")
+}
+/// A short-lived access token for this machine's own use.
+fn token() -> Result<String> {
+    let r = std::fs::read_to_string(refresh_file()).context("Home Assistant's account was not made by NuvoraOS, so it has to be connected by hand")?;
+    Ok(exchange("refresh_token", "refresh_token", r.trim())?["access_token"].as_str().unwrap_or("").to_owned())
+}
+
+/// Wait until Home Assistant accepts our login. In recovery mode it answers requests but runs nothing.
+fn ready(p: &mut Progress) -> Result<String> {
+    let end = Instant::now() + Duration::from_secs(600);
+    p.say("Waiting for Home Assistant", None);
+    loop {
+        let r = token().and_then(|t| Ok((send(Some(&t), "/api/config", None)?.1, t)));
+        match r {
+            Ok((v, t)) if v["state"] == "RUNNING" && v["recovery_mode"] != true => return Ok(t),
+            Ok((v, _)) if v["recovery_mode"] == true => bail!("Home Assistant started in recovery mode. Its log says why"),
+            Err(e) if Instant::now() > end => return Err(e),
+            _ if Instant::now() > end => bail!("Home Assistant is still starting"),
+            _ => std::thread::sleep(Duration::from_secs(2)),
+        }
+    }
+}
+
+/// Make the owner's account as soon as Home Assistant can, so that nobody else on the network gets there first.
+pub fn onboard(p: &mut Progress) -> Result<()> {
+    if refresh_file().exists() {
+        return ready(p).map(drop);
+    }
+    let end = Instant::now() + Duration::from_secs(2400);
+    let steps = loop {
+        // While it downloads itself, a placeholder page answers on the same port.
+        if let Ok((200, v)) = send(None, "/api/onboarding", None) {
+            if v.is_array() {
+                break v;
+            }
+        }
+        if Instant::now() > end {
+            bail!("Home Assistant is still not ready. Look at its log, and at the free space on the card");
+        }
+        p.say("Home Assistant is downloading its parts. This takes a while the first time", Some(96));
+        std::thread::sleep(Duration::from_secs(3));
+    };
+    let todo = |s: &str| steps.as_array().into_iter().flatten().any(|x| x["step"] == s && x["done"] == false);
+    if !todo("user") {
+        return Ok(());
+    }
+    p.say("Making your account", Some(97));
+    let login = apps::login(ID)?;
+    let (code, v) = send(None, "/api/onboarding/users", Some(&json!({ "client_id": CLIENT, "name": "Admin", "username": login["username"], "password": login["password"], "language": "en" })))?;
+    let auth = v["auth_code"].as_str().with_context(|| format!("Home Assistant did not make the account (HTTP {code})"))?;
+    let t = exchange("authorization_code", "code", auth)?;
+    util::write(&refresh_file(), t["refresh_token"].as_str().context("no refresh token")?, 0o600)?;
+    let access = t["access_token"].as_str();
+    // Analytics stay off: finishing this step sends nothing.
+    for (step, body) in [("core_config", json!({})), ("analytics", json!({})), ("integration", json!({ "client_id": CLIENT, "redirect_uri": CLIENT }))] {
+        let (code, _) = send(access, &format!("/api/onboarding/{step}"), Some(&body))?;
+        if code != 200 && code != 403 {
+            bail!("Home Assistant's first setup stopped at {step} (HTTP {code})");
+        }
+    }
+    let zone = std::fs::read_to_string("/data/nuvora/system/timezone").unwrap_or_default();
+    if !zone.trim().is_empty() {
+        let _ = Socket::open(access.unwrap_or(""))?.ask(json!({ "type": "config/core/update", "time_zone": zone.trim() }));
+    }
+    Ok(())
+}
+
+struct Socket {
+    ws: tungstenite::WebSocket<std::net::TcpStream>,
+    id: u64,
+}
+impl Socket {
+    fn open(token: &str) -> Result<Socket> {
+        let s = std::net::TcpStream::connect(("127.0.0.1", 8123))?;
+        s.set_read_timeout(Some(Duration::from_secs(1200)))?;
+        let (ws, _) = tungstenite::client("ws://127.0.0.1:8123/api/websocket", s).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut s = Socket { ws, id: 0 };
+        s.read()?;
+        s.ws.send(json!({ "type": "auth", "access_token": token }).to_string().into())?;
+        if s.read()?["type"] != "auth_ok" {
+            bail!("Home Assistant refused the login");
+        }
+        Ok(s)
+    }
+    fn read(&mut self) -> Result<Value> {
+        loop {
+            if let tungstenite::Message::Text(t) = self.ws.read()? {
+                return Ok(serde_json::from_str(&t)?);
+            }
+        }
+    }
+    fn ask(&mut self, mut m: Value) -> Result<Value> {
+        self.id += 1;
+        m["id"] = json!(self.id);
+        self.ws.send(m.to_string().into())?;
+        loop {
+            let v = self.read()?;
+            if v["id"] == self.id && v["type"] == "result" {
+                if v["success"] == true {
+                    return Ok(v["result"].clone());
+                }
+                bail!("{}", v["error"]["message"].as_str().unwrap_or("Home Assistant refused"));
+            }
+        }
+    }
+    /// Home Assistant's Supervisor, for apps and system state.
+    fn supervisor(&mut self, method: &str, endpoint: &str, data: Value) -> Result<Value> {
+        self.ask(json!({ "type": "supervisor/api", "endpoint": endpoint, "method": method, "data": data, "timeout": 1100 }))
+    }
+}
+
+/// Go through a setup dialog of an integration. Fields it asks for beyond `data` keep their defaults.
+fn add(token: &str, handler: &str, data: Value) -> Result<bool> {
+    let base = "/api/config/config_entries/flow";
+    let (_, mut v) = send(Some(token), base, Some(&json!({ "handler": handler, "show_advanced_options": false })))?;
+    let mut body = data;
+    for _ in 0..5 {
+        match v["type"].as_str() {
+            Some("create_entry") => return Ok(true),
+            Some("abort") if matches!(v["reason"].as_str(), Some("already_configured" | "already_configured_updates")) => return Ok(false),
+            Some("form") if v["errors"].as_object().is_none_or(|e| e.is_empty()) => {
+                let id = v["flow_id"].as_str().context("no flow")?.to_owned();
+                (_, v) = send(Some(token), &format!("{base}/{id}"), Some(&body))?;
+                body = json!({});
+            }
+            _ => bail!("{handler}: {}", if v["errors"].is_null() { &v["reason"] } else { &v["errors"] }),
+        }
+    }
+    bail!("{handler}: the setup did not finish")
+}
+/// Wait for an entity such as `stt.` whose name contains `word`.
+fn entity(token: &str, prefix: &str, word: &str) -> Result<Value> {
+    for _ in 0..40 {
+        if let (200, v) = send(Some(token), "/api/states", None)? {
+            if let Some(e) = v.as_array().into_iter().flatten().find(|e| e["entity_id"].as_str().is_some_and(|i| i.starts_with(prefix) && i.contains(word))) {
+                return Ok(e["entity_id"].clone());
+            }
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    bail!("Home Assistant did not add {prefix}{word}")
+}
+fn waiting(port: u16) -> bool {
+    (0..60).any(|n| {
+        if n > 0 {
+            std::thread::sleep(Duration::from_secs(1));
+        }
+        apps::answers(port, "")
+    })
+}
+
+/// Give Home Assistant the speech services and the speaker of the Voice app, and make them its default assistant.
+pub fn link_voice(p: &mut Progress) -> Result<Value> {
+    if installed(ID).is_none_or(|i| !i.enabled) || installed("voice").is_none_or(|i| !i.enabled) {
+        bail!("Install Home Assistant and the Voice assistant first");
+    }
+    let (_, voice) = apps::get("voice")?;
+    let lang = voice.settings.get("language").cloned().filter(|l| !l.is_empty()).unwrap_or_else(|| "en".into());
+    onboard(p)?;
+    let t = ready(p)?;
+    let mut done = vec![];
+    p.say("Connecting the speech service", None);
+    if !waiting(10300) {
+        bail!("The speech service does not answer. Look at the log of the Voice assistant");
+    }
+    if add(&t, "wyoming", json!({ "host": "127.0.0.1", "port": 10300 }))? {
+        done.push("Speech recognition and speech output are connected".to_owned());
+    }
+    // Without a microphone the speaker part is not running, and speech still works from phones and browsers.
+    if apps::answers(6053, "") {
+        p.say("Connecting the speaker", None);
+        if add(&t, "esphome", json!({ "host": "127.0.0.1", "port": 6053 }))? {
+            done.push("The speaker and its microphone are connected".into());
+        }
+    } else {
+        done.push("No microphone is connected yet. Plug one in and run this again".into());
+    }
+    let (stt, tts) = (entity(&t, "stt.", "nuvora")?, entity(&t, "tts.", "nuvora")?);
+    let mut s = Socket::open(&t)?;
+    let list = s.ask(json!({ "type": "assist_pipeline/pipeline/list" }))?;
+    let old = list["pipelines"].as_array().into_iter().flatten().find(|x| x["name"] == "NuvoraOS").map(|x| x["id"].clone());
+    let mut want = json!({ "name": "NuvoraOS", "language": lang, "conversation_engine": "conversation.home_assistant", "conversation_language": lang, "prefer_local_intents": true,
+        "stt_engine": stt, "stt_language": lang, "tts_engine": tts, "tts_language": lang, "tts_voice": null, "wake_word_entity": null, "wake_word_id": null });
+    let id = match old {
+        Some(id) => {
+            want["type"] = json!("assist_pipeline/pipeline/update");
+            want["pipeline_id"] = id.clone();
+            s.ask(want)?;
+            id
+        }
+        None => {
+            want["type"] = json!("assist_pipeline/pipeline/create");
+            let v = s.ask(want)?;
+            done.push("Home Assistant answers with NuvoraOS's own speech services".into());
+            v["id"].clone()
+        }
+    };
+    s.ask(json!({ "type": "assist_pipeline/pipeline/set_preferred", "pipeline_id": id }))?;
+    if done.is_empty() {
+        done.push("Everything is already connected".into());
+    }
+    Ok(json!(done))
+}
+
+/// State of the Supervisor and its apps, for the dashboard.
+pub fn status() -> Result<Value> {
+    let mut s = Socket::open(&token()?)?;
+    let sup = s.supervisor("get", "/supervisor/info", json!({}))?;
+    let res = s.supervisor("get", "/resolution/info", json!({}))?;
+    let apps = s.supervisor("get", "/addons", json!({}))?;
+    Ok(json!({ "supervisor": sup["version"], "healthy": sup["healthy"], "unhealthy": res["unhealthy"], "unsupported": res["unsupported"],
+        "apps": apps["addons"].as_array().into_iter().flatten().map(|a| json!({ "slug": a["slug"], "name": a["name"], "state": a["state"], "version": a["version"] })).collect::<Vec<_>>() }))
+}
+/// Speak on the speaker of the Voice app.
+pub fn announce(text: &str) -> Result<()> {
+    let t = token()?;
+    let e = entity(&t, "assist_satellite.", "")?;
+    match send(Some(&t), "/api/services/assist_satellite/announce", Some(&json!({ "entity_id": e, "message": text })))? {
+        (200, _) => Ok(()),
+        (c, v) => bail!("Home Assistant did not speak (HTTP {c}): {}", v["message"].as_str().unwrap_or("")),
+    }
+}

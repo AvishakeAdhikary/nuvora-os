@@ -19,10 +19,12 @@ mmdebstrap --mode=root --variant=minbase --architectures=arm64 --include="$inclu
   --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/locale/*' \
   --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' \
   --setup-hook='mkdir -p "$1/etc/initramfs-tools/conf.d"; printf "MODULES=list\nCOMPRESS=gzip\n" > "$1/etc/initramfs-tools/conf.d/nuvora"' \
+  --setup-hook="install -Dm644 '$ROOT/board/radxa-zero-3e/backports.pref' \"\$1/etc/apt/preferences.d/nuvora\"" \
   "$SUITE" "$R" \
   "deb $snap/debian/$SNAPSHOT $SUITE $comps" \
   "deb $snap/debian/$SNAPSHOT $SUITE-updates $comps" \
-  "deb $snap/debian-security/$SNAPSHOT $SUITE-security $comps"
+  "deb $snap/debian-security/$SNAPSHOT $SUITE-security $comps" \
+  "deb $snap/debian/$SNAPSHOT $SUITE-backports main"
 
 log "installing vendor packages"
 mkdir "$R/tmp/v"
@@ -42,7 +44,7 @@ find "$ROOT/rootfs" -type f -printf '%P\0' | while IFS= read -r -d '' f; do
   chmod "$m" "$R/$f"; chown 0:0 "$R/$f"
 done
 find "$ROOT/rootfs" -mindepth 1 -type d -printf '%P\0' | while IFS= read -r -d '' d; do chown 0:0 "$R/$d"; chmod 755 "$R/$d"; done
-install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper"
+install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper" "$BIN/nuvora-voice"
 install -Dm755 -t "$R/usr/bin" "$BIN/nuvora-diag"
 mkdir -p "$R/usr/share/nuvora"
 cp -r "$WEB" "$R/usr/share/nuvora/dashboard"
