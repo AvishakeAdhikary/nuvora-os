@@ -25,9 +25,8 @@ while IFS='|' read -r one two; do
   both app "$one" "$two"
   case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php"
       t extras || bad=1; t vault aria2 || bad=1; second; t --second "$SECOND" cluster aria2 || bad=1; unsecond;;
-    npu-vision*) t cameras || bad=1;;
     voice*) t sound || bad=1; t smart-speaker || bad=1; t hass-apps || bad=1;;
-    stalwart*) t mail || bad=1;; esac
+    stalwart*) t mail || bad=1; t app go2rtc || bad=1; t cameras || bad=1; t remove go2rtc || bad=1;; esac
   sudo bash boot.sh restart; sleep 5
   # The address can change with a restart.
   BASE=http://$(sudo bash boot.sh ip) || { echo "FAIL  no address after the restart"; exit 1; }
