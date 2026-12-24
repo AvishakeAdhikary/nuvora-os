@@ -225,6 +225,7 @@ pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -
     p.say("Starting", Some(95));
     start(&app)?;
     wait_healthy(&app)?;
+    crate::owner::make(id).context("The app runs, but its first account could not be made. Open it now and make one")?;
     if id == "homeassistant" {
         crate::home::onboard(p)?;
     }

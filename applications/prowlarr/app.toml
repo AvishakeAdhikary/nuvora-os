@@ -14,7 +14,7 @@ ram_mb = [150, 200]
 disk_mb = 230
 secrets = ["api", "admin"]
 login = { username = "admin", secret = "admin" }
-notice = "Sites that need a browser check are not supported; there is no maintained solver for this board."
+notice = "For sites with a browser check, install FlareSolverr and connect the media apps on the Media page."
 [[archive]]
 url = "https://github.com/Prowlarr/Prowlarr/releases/download/v3.2.1.5871/Prowlarr.master.3.2.1.5871.linux-core-arm64.tar.gz"
 sha256 = "4b2b644e2dc9be3bbed3492dc593c2c62b574df1b378b098701dd919accb31b8"

@@ -21,6 +21,12 @@ struct Routine {
     feeds: Vec<String>,
     #[serde(default)]
     health: bool,
+    /// Senders and subjects of unread mail.
+    #[serde(default)]
+    mail: bool,
+    /// Read the result aloud on the voice assistant's speaker.
+    #[serde(default)]
+    speak: bool,
     #[serde(default)]
     prompt: String,
     /// Empty sends the collected text as it is.
@@ -74,6 +80,10 @@ fn start(app: &Arc<App>, r: Routine) -> u64 {
             crate::ai::ask(&a, &r.provider, system, &format!("{ask}\n<data>\n{text}\n</data>")).await?
         };
         crate::jobs::notify(&a, "routine", &r.name, &out).await;
+        if r.speak {
+            job.say("Reading it aloud", None);
+            crate::helper(common::proto::Request::Announce { text: out.chars().take(3000).collect() }).await?;
+        }
         Ok(json!({ "text": out }))
     })
 }
@@ -88,6 +98,14 @@ async fn collect(app: &App, r: &Routine) -> String {
         match got {
             Ok(v) => o += &format!("{}\n", v.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n")),
             Err(_) => o += &format!("- {} could not be read\n", f.split('/').nth(2).unwrap_or("A feed")),
+        }
+    }
+    if r.mail {
+        let a: crate::mail::Account = app.db.get("mail_account");
+        match if a.host.is_empty() { Err(anyhow::anyhow!("no mailbox is set up")) } else { crate::mail::unread(&a, 12).await } {
+            Ok(v) if v.is_empty() => o += "\nNo unread mail.\n",
+            Ok(v) => o += &format!("\nUnread mail:\n{}\n", v.iter().map(|t| format!("- {t}")).collect::<Vec<_>>().join("\n")),
+            Err(e) => o += &format!("\nMail could not be read: {e:#}\n"),
         }
     }
     if r.health {

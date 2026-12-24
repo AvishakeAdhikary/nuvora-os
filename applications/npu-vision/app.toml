@@ -1,19 +1,24 @@
 id = "npu-vision"
 name = "Object detection"
 category = "AI"
-summary = "Finds people, animals, vehicles and 76 other kinds of object in pictures, on the NPU."
-method = "builtin"
+summary = "Finds people, animals, vehicles and 76 other kinds of object in pictures, on the NPU or, without one, on the processor."
+method = "archive"
 licence = "GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary"
 website = "https://github.com/airockchip/rknn_model_zoo"
-version = "1"
+version = "2"
 uid = 2141
 port = 8990
 local = true
 health = "/health"
 groups = ["video", "render"]
-ram_mb = [40, 90]
+ram_mb = [90, 300]
+disk_mb = 13
+[[archive]]
+url = "https://ftrg.zbox.filez.com/v2/delivery/data/95f00b0fc900458ba134f8b180b3f7a1/examples/yolov8/yolov8n.onnx"
+sha256 = "0c8716701f471067932b797eeb67c8e5db47c693c2557c881d7679ec12e21bc5"
+file = "yolov8n.onnx"
 [[service]]
 name = "server"
-command = ["/usr/bin/nuvora-diag", "serve", "--port", "8990"]
-memory_mb = 384
+command = ["/usr/bin/nuvora-diag", "serve", "--port", "8990", "--cpu-model", "{{release}}/yolov8n.onnx"]
+memory_mb = 700
 devices = ["char-drm", "char-dma_heap"]

@@ -200,6 +200,7 @@ async fn add_camera(State(app): S, Json(b): Json<Camera>) -> R {
 }
 async fn remove_camera(State(app): S, Path(name): Path<String>) -> R {
     camera_name(&name)?;
+    crate::watch::forget(&app, &name);
     app.http.delete(format!("{GO2RTC}/streams")).query(&[("src", &name)]).send().await.map_err(|e| anyhow::anyhow!("{}", e.without_url()))?;
     ok()
 }

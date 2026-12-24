@@ -1,0 +1,35 @@
+id = "flaresolverr"
+name = "FlareSolverr"
+category = "Downloads"
+summary = "Opens indexer sites that insist on a real browser, for Prowlarr."
+method = "oci"
+licence = "MIT; Chromium BSD-3-Clause"
+website = "https://github.com/FlareSolverr/FlareSolverr"
+version = "3.5.2"
+uid = 2157
+port = 8191
+local = true
+health = "/health"
+wait = 300
+ram_mb = [150, 900]
+disk_mb = 900
+backup_exclude = ["config"]
+notice = "Each request starts a whole browser, which takes up to 900 MB and half a minute on this board. Some checks cannot be passed by any solver."
+[[image]]
+name = "server"
+reference = "ghcr.io/flaresolverr/flaresolverr:v3.5.2"
+digest = "sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/config"
+command = ["/usr/local/bin/python", "-u", "/config/app/flaresolverr.py"]
+env = { HOST = "127.0.0.1", PORT = "8191", LOG_LEVEL = "info", HEADLESS = "true", HOME = "/config" }
+binds = [["config", "/config"]]
+memory_mb = 1536
+# It changes its own browser driver when it starts, so it runs from a copy that it may write to.
+prepare = '''
+rm -rf /config/app
+cp -r /app /config/app
+sed -i 's#"/app/chromedriver"#"/config/app/chromedriver"#' /config/app/utils.py
+'''

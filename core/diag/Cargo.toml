@@ -10,4 +10,5 @@ serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 libc.workspace = true
+tract-onnx = "=0.23.12"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }

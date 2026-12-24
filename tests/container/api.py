@@ -9,7 +9,7 @@
   api.py … deploy RUNTIME…     deploy a small app from a ZIP file, redeploy it by hook, go back after a bad build
   api.py … --shell CMD app-update ID   update, failed update and rollback (CMD runs its argument as root there)
 Uses only the standard library, so it also runs against the board from any computer."""
-import argparse, io, json, pathlib, shlex, ssl, subprocess, sys, time, urllib.error, urllib.request, zipfile
+import argparse, hashlib, io, json, pathlib, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 p = argparse.ArgumentParser()
 p.add_argument("--base", required=True)
@@ -114,6 +114,23 @@ def test_app(i):
         t = call("POST", "/api/tokens", {"name": "test-ai", "scope": "ai"})[1]["token"]
         r = call("POST", "/v1/chat/completions", {"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 16}, timeout=180, token=t)
         ok(f"{i}: answers a question", r[0] == 200 and r[1]["choices"][0]["message"]["content"], r[1])
+    if i == "npu-vision":
+        code, r = see(bus())
+        found = [o["label"] for o in r.get("objects", [])]
+        ok(f"{i}: finds the people and the bus", found.count("person") >= 3 and "bus" in found, r)
+        print(f"INFO  {i}: runs on the {r.get('engine')}, {r.get('ms')} ms per picture")
+    if i == "flaresolverr":
+        r = sh("""curl -s -m 170 -H 'content-type: application/json' -d '{"cmd":"request.get","url":"https://example.com","maxTimeout":150000}' http://127.0.0.1:8191/v1""")
+        ok(f"{i}: opens a page in its browser", "Example Domain" in r, r[:500])
+    if i in ("jellyfin", "immich"):
+        l = call("POST", f"/api/apps/{i}/login")[1]
+        b = {"Username": l["username"], "Pw": l["password"]} if i == "jellyfin" else {"email": l["username"], "password": l["password"]}
+        u = "/Users/AuthenticateByName" if i == "jellyfin" else "/api/auth/login"
+        q = urllib.request.Request(f"http://{HOST}:{app(i)['port']}{u}", json.dumps(b).encode(), {"content-type": "application/json", "Authorization": 'MediaBrowser Client="test", Device="test", DeviceId="test", Version="1"'})
+        try:
+            with urllib.request.urlopen(q, timeout=60) as f: r = f.status
+        except urllib.error.HTTPError as e: r = e.code
+        ok(f"{i}: the account made for the owner works", r in (200, 201), r)
     x = app(i)
     ok(f"{i}: running", x["state"] == "running", x["services"])
     print(f"INFO  {i}: {x['memory'] >> 20} MB of memory after start")
@@ -133,6 +150,89 @@ def test_app(i):
     ok(f"{i}: stopped", app(i)["state"] == "stopped", app(i)["services"])
     job(f"{i}: turn on", call("POST", f"/api/apps/{i}/enable"))
     wait_running(i, "again")
+
+def bus():
+    """The example picture of the model's publisher."""
+    f = pathlib.Path("/tmp/nuvora-test-bus.jpg")
+    if not f.exists():
+        f.write_bytes(urllib.request.urlopen("https://raw.githubusercontent.com/airockchip/rknn_model_zoo/v2.3.2/examples/yolov8/model/bus.jpg", timeout=60).read())
+    b = f.read_bytes()
+    assert hashlib.sha256(b).hexdigest() == "fb4914d123d97c440cd127ef0e98d4bdc68cd88e2683657528928b4a34014e16"
+    return b
+def see(b):
+    return call("POST", "/api/ai/vision", raw=b, timeout=90)[:2]
+
+def cameras():
+    """A film played as a network camera: nothing at first, then people and a bus. Needs go2rtc and npu-vision."""
+    call("PUT", "/api/files/content?path=library/test-bus.jpg", raw=bus())
+    # A second go2rtc plays the film over RTSP, as a real camera does.
+    out = sh("""cd /run; G=$(ls -d /data/apps/go2rtc/releases/* | tail -1); F=$G/ffmpeg/ffmpeg; L=$(dirname $(find /data -name test-bus.jpg | head -1))
+$F -loglevel error -y -f lavfi -i color=gray:s=640x480:r=10:d=25 -loop 1 -r 10 -t 65 -i $L/test-bus.jpg -filter_complex '[1]scale=640:480,setsar=1[b];[0][b]concat=n=2:v=1' -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 10 -b:v 400k testcam.mp4 2>&1
+printf 'api:\\n  listen: "127.0.0.1:1994"\\nrtsp:\\n  listen: "127.0.0.1:8654"\\nwebrtc:\\n  listen: ""\\nstreams:\\n  cam: "exec:%s -hide_banner -loglevel error -re -stream_loop -1 -i /run/testcam.mp4 -c copy -rtsp_transport tcp -f rtsp {output}"\\n' $F > testcam.yaml
+systemctl stop testcam testview 2>/dev/null; systemd-run -q --collect -u testcam $G/go2rtc -config /run/testcam.yaml; sleep 2
+systemd-run -q --collect -u testview $F -loglevel error -rtsp_transport tcp -i rtsp://127.0.0.1:8654/cam -c copy -f null -; sleep 2; systemctl is-active testview; journalctl -u testcam -u testview -o cat -n 8 --no-pager""")
+    t0 = [time.time()]
+    if not ok("cameras: play a test film", "\nactive" in "\n" + out, out): return
+    ok("cameras: add", call("POST", "/api/cameras", {"name": "door", "source": "rtsp://127.0.0.1:8654/cam"})[0] == 200)
+    code, b, _ = call("GET", "/api/cameras/door/still.jpg", timeout=40)
+    ok("cameras: a still picture from H.264", code == 200 and b[:2] == b"\xff\xd8", (code, b[:200]))
+    ok("cameras: watch for people", call("PUT", "/api/camera-watch/door", {"on": True, "labels": ["person"], "keep_days": 3})[0] == 200)
+    ev = []
+    while time.time() - t0[0] < 85:
+        ev = [e for e in call("GET", "/api/camera-watch")[1]["events"] if e["camera"] == "door"]
+        if ev and ev[0]["film"]: break
+        time.sleep(2)
+    if ok("cameras: a person makes one event with picture and film", len(ev) == 1 and ev[0]["film"] and "person" in ev[0]["name"], ev):
+        f = "/api/files/content?path=" + urllib.parse.quote(f"library/Cameras/door/{ev[0]['name']}.")
+        m = call("GET", f + "mp4")[1]
+        ok("cameras: the picture and film can be opened", call("GET", f + "jpg")[1][:2] == b"\xff\xd8" and m[4:8] == b"ftyp" and len(m) > 50000, len(m))
+        ok("cameras: message in the inbox", any(x["title"] == "door: person" for x in call("GET", "/api/inbox")[1]))
+    call("DELETE", "/api/cameras/door")
+    ok("cameras: removing one ends the watch", "door" not in call("GET", "/api/camera-watch")[1]["watch"])
+    sh("systemctl stop testview testcam; rm -f /run/testcam.*; rm -rf $(find /data -path '*Cameras/door' -type d) $(find /data -name 'test-bus.jpg')")
+
+def here():
+    """This machine's address, seen from the tested one."""
+    import socket
+    c = socket.create_connection((HOST, 80)); me = c.getsockname()[0]; c.close()
+    return me
+
+def extras():
+    """Mail in routines, and the log in memory."""
+    import socketserver, threading
+    said = []
+    class M(socketserver.StreamRequestHandler):
+        def handle(s):
+            s.wfile.write(b"* OK ready\r\n")
+            for l in s.rfile:
+                said.append(l.decode()); tag, _, c = l.decode().partition(" ")
+                if c.startswith("LOGIN") and "right" not in c: s.wfile.write(f"{tag} NO wrong\r\n".encode()); continue
+                if "SEARCH" in c: s.wfile.write(b"* SEARCH 4\r\n")
+                if "FETCH" in c: s.wfile.write(b"* 1 FETCH (UID 4 BODY[HEADER] {68}\r\nFrom: =?utf-8?Q?J=C3=BCrgen?= <j@x.test>\r\nSubject: Your parcel is here\r\n)\r\n")
+                s.wfile.write(f"{tag} OK\r\n".encode())
+    socketserver.TCPServer.allow_reuse_address = True
+    w = socketserver.ThreadingTCPServer(("", 1143), M); w.daemon_threads = True
+    threading.Thread(target=w.serve_forever, daemon=True).start()
+    box = {"host": here(), "port": 1143, "user": "u", "password": "right one"}
+    ok("mail: a wrong password is refused", call("PUT", "/api/mail-account", {**box, "password": "bad"})[0] == 400)
+    ok("mail: mailbox saved", call("PUT", "/api/mail-account", box)[0] == 200)
+    ok("mail: the password is not shown", "right one" not in json.dumps(call("GET", "/api/mail-account")[1]))
+    call("POST", "/api/routines", {"name": "Test mail", "enabled": False, "at": "07:00", "mail": True})
+    i = next(r["id"] for r in call("GET", "/api/routines")[1] if r["name"] == "Test mail")
+    job("mail: routine", call("POST", f"/api/routines/{i}/run"))
+    ok("mail: sender and subject arrive", any("Jürgen: Your parcel is here" in m["body"] for m in call("GET", "/api/inbox")[1]))
+    ok("mail: nothing in the mailbox is changed", not any(x in l for l in said for x in ("STORE", "SELECT", "EXPUNGE")) and any("EXAMINE" in l for l in said), said)
+    call("DELETE", f"/api/routines/{i}"); call("PUT", "/api/mail-account", {"host": ""}); w.shutdown()
+    t = call("GET", "/api/settings")[1]["tuning"]
+    ok("log: keep it in memory", call("POST", "/api/settings", {"tuning": {**t, "log_in_memory": True}})[0] == 200)
+    word = f"nuvora-memory-{int(time.time())}"
+    sh(f"logger {word}; sleep 1")
+    where = "journalctl --header 2>/dev/null | grep '^File path' ; systemd-analyze cat-config systemd/journald.conf | grep ^Storage | tail -1"
+    kept = f"grep -rl {word} /var/log/journal 2>/dev/null | wc -l"
+    ok("log: nothing goes to the card", "volatile" in sh(where) and sh(kept).strip() == "0" and word in sh("journalctl --no-pager -n 50"), sh(where) + sh(kept))
+    call("POST", "/api/settings", {"tuning": t})
+    sh("logger nuvora-card-test; sleep 1; journalctl --sync")
+    ok("log: back on the card", sh("grep -rl nuvora-card-test /var/log/journal | wc -l").strip() != "0")
 
 def wait_running(i, when, limit=180):
     port = None
@@ -476,6 +576,10 @@ if a.what == "basic":
     basic()
 elif a.what == "platform":
     platform()
+elif a.what == "cameras":
+    cameras()
+elif a.what == "extras":
+    extras()
 elif a.what == "sound":
     sound()
 elif a.what == "hass-apps":

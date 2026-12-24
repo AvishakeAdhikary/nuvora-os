@@ -1,6 +1,7 @@
 //! Object detection service for the dashboard and other local programs. Listens on this machine only.
-use crate::npu::{Found, MODEL, Npu};
-use anyhow::{Result, bail};
+use crate::cpu::Cpu;
+use crate::npu::{self, Found, MODEL, Npu};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -8,21 +9,45 @@ use std::time::Duration;
 
 const LIMIT: usize = 20 << 20;
 
-pub fn run(port: u16) -> Result<()> {
-    let mut npu = Npu::open(MODEL)?;
+enum Engine {
+    Npu(Npu),
+    Cpu(Cpu),
+}
+impl Engine {
+    /// The NPU when it can really run the model, otherwise the processor. The vendor library can end the
+    /// process when something is wrong, so a child process tries first.
+    fn open(model: Option<&str>) -> Result<Engine> {
+        if npu::present() {
+            if std::process::Command::new(std::env::current_exe()?).arg("npu").stdout(std::process::Stdio::null()).status()?.success() {
+                return Ok(Engine::Npu(Npu::open(MODEL)?));
+            }
+            eprintln!("the NPU could not run the model");
+        }
+        Ok(Engine::Cpu(Cpu::open(model.context("the NPU is not available and no model for the processor was given")?)?))
+    }
+    fn name(&self) -> &'static str {
+        match self {
+            Engine::Npu(_) => "NPU",
+            Engine::Cpu(_) => "processor",
+        }
+    }
+}
+
+pub fn run(port: u16, model: Option<&str>) -> Result<()> {
+    let mut e = Engine::open(model)?;
     let l = TcpListener::bind(("127.0.0.1", port))?;
-    println!("NPU runtime {}, driver {}", npu.versions.0, npu.versions.1);
-    // The NPU does one picture at a time, so requests are answered one after another.
+    println!("Object detection runs on the {}", e.name());
+    // The engine does one picture at a time, so requests are answered one after another.
     for s in l.incoming().flatten() {
-        let _ = answer(s, &mut npu);
+        let _ = answer(s, &mut e);
     }
     Ok(())
 }
-fn answer(s: TcpStream, npu: &mut Npu) -> Result<()> {
+fn answer(s: TcpStream, engine: &mut Engine) -> Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(10)))?;
     s.set_write_timeout(Some(Duration::from_secs(10)))?;
     let mut out = s.try_clone()?;
-    let (code, v) = match request(&mut BufReader::new(s), npu) {
+    let (code, v) = match request(&mut BufReader::new(s), engine) {
         Ok(v) => ("200 OK", v),
         Err(e) => ("400 Bad Request", json!({ "error": format!("{e:#}") })),
     };
@@ -30,10 +55,11 @@ fn answer(s: TcpStream, npu: &mut Npu) -> Result<()> {
     out.write_all(format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).as_bytes())?;
     Ok(())
 }
-fn request(r: &mut BufReader<TcpStream>, npu: &mut Npu) -> Result<Value> {
+fn request(r: &mut BufReader<TcpStream>, engine: &mut Engine) -> Result<Value> {
     let (first, len) = head(r)?;
     if first.starts_with("GET /health ") {
-        return Ok(json!({ "ok": true, "runtime": npu.versions.0, "driver": npu.versions.1 }));
+        let v = if let Engine::Npu(n) = engine { json!({ "runtime": n.versions.0, "driver": n.versions.1 }) } else { Value::Null };
+        return Ok(json!({ "ok": true, "engine": engine.name(), "versions": v }));
     }
     if !first.starts_with("POST /detect ") {
         bail!("use POST /detect with a JPEG, PNG or WebP picture");
@@ -50,8 +76,11 @@ fn request(r: &mut BufReader<TcpStream>, npu: &mut Npu) -> Result<Value> {
     lim.max_alloc = Some(256 << 20);
     d.limits(lim);
     let img = d.decode()?.to_rgb8();
-    let (f, ms) = npu.detect(&img)?;
-    Ok(json!({ "width": img.width(), "height": img.height(), "npu_ms": (ms * 10.0).round() / 10.0, "objects": f.iter().map(Found::json).collect::<Vec<_>>() }))
+    let (f, ms) = match engine {
+        Engine::Npu(n) => n.detect(&img)?,
+        Engine::Cpu(c) => c.detect(&img)?,
+    };
+    Ok(json!({ "width": img.width(), "height": img.height(), "engine": engine.name(), "ms": (ms * 10.0).round() / 10.0, "objects": f.iter().map(Found::json).collect::<Vec<_>>() }))
 }
 fn head(r: &mut impl BufRead) -> Result<(String, usize)> {
     let (mut first, mut len, mut seen) = (String::new(), 0, 0);

@@ -123,6 +123,9 @@ pub struct Tuning {
     /// systemd day list such as `Sun` or `Mon,Thu`; empty means every day.
     #[serde(default)]
     pub reboot_days: String,
+    /// Keep the log in memory only: less writing to the card, and nothing left after a restart.
+    #[serde(default)]
+    pub log_in_memory: bool,
 }
 
 /// What the owner can do with sound. Outputs and microphones are named as in `AudioStatus`.

@@ -79,6 +79,21 @@ pub fn link(p: &mut Progress) -> Result<Value> {
             }
         }
     }
+    if have("prowlarr") && have("flaresolverr") {
+        let pr = Api::new("prowlarr", "v1")?;
+        if !pr.has("indexerProxy", "FlareSolverr")? {
+            // Prowlarr sends only indexers with this tag through the solver.
+            let tag = match pr.get("tag")?.as_array().into_iter().flatten().find(|t| t["label"] == "flaresolverr") {
+                Some(t) => t["id"].clone(),
+                None => pr.post("tag", &json!({ "label": "flaresolverr" }))?["id"].clone(),
+            };
+            pr.post("indexerProxy", &json!({
+                "name": "FlareSolverr", "implementation": "FlareSolverr", "configContract": "FlareSolverrSettings", "tags": [tag],
+                "fields": fields(&[("host", json!("http://127.0.0.1:8191/")), ("requestTimeout", json!(120))]),
+            }))?;
+            done.push("Prowlarr uses FlareSolverr for indexers with the tag flaresolverr".into());
+        }
+    }
     if have("seerr") {
         let f = apps::home("seerr").join("data/config/settings.json");
         let s: Value = std::fs::read(f).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();

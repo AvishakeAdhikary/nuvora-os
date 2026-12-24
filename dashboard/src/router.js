@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
-import { Activity, Bot, Boxes, CalendarClock, Clapperboard, Cog, Database, Download, FolderOpen, Gauge, Globe, HardDrive, House, Inbox, KeyRound, Network, Rocket, ScrollText, Send, Server, SquareTerminal, Archive, Wrench } from "@lucide/vue";
+import { Activity, Bot, Boxes, CalendarClock, Clapperboard, Cog, Database, Download, FolderOpen, Gauge, Globe, HardDrive, House, Inbox, KeyRound, Network, Rocket, ScrollText, Send, Server, Speaker, SquareTerminal, Archive, Wrench } from "@lucide/vue";
 
 // `view` pages are open to read-only accounts too.
 export const pages = [
@@ -13,6 +13,7 @@ export const pages = [
   { path: "/apps", name: "Applications", icon: Boxes, view: true, file: () => import("./pages/Apps.vue"), words: "install update catalogue" },
   { path: "/media", name: "Media", icon: Clapperboard, file: () => import("./pages/Media.vue"), words: "jellyfin radarr sonarr films shows" },
   { path: "/home", name: "Home automation", icon: House, file: () => import("./pages/Home.vue"), words: "cameras home assistant mqtt node-red" },
+  { path: "/sound", name: "Sound", icon: Speaker, file: () => import("./pages/Sound.vue"), words: "bluetooth speaker microphone volume group audio" },
   { path: "/ai", name: "AI", icon: Bot, file: () => import("./pages/Ai.vue"), words: "chat model llama npu vision mcp" },
   { path: "/routines", name: "Routines", icon: CalendarClock, file: () => import("./pages/Routines.vue"), words: "briefing schedule feeds" },
   { group: "Network" },

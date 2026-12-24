@@ -13,8 +13,8 @@ wait = 600
 groups = ["media"]
 ram_mb = [800, 1500]
 disk_mb = 1900
-secrets = ["db", "cache"]
-notice = "Open it right after installing and create your account; until then anyone on your network can."
+secrets = ["db", "cache", "admin"]
+login = { username = "admin@nuvora.local", secret = "admin" }
 [[image]]
 name = "server"
 reference = "ghcr.io/immich-app/immich-server:v3.2.4"

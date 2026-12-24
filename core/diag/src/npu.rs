@@ -7,7 +7,7 @@ use std::ffi::c_void;
 use std::time::Instant;
 
 pub const MODEL: &str = "/usr/share/rknn_model_zoo/examples/yolov8/model/yolov8.rknn";
-const SIZE: usize = 640;
+pub const SIZE: usize = 640;
 /// Interrupt names of the NPU driver.
 const IRQ: [&str; 2] = ["fde40000.npu", "rknpu"];
 
@@ -131,17 +131,24 @@ impl Npu {
         }
     }
     pub fn detect(&mut self, img: &image::RgbImage) -> Result<(Vec<Found>, f64)> {
-        let (rgb, scale, dx, dy) = letterbox(img);
-        let (out, ms) = self.infer(&rgb)?;
-        let grids: Vec<(usize, usize)> = self.out.iter().map(|a| (a.dims[2] as usize, a.dims[3] as usize)).collect();
-        let mut f = decode(&out, &grids, 0.35)?;
-        for b in &mut f {
-            b.bounds = [(b.bounds[0] - dx) / scale, (b.bounds[1] - dy) / scale, (b.bounds[2] - dx) / scale, (b.bounds[3] - dy) / scale];
-            let (w, h) = (img.width() as f32, img.height() as f32);
-            b.bounds = [b.bounds[0].clamp(0.0, w), b.bounds[1].clamp(0.0, h), b.bounds[2].clamp(0.0, w), b.bounds[3].clamp(0.0, h)];
-        }
-        Ok((f, ms))
+        find(img, |rgb| {
+            let (out, ms) = self.infer(rgb)?;
+            Ok((out, self.out.iter().map(|a| (a.dims[2] as usize, a.dims[3] as usize)).collect(), ms))
+        })
     }
+}
+/// What a network returns: nine outputs, the height and width of each, and the milliseconds taken.
+type Answer = (Vec<Vec<f32>>, Vec<(usize, usize)>, f64);
+/// Objects in a picture, in its own pixels, whatever engine runs the network.
+pub fn find(img: &image::RgbImage, run: impl FnOnce(&[u8]) -> Result<Answer>) -> Result<(Vec<Found>, f64)> {
+    let (rgb, scale, dx, dy) = letterbox(img);
+    let (out, grids, ms) = run(&rgb)?;
+    let mut f = decode(&out, &grids, 0.35)?;
+    let (w, h) = (img.width() as f32, img.height() as f32);
+    for b in &mut f {
+        b.bounds = [((b.bounds[0] - dx) / scale).clamp(0.0, w), ((b.bounds[1] - dy) / scale).clamp(0.0, h), ((b.bounds[2] - dx) / scale).clamp(0.0, w), ((b.bounds[3] - dy) / scale).clamp(0.0, h)];
+    }
+    Ok((f, ms))
 }
 impl Drop for Npu {
     fn drop(&mut self) {
@@ -212,8 +219,12 @@ fn overlap(a: &[f32; 4], b: &[f32; 4]) -> f32 {
     i / (area(a) + area(b) - i).max(1e-6)
 }
 
+/// The driver is bound to the NPU, so trying it makes sense.
+pub fn present() -> bool {
+    std::path::Path::new("/sys/bus/platform/devices/fde40000.npu/driver").exists()
+}
 pub fn test(picture: Option<&str>) -> Result<Value> {
-    if !std::path::Path::new("/sys/bus/platform/devices/fde40000.npu/driver").exists() {
+    if !present() {
         bail!("no driver is bound to the NPU; check that the rk3568-npu-enable overlay is applied");
     }
     let mut n = Npu::open(MODEL)?;

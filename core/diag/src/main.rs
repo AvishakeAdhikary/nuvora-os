@@ -1,6 +1,7 @@
 //! Hardware tests. Each accelerator test does real work on the hardware, checks the output, and
 //! requires the hardware's own interrupt counter to have moved. A pass is never inferred from a
 //! driver or library being present.
+mod cpu;
 mod gpu;
 mod npu;
 mod report;
@@ -82,7 +83,7 @@ fn main() {
     match what {
         "report" => print!("{}", report::text()),
         "serve" => {
-            if let Err(e) = serve::run(arg("--port").and_then(|p| p.parse().ok()).unwrap_or(8990)) {
+            if let Err(e) = serve::run(arg("--port").and_then(|p| p.parse().ok()).unwrap_or(8990), arg("--cpu-model").as_deref()) {
                 eprintln!("{e:#}");
                 std::process::exit(1);
             }
@@ -116,7 +117,7 @@ fn main() {
             std::process::exit(failed as i32);
         }
         _ => {
-            eprintln!("usage: nuvora-diag all|cpu|gpu|npu [--image FILE]|video|zerocopy|report|serve [--port N]");
+            eprintln!("usage: nuvora-diag all|cpu|gpu|npu [--image FILE]|video|zerocopy|report|serve [--port N] [--cpu-model FILE]");
             std::process::exit(2);
         }
     }

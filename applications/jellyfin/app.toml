@@ -12,9 +12,11 @@ udp = [7359]
 health = "/health"
 wait = 240
 groups = ["media", "video", "render"]
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
 ram_mb = [200, 450]
 disk_mb = 900
-notice = "Open Jellyfin right after installing and create your account; until then anyone on your network can. Hardware video (RKMPP) is switched on, but Jellyfin does not officially support the RK3566: run the hardware test first."
+notice = "Your account and libraries for films, shows and music are ready after installing. Hardware video (RKMPP) is switched on, but Jellyfin does not officially support the RK3566: run the hardware test first."
 backup_exclude = ["cache", "config/transcodes"]
 [[image]]
 name = "server"

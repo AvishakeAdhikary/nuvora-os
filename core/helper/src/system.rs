@@ -118,6 +118,18 @@ pub fn apply_tuning() -> Result<()> {
             }
         }
     }
+    let journal = Path::new("/run/systemd/journald.conf.d/zz-nuvora-memory.conf");
+    if t.log_in_memory != journal.exists() {
+        if t.log_in_memory {
+            util::write(journal, "[Journal]\nStorage=volatile\n", 0o644)?;
+        } else {
+            std::fs::remove_file(journal)?;
+        }
+        util::run("systemctl", &["restart", "systemd-journald"])?;
+        if !t.log_in_memory {
+            util::run("journalctl", &["--flush"])?;
+        }
+    }
     let (timer, service) = ("/run/systemd/system/nuvora-reboot.timer", "/run/systemd/system/nuvora-reboot.service");
     if t.reboot_at.is_empty() {
         if Path::new(timer).exists() {

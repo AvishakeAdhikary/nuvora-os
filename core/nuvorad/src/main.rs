@@ -7,6 +7,7 @@ mod db;
 mod files;
 mod jobs;
 mod logs;
+mod mail;
 mod mcp;
 mod metrics;
 mod nettools;
@@ -17,6 +18,7 @@ mod share;
 mod sound;
 mod system;
 mod terminal;
+mod watch;
 
 use anyhow::Result;
 use axum::extract::Request;
@@ -113,6 +115,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(routines::routes())
         .merge(share::routes())
         .merge(sound::routes())
+        .merge(mail::routes())
+        .merge(watch::routes())
         .merge(terminal::routes())
         .merge(jobs::routes())
         .fallback(|| async { not_found("that API address") })
@@ -162,6 +166,7 @@ async fn run() -> Result<()> {
     let app = build(db::Db::open(&dir.join("nuvora.db"))?)?;
     tokio::spawn(metrics::sampler(app.clone()));
     tokio::spawn(jobs::scheduler(app.clone()));
+    tokio::spawn(watch::run(app.clone()));
     let l = listener()?;
     l.set_nonblocking(true)?;
     let l = tokio::net::TcpListener::from_std(l)?;

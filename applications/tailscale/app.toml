@@ -20,9 +20,9 @@ key = "login_server"
 label = "Headscale address (leave empty for Tailscale)"
 [[setting]]
 key = "serve"
-label = "Offer the dashboard over HTTPS inside your tailnet"
+label = "Offer the dashboard over HTTPS: yes = inside your tailnet, public = to the whole internet (Funnel)"
 default = "no"
-choices = ["no", "yes"]
+choices = ["no", "yes", "public"]
 [[archive]]
 url = "https://pkgs.tailscale.com/stable/tailscale_1.106.6_arm64.tgz"
 sha256 = "76acc25127c51ea02241030e996e986144d8b9e1097140bba84bd37853ed0c28"
@@ -47,7 +47,8 @@ set -- up --accept-dns=false --hostname={{host}}
 [ -z "$TS_SERVER" ] || set -- "$@" --login-server="$TS_SERVER"
 if [ -n "$TS_KEY" ]; then printf %s "$TS_KEY" > {{data}}/.key; set -- "$@" --auth-key=file:{{data}}/.key; fi
 t "$@"; rm -f {{data}}/.key
-if [ "$TS_SERVE" = yes ]; then t serve --bg 80; else t serve reset; fi
+t funnel reset || true; t serve reset || true
+case "$TS_SERVE" in yes) t serve --bg 80 ;; public) t funnel --bg 80 ;; esac
 exec sleep infinity
 X
 '''
