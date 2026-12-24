@@ -16,7 +16,7 @@ both() { # what "ids" "ids": two at a time
 while IFS='|' read -r one two; do
   [ -n "$one" ] || continue
   both app "$one" "$two"
-  case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; both deploy "static node python" "go bun deno php";; esac
+  case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php";; esac
   sudo bash boot.sh restart; sleep 5
   t after-reboot $one $two || bad=1
   both remove "$one" "$two"

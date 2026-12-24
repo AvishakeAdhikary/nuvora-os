@@ -21,7 +21,8 @@ idle=$(awk "BEGIN{printf \"%.2f\", ($b1-$b0)*100/($t1-$t0)}")
 mem=$(awk '/MemTotal/{t=$2}/MemAvailable/{a=$2}END{printf "%d",(t-a)/1024}' /proc/meminfo)
 boot=$(systemd-analyze time 2>/dev/null | grep -oE '= [0-9a-z. ]+' | head -1 | tr -d '= ')
 own=null; if systemctl -q is-active nuvorad; then
-  own=$(systemctl show nuvorad nuvora-helper -p MemoryCurrent --value | awk '$1~/^[0-9]+$/{s+=$1}END{printf "%.1f", s/1048576}'); fi
+  # The programs' own memory (PSS): the unit's figure would include cached files.
+  own=$(for u in nuvorad nuvora-helper; do p=$(systemctl show $u -p MainPID --value); [ "${p:-0}" -gt 0 ] && awk '/^Pss:/{print $2}' "/proc/$p/smaps_rollup"; done | awk '{s+=$1}END{printf "%.1f", s/1024}'); fi
 f() { fio --name=x --filename="$T/f" --size=1G --direct=1 --ioengine=libaio --runtime=12 --time_based --output-format=json "$@" 2>/dev/null; }
 sw=$(f --rw=write --bs=1M --iodepth=4 | jq '.jobs[0].write.bw/1024|floor'); sync
 sr=$(f --rw=read --bs=1M --iodepth=4 | jq '.jobs[0].read.bw/1024|floor')
@@ -30,8 +31,8 @@ rw=$(f --rw=randwrite --bs=4k --iodepth=16 | jq '.jobs[0].write.iops|floor')
 rm -f "$T/f"
 tx=null rx=null; if [ -n "$S" ]; then
   tx=$(iperf3 -c "$S" -t 10 -J | jq '.end.sum_received.bits_per_second/1e6|floor'); rx=$(iperf3 -c "$S" -t 10 -R -J | jq '.end.sum_received.bits_per_second/1e6|floor'); fi
-d() { "$D" "$1" 2>/dev/null | jq -c . 2>/dev/null || echo null; }
-cpu=$(d cpu) gpu=$(d gpu) npu=$(d npu) video=$(d video)
+d() { "$D" "$1" 2>/dev/null | jq -c . 2>/dev/null || true; }
+cpu=$(d cpu) gpu=$(d gpu) npu=$(d npu) video=$(d video); cpu=${cpu:-null} gpu=${gpu:-null} npu=${npu:-null} video=${video:-null}
 n=$(nproc); for _ in $(seq "$n"); do timeout 60 sh -c 'while :; do :; done' & done; sleep 58; load_temp=$(temp); mhz=$(awk "{print int(\$1/1000)}" /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq); wait
 jq -n --arg date "$(date -u +%F)" --arg os "$(. /etc/os-release; echo "$PRETTY_NAME")" --arg rel "$(sed -n 's/^NUVORA_VERSION=//p' /etc/nuvora-release 2>/dev/null)" --arg kernel "$(uname -r)" --arg boot "$boot" \
   --argjson mem "${mem:-null}" --argjson idle "${idle:-null}" --argjson own "${own:-null}" --argjson procs "$(ps -e --no-headers | wc -l)" --argjson pk "$(dpkg -l | grep -c ^ii)" --argjson disk "$(df -m --output=used / | tail -1)" \

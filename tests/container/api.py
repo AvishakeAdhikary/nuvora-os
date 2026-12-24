@@ -119,6 +119,11 @@ def test_app(i):
     print(f"INFO  {i}: {x['memory'] >> 20} MB of memory after start")
     if x["has_login"]:
         ok(f"{i}: login", len(call("POST", f"/api/apps/{i}/login")[1].get("password", "")) > 8)
+    for d in (call("GET", f"/api/apps/{i}/databases")[1] or [])[:1]:
+        p = d["path"] if isinstance(d, dict) else d
+        r = call("POST", f"/api/apps/{i}/query", {"path": p, "sql": "SELECT count(*) FROM sqlite_master"})
+        ok(f"{i}: read its database", r[0] == 200, r[1])
+        ok(f"{i}: its database cannot be changed here", call("POST", f"/api/apps/{i}/query", {"path": p, "sql": "CREATE TABLE x(y)"})[0] >= 400)
     if x["has_data"]:
         if job(f"{i}: back up", call("POST", "/api/backups", {"id": i})):
             f = next(f for f in call("GET", "/api/backups")[1]["files"] if f["app"] == i)
@@ -255,6 +260,70 @@ def platform():
     ok("cluster: public plain HTTP refused", call("POST", "/api/cluster", {"name": "x", "url": "http://example.com", "token": ""})[0] == 400)
     ok("files: no way out of the library", call("GET", "/api/files/content?path=library/../../etc/passwd")[0] in (400, 403, 404))
 
+def schedules():
+    """Things that run by themselves, and messages that leave the machine. Needs go2rtc installed."""
+    import http.server, socket, threading
+    got = []
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(s):
+            got.append(s.rfile.read(int(s.headers["content-length"])).decode()); s.send_response(200); s.end_headers()
+        def log_message(s, *_): pass
+    w = http.server.HTTPServer(("", 0), H)
+    threading.Thread(target=w.serve_forever, daemon=True).start()
+    c = socket.create_connection((HOST, 80)); me = c.getsockname()[0]; c.close()
+    old = call("GET", "/api/settings")[1].get("notify") or {}
+    call("POST", "/api/settings", {"notify": {"kind": "webhook", "url": f"http://{me}:{w.server_port}/hook"}})
+    call("POST", "/api/inbox/test")
+    for _ in range(15):
+        if got: break
+        time.sleep(1)
+    ok("notifications: a webhook receives the test message", got and "title" in got[0], got)
+    call("POST", "/api/settings", {"notify": old if old.get("url") else {"kind": "webhook", "url": ""}})
+    # The magic packet is caught on this side of the network.
+    p = subprocess.Popen(["sudo", "python3", "-c", "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.setsockopt(1,6,1);s.bind(('',9));s.settimeout(20);print(s.recv(200).hex())"], stdout=subprocess.PIPE, text=True)
+    time.sleep(2)
+    call("POST", "/api/wol/02:00:00:aa:bb:cc")
+    out = p.communicate()[0].strip()
+    ok("wake-on-lan: correct packet on the network", out == "ff" * 6 + "020000aabbcc" * 16, out)
+    ok("wake-on-lan: a bad address is refused", call("POST", "/api/wol/nonsense")[0] == 400)
+    # Another machine, played by this one
+    t = call("POST", "/api/tokens", {"name": "test-node", "scope": "read"})[1]["token"]
+    r = call("POST", "/api/cluster", {"name": "itself", "url": f"http://{HOST}", "token": t})
+    ok("cluster: add a machine", r[0] == 200, r[1])
+    n = call("GET", "/api/cluster")[1]
+    ok("cluster: shows its readings, not its token", n and n[0]["status"].get("memory") and t not in json.dumps(n), n)
+    ok("cluster: a wrong token is refused", call("POST", "/api/cluster", {"name": "no", "url": f"http://{HOST}", "token": "wrong"})[0] == 400)
+    call("DELETE", "/api/cluster/itself")
+    for x in call("GET", "/api/accounts")[1].get("tokens", []):
+        if x["name"] == "test-node":
+            call("DELETE", f"/api/tokens/{x['id']}")
+    # Backup and app update at a time of day
+    f, v = "/usr/share/nuvora/applications/go2rtc/app.toml", app("go2rtc")["installed"]["version"]
+    sh(f"cp {f} /run/go2rtc.toml && sed -i 's/^version = .*/version = \"{v}-night\"/' {f}")
+    now, start = sh("date +%H:%M").strip(), time.time()
+    skip = [x["id"] for x in call("GET", "/api/apps")[1] if x["installed"] and x["id"] != "go2rtc"]
+    call("PUT", "/api/backups/schedule", {"enabled": True, "at": now, "keep": 2, "skip": skip})
+    try:
+        for _ in range(90):
+            last = call("GET", "/api/backups")[1]["last"] or {}
+            if last.get("time", 0) >= start - 5: break
+            time.sleep(1)
+        ok("schedule: backup ran by itself", last.get("time", 0) >= start - 5 and last.get("failed") == [], last)
+        call("POST", "/api/apps/go2rtc/settings", {"settings": {}, "auto_update": True})
+        call("PUT", "/api/apps-autoupdate", {"enabled": True, "at": now})
+        for _ in range(120):
+            if app("go2rtc")["installed"]["version"] == v + "-night": break
+            time.sleep(1)
+        ok("schedule: app update ran by itself", app("go2rtc")["installed"]["version"] == v + "-night")
+        wait_running("go2rtc", "after the scheduled update")
+        while any(j["state"] == "running" for j in call("GET", "/api/jobs")[1]):
+            time.sleep(1)
+        job("schedule: roll back", call("POST", "/api/apps/go2rtc/rollback"))
+    finally:
+        call("PUT", "/api/backups/schedule", {"enabled": False, "at": "03:00", "keep": 3})
+        call("PUT", "/api/apps-autoupdate", {"enabled": False, "at": "04:30"})
+        sh(f"mv /run/go2rtc.toml {f}")
+
 def sh(line):
     return subprocess.run(shlex.split(a.shell) + [line], capture_output=True, text=True).stdout
 def update(i):
@@ -284,6 +353,8 @@ if a.what == "basic":
     basic()
 elif a.what == "platform":
     platform()
+elif a.what == "schedules":
+    schedules()
 else:
     for i in a.ids:
         {"app": test_app, "after-reboot": lambda i: wait_running(i, "after a restart of the system"), "remove": remove, "deploy": deploy, "app-update": update}[a.what](i)
