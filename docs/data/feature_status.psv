@@ -2,45 +2,45 @@
 dashboard|PC-TESTED|Every page checked at 390 px and 1440 px; `tests/dashboard/flows.mjs`; nothing loads from the internet
 dash-custom|PC-TESTED, partial|Command palette and direct links work. No widget order, themes or layouts: there is one dark design
 viewer|PC-TESTED|`flows.mjs` and Rust tests: a read-only account can neither change nor read administrative data
-auth|PC-TESTED|`api.py basic`, Rust tests
-modules|PC-TESTED|`all-apps.sh`: install, off and on, restart, remove
-supervisor|PC-TESTED|systemd restarts failed units; no failed units in `api.py basic`
-startorder|PC-TESTED|Apps with several services (Immich, Romm) return after a restart
-oci|PC-TESTED|Image-based apps in `all-apps.sh`
-updates|PC-TESTED|`api.py app-update`: update, roll back, and a broken update keeps the old version
-autoupdate|PC-TESTED|`api.py schedules`: a scheduled app update runs by itself. Each app opts in
-selfupdate|PC-TESTED|`tests/image/slots.sh` on a virtual disk. Not yet started on the board
-jobprogress|PC-TESTED|Every install in `all-apps.sh` is followed through the job list
-resources|PC-TESTED|Memory limits are set per app. The figures are not yet measured on the board
-connection|PC-TESTED|`api.py app`: generated logins shown on request, and logged
+auth|CI-TESTED|`api.py basic`, Rust tests
+modules|CI-TESTED|`all-apps.sh`: install, off and on, restart, remove
+supervisor|CI-TESTED|systemd restarts failed units; no failed units in `api.py basic`
+startorder|CI-TESTED|Apps with several services (Immich, Romm) return after a restart
+oci|CI-TESTED|Image-based apps in `all-apps.sh`
+updates|CI-TESTED|`api.py app-update`: update, roll back, and a broken update keeps the old version
+autoupdate|CI-TESTED|`api.py schedules`: a scheduled app update runs by itself. Each app opts in
+selfupdate|CI-TESTED|`tests/image/slots.sh` on a virtual disk. Not yet started on the board
+jobprogress|CI-TESTED|Every install in `all-apps.sh` is followed through the job list
+resources|CI-TESTED|Memory limits are set per app. The figures are not yet measured on the board
+connection|CI-TESTED|`api.py app`: generated logins shown on request, and logged
 appauth|PC-TESTED, partial|Audiobookshelf and n8n get their owner account before opening. Jellyfin, Immich and Home Assistant let the first visitor create it, and say so
-metrics|PC-TESTED|`api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board
-logs|PC-TESTED, partial|Log pages work, size limited to 200 MB. No memory-only option
-diagnostics|PC-TESTED|`api.py basic`; Rust test for removed secrets
-ssh|PC-TESTED, partial|Service, keys-only setting and key management tested. A login over the network is not in the automated tests
+metrics|CI-TESTED|`api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board
+logs|CI-TESTED, partial|Log pages work, size limited to 200 MB. No memory-only option
+diagnostics|CI-TESTED|`api.py basic`; Rust test for removed secrets
+ssh|CI-TESTED, partial|Service, keys-only setting and key management tested. A login over the network is not in the automated tests
 terminal|PC-TESTED|`flows.mjs`: asks for the password, runs a command, off by default
-files|PC-TESTED|`api.py basic`, `flows.mjs`
-usbnas|PC-TESTED, partial|`tests/image/drives.sh`: a virtual drive is erased, formatted, mounted and unmounted, and the system disk is refused. A real USB drive and SMART are UNVERIFIED
+files|CI-TESTED|`api.py basic`, `flows.mjs`
+usbnas|CI-TESTED, partial|`tests/image/drives.sh`: a virtual drive is erased, formatted, mounted and unmounted, and the system disk is refused. A real USB drive and SMART are UNVERIFIED
 directshare|PC-TESTED|`flows.mjs`: a file reaches a browser that has no account
-deploys|PC-TESTED|`api.py deploy` for static, Node, Bun, Deno, Python, PHP and Go, with hooks; `api.py platform` for a public Git repository
-domains|PC-TESTED|`api.py platform`: ports, host names, paths, HTTPS with the local certificate. Public certificates are UNVERIFIED
-reqlogs|PC-TESTED|`api.py platform`
-web|PC-TESTED|`api.py platform`
+deploys|CI-TESTED|`api.py deploy` for static, Node, Bun, Deno, Python, PHP and Go, with hooks; `api.py platform` for a public Git repository
+domains|CI-TESTED|`api.py platform`: ports, host names, paths, HTTPS with the local certificate. Public certificates are UNVERIFIED
+reqlogs|CI-TESTED|`api.py platform`
+web|CI-TESTED|`api.py platform`
 ddns|UNVERIFIED|Needs a DuckDNS or Cloudflare account
-firewall|PC-TESTED|`api.py basic`: rules are accepted and checked. Not probed from another network
-portfw|PC-TESTED|`api.py schedules`: traffic reaches another machine, public targets are refused
-nettools|PC-TESTED, partial|DNS and ping are in the tests; the other tools were tried by hand
-wol|PC-TESTED|`api.py schedules`: the correct packet arrives on the network. No computer has been woken
+firewall|CI-TESTED|`api.py basic`: rules are accepted and checked. Not probed from another network
+portfw|CI-TESTED|`api.py schedules`: traffic reaches another machine, public targets are refused
+nettools|CI-TESTED, partial|DNS and ping are in the tests; the other tools were tried by hand
+wol|CI-TESTED|`api.py schedules`: the correct packet arrives on the network. No computer has been woken
 repeater|Not applicable|The board has no Wi-Fi
-tailscale|PC-TESTED, partial|The service installs and runs. Signing in needs an account. Serve is a setting; Funnel is not offered
+tailscale|CI-TESTED, partial|The service installs and runs. Signing in needs an account. Serve is a setting; Funnel is not offered
 tunnel|UNVERIFIED|Installs and starts. A connection needs a Cloudflare account
-cluster|PC-TESTED, partial|`api.py schedules`: shows other machines' state. Managing them and moving apps between them is not done
-backups|PC-TESTED|`api.py app` for every app with data; `api.py schedules` for the daily run
-ai|PC-TESTED|A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys)
-routines|PC-TESTED, partial|`api.py platform`: a health briefing reaches the inbox; `api.py schedules`: webhook. No mail source, no speech
-mcp|PC-TESTED|`api.py platform`: reading and acting tokens, refusal, deletion
-databases|PC-TESTED|`api.py app`: reads app databases and refuses changes
-documents|PC-TESTED|`api.py platform`
+cluster|CI-TESTED, partial|`api.py schedules`: shows other machines' state. Managing them and moving apps between them is not done
+backups|CI-TESTED|`api.py app` for every app with data; `api.py schedules` for the daily run
+ai|CI-TESTED|A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys)
+routines|CI-TESTED, partial|`api.py platform`: a health briefing reaches the inbox; `api.py schedules`: webhook. No mail source, no speech
+mcp|CI-TESTED|`api.py platform`: reading and acting tokens, refusal, deletion
+databases|CI-TESTED|`api.py app`: reads app databases and refuses changes
+documents|CI-TESTED|`api.py platform`
 mailpage|Not done|Stalwart has its own setup page. No wizard for DNS records and accounts in the dashboard
 camera|Not applicable|The board has no camera or microphone. Network cameras go through go2rtc; motion clips and announcements are not done
 camwall|UNVERIFIED|The page and camera list work (`api.py platform`); no camera has been connected
@@ -55,41 +55,41 @@ phoneui|Not applicable|No phone screen
 disclosure|Not applicable|Android permissions do not exist here
 i18n|Not done|English only
 rootkeep|Not applicable|Linux does not stop services in the background
-rootports|PC-TESTED|Caddy on 80 and 443 and AdGuard Home on 53 in `all-apps.sh`
+rootports|CI-TESTED|Caddy on 80 and 443 and AdGuard Home on 53 in `all-apps.sh`
 rootcpu|UNVERIFIED|Settings page; needs the board's clock driver
 rootreboot|PC-TESTED|The timer was set and its restart carried out in the test copy
 rootchroot|Not applicable|Apps already run natively
-boot|PC-TESTED|`api.py after-reboot` for every app. Starting on the board is UNVERIFIED
-secrets|PC-TESTED, partial|Generated on the server, readable by root only. Not encrypted at rest
+boot|CI-TESTED|`api.py after-reboot` for every app. Starting on the board is UNVERIFIED
+secrets|CI-TESTED, partial|Generated on the server, readable by root only. Not encrypted at rest
 proot|Not applicable|No PRoot or Alpine workarounds
 solver|BLOCKED|FlareSolverr needs a full Chromium, which is heavy for this board, and passing these checks breaks often. Use indexers that do not need it
 medialink|PC-TESTED|Prowlarr, Radarr, Sonarr, Seerr, qBittorrent and Jellyfin were connected in the test copy
 ffmpegshim|UNVERIFIED|Jellyfin is set up for RKMPP. Needs the board; Jellyfin itself does not test this chip
-librarydelete|PC-TESTED|`api.py app`: data stays without the typed word
+librarydelete|CI-TESTED|`api.py app`: data stays without the typed word
 bench|UNVERIFIED|`benchmarks/bench.sh` ran through in the test copy. No measurements exist yet
 site|Not applicable|HomeDroid's own website
-app-jellyfin|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove. Hardware video is UNVERIFIED
-app-audiobookshelf|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-qbittorrent|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-aria2|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-prowlarr|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-radarr|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-sonarr|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-seerr|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-homeassistant|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove. USB radios are UNVERIFIED
-app-mosquitto|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-immich|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-adguard|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-stalwart|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-syncthing|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-vaultwarden|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-minecraft|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-filex|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-n8n|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-node-red|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-romm|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-fireshare|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-opentubex-sync|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-ytptube|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-opencode|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-app-brightbean|PC-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-jellyfin|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove. Hardware video is UNVERIFIED
+app-audiobookshelf|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-qbittorrent|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-aria2|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-prowlarr|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-radarr|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-sonarr|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-seerr|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-homeassistant|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove. USB radios are UNVERIFIED
+app-mosquitto|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-immich|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-adguard|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-stalwart|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-syncthing|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-vaultwarden|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-minecraft|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-filex|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-n8n|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-node-red|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-romm|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-fireshare|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-opentubex-sync|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-ytptube|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-opencode|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+app-brightbean|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove

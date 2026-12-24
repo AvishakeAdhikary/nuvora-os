@@ -4,6 +4,8 @@ Version 0.1.0. **It has not run on a ZERO 3E yet.** Software tests pass; everyth
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
+Evidence for CI-TESTED: [run 51474902535](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51474902535), commit `64d6551`, 750 checks, none failed. It covers 32 of the 33 apps; object detection needs the board's NPU. Two builds were identical bit for bit.
+
 ## Milestones
 
 | # | Milestone | State | Open |
@@ -35,7 +37,7 @@ Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 mac
 | 12 | AI on the NPU | UNVERIFIED | Object detection app. Language models use the processor: Rockchip's NPU language runtime does not support the RK3566 |
 | 13 | Safe updates | CI-TESTED | `tests/image/slots.sh`: unsigned, altered and older updates are refused |
 | 14 | Recovers from a failed update | CI-TESTED | `slots.sh`: goes back by itself after a forced failure. UNVERIFIED on the board |
-| 15 | Reproducible build instructions | CI-TESTED | [BUILDING](BUILDING.md); `tests/image/same.sh` compares two builds |
+| 15 | Reproducible build instructions | CI-TESTED | [BUILDING](BUILDING.md); `tests/image/same.sh` found two builds identical |
 | 16 | Flashable image | UNVERIFIED | The image is made and checked. Nobody has flashed it |
 
 ## HomeDroid features that are missing or smaller
