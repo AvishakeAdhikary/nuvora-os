@@ -4,7 +4,7 @@ Version 0.2.0. **It has not run on a ZERO 3E yet.** Software tests pass; everyth
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: @EVIDENCE@ It covers all 35 apps. Object detection and speech recognition ran there on the processor; on the NPU they are UNVERIFIED. Two builds were identical bit for bit in [run 51474902535](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51474902535) (version 0.1.0).
+Evidence for CI-TESTED: [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), commit 571b5e5, 967 checks passed and none failed. It covers all 35 apps. Object detection and speech recognition ran there on the processor; on the NPU they are UNVERIFIED. The same run built the image twice, and both builds were identical bit for bit.
 
 ## Milestones
 
