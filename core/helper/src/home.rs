@@ -185,6 +185,9 @@ fn waiting(port: u16) -> bool {
 
 /// Give Home Assistant the speech services and the speaker of the Voice app, and make them its default assistant.
 pub fn link_voice(p: &mut Progress) -> Result<Value> {
+    // A new microphone, an installation and the button can all ask for this at the same moment.
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     if installed(ID).is_none_or(|i| !i.enabled) || installed("voice").is_none_or(|i| !i.enabled) {
         bail!("Install Home Assistant and the Voice assistant first");
     }
@@ -200,14 +203,14 @@ pub fn link_voice(p: &mut Progress) -> Result<Value> {
     if add(&t, "wyoming", json!({ "host": "127.0.0.1", "port": 10300 }))? {
         done.push("Speech recognition and speech output are connected".to_owned());
     }
-    // Without a microphone the speaker part is not running, and speech still works from phones and browsers.
-    if apps::answers(6053, "") {
+    // The speaker part restarts when a microphone appears, so give it time to come back.
+    if waiting(6053) {
         p.say("Connecting the speaker", None);
         if add(&t, "esphome", json!({ "host": "127.0.0.1", "port": 6053 }))? {
             done.push("The speaker and its microphone are connected".into());
         }
     } else {
-        done.push("No microphone is connected yet. Plug one in and run this again".into());
+        done.push("The speaker part does not answer yet, so only phones and browsers can speak with it. It is connected when you plug in a microphone".into());
     }
     let (stt, tts) = (entity(&t, "stt.", "nuvora")?, entity(&t, "tts.", "nuvora")?);
     let mut s = Socket::open(&t)?;
@@ -234,6 +237,23 @@ pub fn link_voice(p: &mut Progress) -> Result<Value> {
         done.push("Everything is already connected".into());
     }
     Ok(json!(done))
+}
+
+/// Plugging in a microphone is all the owner has to do: connect the speaker once it is back.
+pub fn link_new_microphone() {
+    // Without our own account Home Assistant is still being installed, which connects them itself.
+    if installed(ID).is_none_or(|i| !i.enabled) || !refresh_file().exists() {
+        return;
+    }
+    std::thread::spawn(|| {
+        for n in 0..3 {
+            std::thread::sleep(Duration::from_secs(5 + 60 * n));
+            match link_voice(&mut Progress::quiet()) {
+                Ok(v) => return println!("voice: {v}"),
+                Err(e) => eprintln!("voice: {e:#}"),
+            }
+        }
+    });
 }
 
 /// State of the Supervisor and its apps, for the dashboard.

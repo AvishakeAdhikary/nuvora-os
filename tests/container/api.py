@@ -106,9 +106,9 @@ def test_app(i):
         remove(i)
     if i == "llama":  # needs a model first; the AI page does the same
         m = call("GET", "/api/ai")[1]["local"]["suggested"][0]
-        job(f"{i}: download {m['name']}", call("POST", "/api/ai/models", {"url": m["url"]}))
+        job(f"{i}: download {m['name']}", call("POST", "/api/ai/models", {"url": m["url"]}), 2400)
     extra = json.loads(pathlib.Path(__file__).with_name("settings.json").read_text()).get(i, {})
-    if not job(f"{i}: install and answer", call("POST", f"/api/apps/{i}/install", {"settings": {**SETTINGS, **extra}}), x["wait"] + 900 if "wait" in x else 1200):
+    if not job(f"{i}: install and answer", call("POST", f"/api/apps/{i}/install", {"settings": {**SETTINGS, **extra}}), max(2400, x.get("wait", 0) + 900)):
         print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=12")[1]], indent=1))
         return
     if i == "llama":
@@ -619,6 +619,10 @@ def smart_speaker():
     while time.time() - t0 < 60 and not seen():
         time.sleep(2)
     ok("speaker: notices the new microphone", seen())
+    linked = lambda: "voice: [" in sh(f"journalctl -u nuvora-helper -o cat --no-pager --since @{int(t0) - 1}")
+    while time.time() - t0 < 300 and not linked():
+        time.sleep(2)
+    ok("speaker: connects to Home Assistant without a click", linked(), sh("journalctl -u nuvora-helper -o cat --no-pager -n 15"))
     job("speaker: connect to Home Assistant", call("POST", "/api/voice/link"))
     time.sleep(8)
     say = lambda text, f: sh(v + f"$V say --lib $L --voices $R/voices --voice ryan --text '{text}' --out /run/{f}.wav")

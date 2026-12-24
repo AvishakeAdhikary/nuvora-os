@@ -396,18 +396,48 @@ fn pinned(im: &Image) -> String {
     let last = last.split(['@', ':']).next().unwrap_or(last);
     format!("docker://{dir}/{last}@{}", im.digest)
 }
+fn size(dir: &Path) -> u64 {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.metadata().map(|m| if m.is_dir() { size(&e.path()) } else { m.len() }).unwrap_or(0)).sum()
+}
+/// Run a download and stop it when nothing has arrived in `dir` for `limit`: a dead connection can otherwise hang for an hour.
+fn moving(cmd: &str, args: &[&str], dir: &Path, limit: Duration) -> Result<()> {
+    // The error text goes to a file, because a full pipe would block the command.
+    let log = dir.join(".errors");
+    let mut c = std::process::Command::new(cmd).args(args).stdout(std::process::Stdio::null()).stderr(std::fs::File::create(&log)?).spawn()?;
+    let (mut last, mut since) = (0, std::time::Instant::now());
+    let r = loop {
+        if let Some(s) = c.try_wait()? {
+            let why = std::fs::read_to_string(&log).unwrap_or_default();
+            break if s.success() { Ok(()) } else { Err(anyhow::anyhow!("{cmd}: {}", why.trim())) };
+        }
+        let now = size(dir);
+        if now != last {
+            (last, since) = (now, std::time::Instant::now());
+        } else if since.elapsed() > limit {
+            let _ = c.kill();
+            let _ = c.wait();
+            break Err(anyhow::anyhow!("the download stopped moving"));
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    let _ = std::fs::remove_file(&log);
+    r
+}
 pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     std::fs::create_dir_all(dest)?;
     let layout = dest.join("oci");
     let l = layout.to_string_lossy().into_owned();
     let tmp = dest.to_string_lossy().into_owned();
     let mut tries = 0;
-    while let Err(e) = util::run(
+    // Finished layers stay in the folder, so a new try continues with the missing ones.
+    while let Err(e) = moving(
         "skopeo",
         &["--insecure-policy", "--command-timeout", "40m", "--override-arch", ARCH, "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q", &pinned(im), &format!("oci:{l}:app")],
+        dest,
+        Duration::from_secs(120),
     ) {
         tries += 1;
-        if tries == 3 {
+        if tries == 5 {
             return Err(e.context(format!("could not download {}", im.reference)));
         }
         std::thread::sleep(Duration::from_secs(5 * tries));

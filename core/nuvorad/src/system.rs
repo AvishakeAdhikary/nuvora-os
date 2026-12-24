@@ -283,19 +283,76 @@ async fn updates(State(app): S) -> R {
     Ok(Json(v))
 }
 /// Save a stream to disk without holding it in memory.
-pub async fn save_stream(mut s: impl Stream<Item = Result<axum::body::Bytes, impl Into<anyhow::Error>>> + Unpin, to: &std::path::Path, mut tick: impl FnMut(u64)) -> Result<u64> {
-    use tokio::io::AsyncWriteExt;
-    let mut f = tokio::io::BufWriter::with_capacity(1 << 18, tokio::fs::File::create(to).await?);
-    let mut n = 0;
-    while let Some(c) = s.next().await {
-        let c = c.map_err(Into::into)?;
-        n += c.len() as u64;
-        f.write_all(&c).await?;
-        tick(n);
+const STALLED: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Download a large file. After a broken or stalled connection it continues where it stopped.
+/// `tick` gets the bytes so far and the full size (0 = unknown). Nothing is left behind on failure.
+pub async fn fetch_file(http: &reqwest::Client, url: &str, to: &std::path::Path, mut tick: impl FnMut(u64, u64)) -> Result<u64> {
+    let _ = tokio::fs::remove_file(to).await;
+    let (mut size, mut idle) = (0, 0);
+    loop {
+        let have = tokio::fs::metadata(to).await.map(|m| m.len()).unwrap_or(0);
+        let r = fetch_part(http, url, to, have, &mut size, &mut tick).await;
+        let now = tokio::fs::metadata(to).await.map(|m| m.len()).unwrap_or(0);
+        let e = match r {
+            Ok(n) if size == 0 || n == size => return Ok(n),
+            Ok(_) => anyhow::anyhow!("The download stopped early."),
+            Err(e) => e,
+        };
+        // Give up only when several tries in a row bring nothing new.
+        idle = if now > have { 0 } else { idle + 1 };
+        let refused = e.downcast_ref::<reqwest::Error>().and_then(|e| e.status()).is_some_and(|s| s.is_client_error());
+        if idle == 5 || refused || (size > 0 && now > size) {
+            let _ = tokio::fs::remove_file(to).await;
+            return Err(e);
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1 + 2 * idle)).await;
     }
+}
+async fn fetch_part(http: &reqwest::Client, url: &str, to: &std::path::Path, have: u64, size: &mut u64, tick: &mut impl FnMut(u64, u64)) -> Result<u64> {
+    let mut q = http.get(url);
+    if have > 0 {
+        q = q.header("Range", format!("bytes={have}-"));
+    }
+    let r = tokio::time::timeout(STALLED, q.send()).await.map_err(|_| anyhow::anyhow!("The server does not answer."))??.error_for_status()?;
+    // A server that ignores the range sends everything again.
+    let from = if r.status() == reqwest::StatusCode::PARTIAL_CONTENT { have } else { 0 };
+    let full = r.content_length().map_or(0, |n| n + from);
+    if from > 0 && *size > 0 && full != *size {
+        anyhow::bail!("The file changed on the server during the download.");
+    }
+    *size = full;
+    if common::hw::space(to.parent().unwrap_or(to)).is_some_and(|s| s.available < full - from + (512 << 20)) {
+        anyhow::bail!("There is not enough free space for this download.");
+    }
+    let f = tokio::fs::OpenOptions::new().create(true).write(true).append(from > 0).truncate(from == 0).open(to).await?;
+    append_stream(&mut Box::pin(r.bytes_stream()), f, from, &mut |n| tick(n, full)).await
+}
+
+pub async fn save_stream(mut s: impl Stream<Item = Result<axum::body::Bytes, impl Into<anyhow::Error>>> + Unpin, to: &std::path::Path, mut tick: impl FnMut(u64)) -> Result<u64> {
+    let f = tokio::fs::File::create(to).await?;
+    append_stream(&mut s, f, 0, &mut tick).await
+}
+/// Add a stream to `f`, which already holds `n` bytes. A connection that stops moving is an error, not an endless wait.
+async fn append_stream(s: &mut (impl Stream<Item = Result<axum::body::Bytes, impl Into<anyhow::Error>>> + Unpin), f: tokio::fs::File, mut n: u64, tick: &mut impl FnMut(u64)) -> Result<u64> {
+    use tokio::io::AsyncWriteExt;
+    let mut f = tokio::io::BufWriter::with_capacity(1 << 18, f);
+    let end = loop {
+        match tokio::time::timeout(STALLED, s.next()).await {
+            Err(_) => break Err(anyhow::anyhow!("The transfer stopped moving.")),
+            Ok(None) => break Ok(()),
+            Ok(Some(Err(e))) => break Err(e.into()),
+            Ok(Some(Ok(c))) => {
+                n += c.len() as u64;
+                f.write_all(&c).await?;
+                tick(n);
+            }
+        }
+    };
+    // Also after an error, so that the next try can continue from here.
     f.flush().await?;
     f.get_ref().sync_all().await?;
-    Ok(n)
+    end.map(|()| n)
 }
 async fn upload_update(State(app): S, body: Body) -> R {
     tokio::fs::create_dir_all(update_dir()).await?;
@@ -320,13 +377,11 @@ async fn fetch_update(State(app): S) -> R {
     let id = app.jobs.start("Download and install system update", "update", move |job| async move {
         let v: Value = app2.http.get(&u).send().await?.error_for_status()?.json().await?;
         let url = v["url"].as_str().filter(|u| u.starts_with("https://")).ok_or(anyhow::anyhow!("The update address gave no download"))?.to_owned();
-        let r = app2.http.get(url).send().await?.error_for_status()?;
-        let size = r.content_length().unwrap_or(0);
         tokio::fs::create_dir_all(update_dir()).await?;
         let f = update_dir().join("download.update");
         let j = job.clone();
         let mut last = 101;
-        save_stream(Box::pin(r.bytes_stream()), &f, move |n| {
+        fetch_file(&app2.http, &url, &f, move |n, size| {
             let pc = if size > 0 { (n * 100 / size) as u8 } else { 0 };
             if pc != last {
                 last = pc;
@@ -372,4 +427,44 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/updates/install", post(fetch_update))
         .route("/updates/rollback", post(rollback))
         .route("/diagnostics", get(diagnostics))
+}
+
+#[cfg(test)]
+mod download_tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    /// A server that cuts every connection after 40,000 bytes.
+    fn flaky(data: Vec<u8>, ranges: bool) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/f", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let mut b = [0; 2048];
+                let n = s.read(&mut b).unwrap();
+                let head = String::from_utf8_lossy(&b[..n]).to_lowercase();
+                let from = head.split("bytes=").nth(1).filter(|_| ranges).map_or(0, |x| x.split('-').next().unwrap().parse::<usize>().unwrap());
+                let code = if from > 0 { "206 Partial Content" } else { "200 OK" };
+                let _ = write!(s, "HTTP/1.1 {code}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", data.len() - from);
+                let _ = s.write_all(&data[from..data.len().min(from + 40_000)]);
+            }
+        });
+        url
+    }
+    #[tokio::test]
+    async fn continues_after_a_broken_connection() {
+        let data: Vec<u8> = (0..100_000u32).map(|n| (n * 7 / 3) as u8).collect();
+        let to = std::env::temp_dir().join(format!("nuvora-fetch-{}", std::process::id()));
+        let n = fetch_file(&reqwest::Client::new(), &flaky(data.clone(), true), &to, |_, _| ()).await.unwrap();
+        assert_eq!(n, 100_000);
+        assert!(std::fs::read(&to).unwrap() == data);
+        std::fs::remove_file(&to).unwrap();
+    }
+    #[tokio::test]
+    async fn gives_up_and_cleans_up() {
+        let to = std::env::temp_dir().join(format!("nuvora-fetch-no-{}", std::process::id()));
+        assert!(fetch_file(&reqwest::Client::new(), &flaky(vec![1; 100_000], false), &to, |_, _| ()).await.is_err());
+        assert!(!to.exists());
+    }
 }

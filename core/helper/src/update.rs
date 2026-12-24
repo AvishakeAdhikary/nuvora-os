@@ -233,7 +233,7 @@ mod tests {
         let (_, sum) = util::copy_hash(File::open(&src).unwrap(), std::io::sink(), |_| {}).unwrap();
         let go = |sha: &str, size: u64| {
             let out = File::create(dir.path().join("out")).unwrap();
-            unpack(&mut File::open(dir.path().join("x.zst")).unwrap(), &Part { sha256: sha.into(), size }, out, &mut Progress::sink(), "t", (0, 1))
+            unpack(&mut File::open(dir.path().join("x.zst")).unwrap(), &Part { sha256: sha.into(), size }, out, &mut Progress::quiet(), "t", (0, 1))
         };
         assert!(go(&sum, 100_000).is_ok());
         assert!(go(&sum, 99_999).is_err());

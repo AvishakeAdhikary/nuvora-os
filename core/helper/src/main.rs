@@ -56,9 +56,9 @@ impl Progress {
         // The client may have gone away. The work still has to finish cleanly.
         let _ = self.0.write_all(format!("{line}\n").as_bytes());
     }
-    #[cfg(test)]
-    pub fn sink() -> Progress {
-        Progress(UnixStream::pair().unwrap().0)
+    /// For work nobody watches.
+    pub fn quiet() -> Progress {
+        Progress(UnixStream::pair().expect("a socket pair").0)
     }
 }
 

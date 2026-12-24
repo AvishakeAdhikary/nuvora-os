@@ -513,6 +513,9 @@ pub fn watch() {
         if mics != now && installed("voice").is_some_and(|i| i.enabled) {
             println!("microphones changed: {}", now.join(", "));
             let _ = util::run("systemctl", &["restart", "nuvora-app-voice-satellite.service"]);
+            if !now.is_empty() {
+                crate::home::link_new_microphone();
+            }
         }
         mics = now;
         // Calling a speaker that is switched off takes radio time, so do it seldom and never while something plays.

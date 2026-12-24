@@ -64,32 +64,23 @@ async fn download(State(app): S, Json(b): Json<Download>) -> R {
     }
     let http = app.http.clone();
     let id = app.jobs.start(&format!("Download {name}"), "ai-model", move |job| async move {
-        let r = http.get(&b.url).send().await?.error_for_status()?;
-        let size = r.content_length().unwrap_or(0);
         std::fs::create_dir_all(models_dir())?;
-        if common::hw::space(&models_dir()).is_some_and(|s| s.available < size + (512 << 20)) {
-            anyhow::bail!("There is not enough free space for this model.");
-        }
         let part = models_dir().join(format!(".{name}.part"));
         let mut last = 101;
         let j = job.clone();
-        let r = crate::system::save_stream(Box::pin(r.bytes_stream()), &part, move |n| {
+        crate::system::fetch_file(&http, &b.url, &part, move |n, size| {
             let pc = if size > 0 { (n * 100 / size) as u8 } else { 0 };
             if pc != last {
                 last = pc;
                 j.say(&format!("{} of {} MB", n >> 20, size >> 20), Some(pc));
             }
         })
-        .await;
-        let good = match &r {
-            Ok(n) if size > 0 && *n != size => Err(anyhow::anyhow!("The download stopped early.")),
-            Ok(_) => std::fs::File::open(&part).and_then(|mut f| { let mut m = [0; 4]; std::io::Read::read_exact(&mut f, &mut m)?; Ok(m) }).map_err(Into::into)
-                .and_then(|m| if &m == b"GGUF" { Ok(()) } else { Err(anyhow::anyhow!("That file is not a GGUF model.")) }),
-            Err(e) => Err(anyhow::anyhow!("{e:#}")),
-        };
-        if let Err(e) = good {
+        .await?;
+        let mut m = [0; 4];
+        let read = std::fs::File::open(&part).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut m));
+        if read.is_err() || &m != b"GGUF" {
             let _ = std::fs::remove_file(&part);
-            return Err(e);
+            anyhow::bail!("That file is not a GGUF model.");
         }
         std::fs::rename(&part, models_dir().join(&name))?;
         Ok(json!({ "file": name }))
