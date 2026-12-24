@@ -52,5 +52,6 @@ GPIO, I2C, SPI, PWM and UART are available through overlays in the reference ima
 | nftables, WireGuard, TUN, NFS server, CIFS, overlayfs | Modules | Available |
 | exFAT, Btrfs, F2FS | Modules | Available |
 | NTFS | Not built | Use `ntfs-3g` (FUSE) |
+| nftables `fib` | Not built (`NFT_FIB_IPV4`) | Do not use `fib` in firewall rules |
 | Module signing | Off | Kernel modules are not verified at load time |
 | Default CPU governor | `ondemand` | Kept until benchmarks say otherwise |
