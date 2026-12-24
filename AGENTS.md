@@ -36,7 +36,7 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 | `board/radxa-zero-3e/` | Package lock, partition table, boot configuration |
 | `build/` | Image build, run as root on ARM64 Debian or Ubuntu |
 | `rootfs/` | Files copied into the image |
-| `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag` |
+| `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag`, `nuvora-voice` |
 | `dashboard/` | Vue dashboard |
 | `applications/` | One manifest per app |
 | `tests/` | Host, image, container and hardware tests |
@@ -52,6 +52,7 @@ sudo build/build.sh                                 # full image, ARM64 only
 sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
 sudo tests/image/slots.sh out/bin/nuvora-helper     # update, rollback and rescue on a loop disk
 sudo tests/container/boot.sh up                     # start the image in a container, then tests/container/api.py
+node scripts/i18n-check.mjs                         # every text in every language
 node tests/dashboard/flows.mjs                      # use the dashboard in a real browser
 tests/hardware/run.sh admin@nuvora.local            # on-board checks
 ```
@@ -61,4 +62,5 @@ tests/hardware/run.sh admin@nuvora.local            # on-board checks
 - Shell scripts: `set -euo pipefail`, and they must pass `shellcheck`.
 - Root operations go through `nuvora-helper` as a typed request, never as a command string.
 - Missing sensors return `null` in the API and "not available" in the dashboard.
-- The dashboard follows the owner's design language: dark only, one signal colour, self-hosted fonts.
+- The dashboard follows the owner's design language: dark by default, one signal colour, self-hosted fonts.
+- Dashboard texts are written in English and need a translation in every file of `dashboard/src/lang`. Mark names, paths and logs with `translate="no"`.

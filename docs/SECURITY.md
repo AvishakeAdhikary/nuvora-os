@@ -12,14 +12,18 @@
 | Core | The web service runs without rights. A small root helper accepts a fixed list of typed requests from it, never a command |
 | Apps | One account each, a read-only system, a memory limit, no new rights and a system-call filter. Images and archives are pinned by SHA-256 |
 | Updates | Signed with Ed25519, for this board only, never older than the running version, and read back after writing |
-| Secrets | Generated on the server. The dashboard shows them on request, and each request is logged. The report for bug reports removes addresses and secrets |
+| Secrets | Generated on the server and stored encrypted (AES-256-GCM). The main key is locked to the board's serial number and a recovery key. The dashboard shows them on request, and each request is logged. The report for bug reports removes addresses and secrets |
 | Terminal | Off by default. Asks for the password every time |
 
 ## What it does not protect against
 
-- **Someone holding the card.** It is not encrypted. Passwords for apps are files that only root can read, not encrypted files.
+- **Someone holding the card.** It is not encrypted. Stored passwords are encrypted, so the card alone does not give them away. Your files, the apps' own data and the settings files in which some apps keep their passwords are readable.
+- **Someone holding the board and the card.** The board unlocks its passwords by itself when it starts.
+- **Someone holding a backup.** Backups contain passwords in plain text, because they must work on another board. Only root can read them on the server. Protect the drive they are on.
+- **A backup from someone else.** Restoring trusts what is in it. Restore only your own.
+- **Home Assistant.** It manages containers, so it runs as root without the sandbox of the other apps, and so do the apps you install in it. Install only what you trust.
 - **Plain HTTP on your own network.** `http://nuvora.local` is not encrypted. Someone on the same network could read your password. Use the internal certificate on the Sites page or Tailscale if you do not trust the network.
-- **Apps before you set them up.** Jellyfin, Immich, Home Assistant and some others let the first visitor create the owner account. Open them right after installing.
+- **Apps before you set them up.** Jellyfin, Immich, Home Assistant, Audiobookshelf and n8n get their owner account while they are installed. A few others let the first visitor create it and say so on their page. Open those right after installing.
 - **An app reading the shared media library.** Apps that use media can change files there.
 - **Weaknesses in Rockchip's closed parts:** the first bootloader stage, trusted firmware and the NPU runtime.
 - **The old kernel.** The NPU and video need Radxa's 6.1.84. It gets fixes later than Debian's kernel. Do not forward the dashboard or SSH to the internet.

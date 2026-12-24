@@ -42,6 +42,25 @@ The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fai
 - `nuvora-helper` runs as root and listens on a Unix socket that only `nuvora` can open. It accepts a fixed set of typed requests. It never runs a shell command supplied by a client.
 - Accounts use Argon2id. Session tokens are stored hashed. State-changing requests need a same-origin check.
 - State is one SQLite database in `/data/nuvora`.
+- Stored passwords are sealed with a main key in `/data/nuvora/vault.json`. That key is kept twice: locked with the board's serial number and with the recovery key. The helper unlocks it at start and hands `nuvorad` a copy in memory (`/run/nuvora/key`).
+
+## Sound and voice
+
+One PipeWire service runs as `nuvora-audio` and stays off until it is switched on. Bluetooth comes from BlueZ and a USB adapter. A speaker group is one combined output with a delay per speaker. Apps reach it through one socket.
+
+The voice assistant is two parts: a satellite that listens for the wake word, and `nuvora-voice`, which offers speech recognition (NPU, or processor) and speech output to Home Assistant over the Wyoming protocol. Home Assistant understands the commands.
+
+## Home Assistant
+
+This is the one app that needs Docker, because Home Assistant's own apps are containers. Its Docker lives in the app's folder with its own socket and data, and is removed with it. Nothing else uses it.
+
+## Several machines
+
+A NuvoraOS machine manages another with a token of the type `admin`. Only a fixed list of requests is passed on. Moving an app is a backup, a transfer and a restore, and the old copy stays until you remove it.
+
+## Languages
+
+Pages are written in English. `dashboard/src/lib/i18n.js` swaps texts as they appear, using `dashboard/src/lang/<language>.json`. `scripts/i18n-check.mjs` fails if a text is missing.
 
 ## Apps
 

@@ -75,12 +75,36 @@ const palette = async () => {
     return (ended === 1 && streams === 1) || Promise.reject(new Error(`${ended} ended, ${streams} opened`));
   });
 };
+const look = async () => {
+  const p = await tab("/settings"), html = p.locator("html");
+  await step("appearance: another theme and layout, kept after a reload", async () => {
+    await p.getByLabel("Colours").selectOption("light"); await p.locator("select").filter({ has: p.locator('option[value="rail"]') }).selectOption("rail");
+    await p.locator("form").filter({ hasText: "Colours" }).getByRole("button", { name: "Save" }).click(); await p.locator(".toasts").getByText("Saved").first().waitFor();
+    await p.reload(); await p.getByRole("heading", { name: "Settings" }).waitFor();
+    return (await html.getAttribute("data-theme")) === "light" && (await html.getAttribute("data-nav")) === "rail";
+  });
+  await step("languages: every page changes and changes back", async () => {
+    for (const [l, word, dir] of [["es", "Ajustes", "ltr"], ["ru", "Настройки", "ltr"], ["ar", "الإعدادات", "rtl"], ["zh-TW", "設定", "ltr"], ["pt-BR", "Configurações", "ltr"], ["en", "Settings", "ltr"]]) {
+      await p.locator("select").filter({ has: p.locator('option[value="zh-TW"]') }).selectOption(l);
+      await p.getByRole("heading", { name: word, level: 1, exact: true }).waitFor();
+      if ((await html.getAttribute("dir")) !== dir) return Promise.reject(new Error(`${l} is not ${dir}`));
+    }
+  });
+  await p.evaluate(() => fetch("/api/ui", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ theme: "dark", nav: "full", lang: "", widgets: ["alerts", "gauges", "graphs", "apps", "server"] }) }));
+};
+const arrange = async () => {
+  const p = await tab("/");
+  await step("overview: hide a part and bring it back", async () => {
+    await p.getByRole("button", { name: "Arrange" }).click(); await p.locator(".widget").filter({ has: p.locator("strong", { hasText: "Graphs" }) }).getByRole("button", { name: "Hide" }).click();
+    await p.getByRole("button", { name: /Show Graphs|^Graphs$/ }).click();
+  });
+};
 const setup = async () => {
   const p = watch(await (await b.newContext()).newPage(), "setup");
   await step("a wrong password is refused", async () => { await p.goto(BASE); await p.getByLabel("User name").fill(OWNER); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in" }).click(); await p.getByRole("alert").waitFor(); });
 };
 await Promise.all([files(), terminal(), share(), chat(), viewer(), setup()]);
-await palette();
+await palette(); await arrange(); await look();
 ok("no script errors and nothing loaded from outside", !errors.length, [...new Set(errors)].join(" | "));
 await b.close();
 console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

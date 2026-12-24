@@ -58,8 +58,9 @@ Nothing here is in the image, except apps marked "in the image".
 | Cloudflare Tunnel | 2026.12.2 | Apache-2.0 | github.com/cloudflare/cloudflared |
 | filex | 0.64.0 | AGPL-3.0 | github.com/BRF-Tech/filex |
 | Fireshare | 1.9.8 | GPL-3.0 | github.com/ShaneIsrael/fireshare |
-| Cameras | 1.11.0 | MIT | github.com/AlexxIT/go2rtc |
-| Home Assistant | 2026.12.3 | Apache-2.0 | www.home-assistant.io |
+| Cameras | 1.11.0-2 | MIT; FFmpeg GPL-3.0 | github.com/AlexxIT/go2rtc, github.com/jellyfin/jellyfin-ffmpeg |
+| FlareSolverr | 3.5.2 | MIT; Chromium BSD-3-Clause | github.com/FlareSolverr/FlareSolverr |
+| Home Assistant | supervised-1 (updates itself) | Apache-2.0; Docker Engine Apache-2.0 | www.home-assistant.io, download.docker.com |
 | Immich | 3.2.4 | AGPL-3.0 | immich.app |
 | Jellyfin | 12.4 | GPL-2.0 | jellyfin.org |
 | Local AI | 2026.12 | MIT | github.com/ggml-org/llama.cpp |
@@ -68,7 +69,7 @@ Nothing here is in the image, except apps marked "in the image".
 | n8n | 3.4.5 | Sustainable Use License (not open source) | n8n.io |
 | NFS server | debian12 | GPL-2.0 | linux-nfs.org (in the image) |
 | Node-RED | 5.0.10 | Apache-2.0 | nodered.org |
-| Object detection | 1 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
+| Object detection | 2 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
 | opencode | 2.6.7 | MIT | opencode.ai |
 | OpenTubeX Sync | 2026.12 | AGPL-3.0 | github.com/opentubex/sync-server |
 | Prowlarr | 3.2.1.5871 | GPL-3.0 | prowlarr.com |
@@ -82,4 +83,5 @@ Nothing here is in the image, except apps marked "in the image".
 | Syncthing | debian12 | MPL-2.0 | syncthing.net (in the image) |
 | Tailscale | 1.106.6 | BSD-3-Clause | tailscale.com |
 | Vaultwarden | 1.38.0 | AGPL-3.0 | github.com/dani-garcia/vaultwarden |
+| Voice assistant | 1 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); SenseVoice model: FunASR model licence, not open source; RKNN runtime proprietary | github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
 | YTPTube | 2026.12 | MIT | github.com/arabcoders/ytptube |

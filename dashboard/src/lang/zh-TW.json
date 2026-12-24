@@ -344,7 +344,6 @@
 "Dinner is ready": "晚餐準備好了",
 "Say it": "朗讀",
 "Cameras": "攝影機",
-"Network cameras through RTSP, ONVIF or HTTP. Pictures pass through this server and need a login.": "透過 RTSP、ONVIF 或 HTTP 的網路攝影機。畫面經過這台伺服器，需要登入。",
 "first.": "（請先安裝）。",
 "Watch {0} live": "觀看 {0} 的即時畫面",
 "Latest picture from {0}": "{0} 的最新畫面",
@@ -889,7 +888,6 @@
 "Opens indexer sites that insist on a real browser, for Prowlarr.": "為 Prowlarr 開啟必須使用真正瀏覽器的索引網站。",
 "Each request starts a whole browser, which takes up to 900 MB and half a minute on this board. Some checks cannot be passed by any solver.": "每個請求都會啟動完整的瀏覽器，在這塊開發板上最多用 900 MB 和半分鐘。有些檢查任何程式都無法通過。",
 "Home": "家庭",
-"Live view of network cameras in the dashboard. Add them on the Cameras page.": "在控制台顯示網路攝影機的即時畫面。請在「攝影機」頁面新增。",
 "Home automation hub with its own Supervisor, app store, backups and voice assistant.": "家庭自動化中心，內含自己的 Supervisor、應用程式商店、備份和語音助理。",
 "Includes Docker, because Home Assistant's apps are containers. Docker is used by this app only and leaves with it. Home Assistant calls every system other than its own \"unsupported\" and will say so under Settings; apps, updates and backups work all the same.": "包含 Docker，因為 Home Assistant 的應用程式是容器。只有這個應用程式使用 Docker，移除時也會一併移除。Home Assistant 會把自家以外的系統都稱為「unsupported」並顯示在設定中；應用程式、更新和備份仍然正常運作。",
 "Photos": "相片",
@@ -983,5 +981,11 @@
 "unknown": "不明",
 "Same as the browser": "與瀏覽器相同",
 "{0} free": "可用 {0}",
-"of {0}": "共 {0}"
+"of {0}": "共 {0}",
+"Live view of network and USB cameras in the dashboard. Add them on the Home automation page.": "在控制台顯示網路和 USB 攝影機的即時畫面。請在「家庭自動化」頁面新增。",
+"Network cameras through RTSP, ONVIF or HTTP, and USB cameras. Pictures pass through this server and need a login.": "透過 RTSP、ONVIF 或 HTTP 的網路攝影機，以及 USB 攝影機。畫面經過這台伺服器，需要登入。",
+"USB camera found: {0}": "找到 USB 攝影機：{0}",
+"Use it": "使用",
+"Bot token from @BotFather": "來自 @BotFather 的機器人權杖",
+"Chat number": "聊天編號"
 }

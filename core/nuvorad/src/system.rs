@@ -239,7 +239,14 @@ async fn set_settings(State(app): S, Json(b): Json<Settings>) -> R {
     if b.ssh_keys.is_some() {
         helper(Request::SshKeys { keys: b.ssh_keys }).await?;
     }
-    if let Some(n) = b.notify {
+    if let Some(mut n) = b.notify {
+        if n["kind"] == "telegram" && n["token"].is_string() {
+            let (token, chat) = (n["token"].as_str().unwrap_or(""), n["chat"].as_str().unwrap_or("").trim());
+            if !token.contains(':') || !token.bytes().all(|b| b.is_ascii_alphanumeric() || b":_-".contains(&b)) || chat.is_empty() {
+                return Err(anyhow::anyhow!("Enter the token from @BotFather and the number of your chat.").into());
+            }
+            n = json!({ "kind": "telegram", "url": format!("https://api.telegram.org/bot{token}/sendMessage"), "chat": chat });
+        }
         let url = n["url"].as_str().unwrap_or("");
         if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
             return Err(anyhow::anyhow!("The address must start with https:// or http://").into());

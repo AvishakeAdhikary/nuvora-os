@@ -1,15 +1,21 @@
 # NuvoraOS
 
-A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM64). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware. Apps run directly under systemd. There is no Docker, no emulation and no Android layer.
+A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM64). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware. Apps run directly under systemd. There is no emulation and no Android layer. Docker comes only with Home Assistant, whose own apps need it.
 
 > **Status: not yet run on a real board.** The image builds and its system passes its tests on native ARM64 machines. Booting on the ZERO 3E, and all hardware acceleration, still need testing. See [STATUS](docs/STATUS.md).
 
 ## What it does
 
-- **Apps:** 33 in the catalogue, including Jellyfin, Immich, Home Assistant, AdGuard Home, Samba, Vaultwarden and a local AI model. Each has its own account, memory limit and sandbox. All are off until you install them.
+- **Apps:** 35 in the catalogue, including Jellyfin, Immich, Home Assistant, AdGuard Home, Samba, Vaultwarden and a local AI model. Each has its own account, memory limit and sandbox. All are off until you install them.
+- **Smart speaker:** with a USB microphone and a speaker it answers questions and controls your home through Home Assistant. Speech stays in the house.
+- **Sound:** USB and Bluetooth speakers (with a USB adapter), several at once and in step.
+- **Cameras:** live view, and a message with a picture when a person or car appears.
 - **Files and storage:** USB drives, shared folders, a file manager, backups and restore.
 - **Network:** firewall, port forwarding, dynamic DNS, Wake-on-LAN, Tailscale, Cloudflare Tunnel, and sites with HTTPS.
+- **Mail:** your own mail server with a setup page for domain, mailboxes and DNS records.
+- **Several servers:** manage them from one dashboard and move apps between them.
 - **Your own web apps:** deploy from Git or a ZIP file (Node, Python, Go, PHP, Bun, Deno or static).
+- **Six languages:** English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese.
 - **Safe updates:** a signed update goes to a second system slot. If it does not start properly, the board goes back by itself. Your data is never touched.
 
 ## Install

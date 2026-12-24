@@ -21,7 +21,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | Feature | Class | Milestone | Status | Evidence |
 |---|---|---|---|---|
 | Web dashboard | C | M5 | PC-TESTED | Every page checked at 390 px and 1440 px; `tests/dashboard/flows.mjs`; nothing loads from the internet |
-| Dashboard themes, layouts, widgets, command palette | C | M5 | PC-TESTED, partial | Command palette and direct links work. No widget order, themes or layouts: there is one dark design |
+| Dashboard themes, layouts, widgets, command palette | C | M5 | PC-TESTED | `flows.mjs`: dark, light and phosphor themes; full, icon and hidden menus; parts of the overview can be moved and hidden; command palette |
 | Read-only viewer login | B | M4 | PC-TESTED | `flows.mjs` and Rust tests: a read-only account can neither change nor read administrative data |
 | Login, sessions, rate limits | B | M4 | CI-TESTED | `api.py basic`, Rust tests |
 | Module catalogue: install, remove, enable, logs, health | C | M4 | CI-TESTED | `all-apps.sh`: install, off and on, restart, remove |
@@ -34,9 +34,9 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | Install progress reporting | C | M4 | CI-TESTED | Every install in `all-apps.sh` is followed through the job list |
 | Memory and CPU guidance per app | A | M6 | CI-TESTED | Memory limits are set per app. The figures are not yet measured on the board |
 | Generated logins shown on demand | B | M6 | CI-TESTED | `api.py app`: generated logins shown on request, and logged |
-| First-run account gate | B | M6 | PC-TESTED, partial | Audiobookshelf and n8n get their owner account before opening. Jellyfin, Immich and Home Assistant let the first visitor create it, and say so |
+| First-run account gate | B | M6 | CI-TESTED | `api.py app`: Audiobookshelf, n8n, Jellyfin, Immich and Home Assistant get their owner account during installation. Apps without such a way say so before you open them |
 | Vitals: CPU, memory, temperature, storage, network | C | M4 | CI-TESTED | `api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board |
-| Service logs, memory-only logs | C | M4 | CI-TESTED, partial | Log pages work, size limited to 200 MB. No memory-only option |
+| Service logs, memory-only logs | C | M4 | CI-TESTED | `api.py extras`: log pages, a size limit of 200 MB, and a memory-only choice |
 | Redacted diagnostics report | B | M4 | CI-TESTED | `api.py basic`; Rust test for removed secrets |
 | SSH and SFTP server | C | M2 | CI-TESTED, partial | Service, keys-only setting and key management tested. A login over the network is not in the automated tests |
 | Web terminal | C | M5 | PC-TESTED | `flows.mjs`: asks for the password, runs a command, off by default |
@@ -53,18 +53,18 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | Network tools and discovery | C | M6 | CI-TESTED, partial | DNS and ping are in the tests; the other tools were tried by hand |
 | Wake-on-LAN | A | M6 | CI-TESTED | `api.py schedules`: the correct packet arrives on the network. No computer has been woken |
 | Wi-Fi repeater | D | N/A | Not applicable | The board has no Wi-Fi |
-| Tailscale, Serve and Funnel, Headscale | C | M6 | CI-TESTED, partial | The service installs and runs. Signing in needs an account. Serve is a setting; Funnel is not offered |
+| Tailscale, Serve and Funnel, Headscale | C | M6 | CI-TESTED, partial | The service installs and runs. Signing in, Serve and Funnel need an account and are UNVERIFIED |
 | Cloudflare Tunnel | C | M6 | UNVERIFIED | Installs and starts. A connection needs a Cloudflare account |
-| Clusters of devices | C | M6 | CI-TESTED, partial | `api.py schedules`: shows other machines' state. Managing them and moving apps between them is not done |
+| Clusters of devices | C | M6 | CI-TESTED | `api.py cluster`: a second machine is managed from the first, and an app moves there and back with its login and files |
 | Scheduled backup and restore | C | M4 | CI-TESTED | `api.py app` for every app with data; `api.py schedules` for the daily run |
 | Local AI chat and OpenAI-compatible API | C | M6 | CI-TESTED | A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys) |
-| Scheduled AI briefings | C | M6 | CI-TESTED, partial | `api.py platform`: a health briefing reaches the inbox; `api.py schedules`: webhook. No mail source, no speech |
+| Scheduled AI briefings | C | M6 | CI-TESTED, partial | `api.py platform`, `schedules` and `extras`: feeds, health and unread mail; inbox, ntfy and web hook. Speech uses the voice assistant. Telegram delivery is UNVERIFIED (needs a bot) |
 | MCP server for assistants | B | M6 | CI-TESTED | `api.py platform`: reading and acting tokens, refusal, deletion |
 | SQLite browser | B | M6 | CI-TESTED | `api.py app`: reads app databases and refuses changes |
 | JSON document store | B | M6 | CI-TESTED | `api.py platform` |
-| Mail setup wizard | C | M6 | Not done | Stalwart has its own setup page. No wizard for DNS records and accounts in the dashboard |
-| IP camera, motion clips, microphone | D | M6 | Not applicable | The board has no camera or microphone. Network cameras go through go2rtc; motion clips and announcements are not done |
-| All cameras | C | M6 | UNVERIFIED | The page and camera list work (`api.py platform`); no camera has been connected |
+| Mail setup wizard | C | M6 | CI-TESTED, partial | `api.py mail`: domain, mailboxes, signed delivery, DNS records and their check, certificate from the web server. Mail to and from the internet is UNVERIFIED (needs a domain) |
+| IP camera, motion clips, microphone | D | M6 | CI-TESTED, partial | The board has no camera of its own. `api.py cameras`: a network camera is watched, and a person gives a picture, a film and a message. USB cameras are UNVERIFIED and save pictures only, no films |
+| All cameras | C | M6 | CI-TESTED | Cluster page: the cameras of every machine; `api.py cameras`. No real camera has been connected |
 | Homedroid Desktop companion link | D | N/A | Not applicable | Needs the phone's camera and screen |
 | MacroPads button deck | D | N/A | Not applicable | Needs a touch screen |
 | Battery guard | D | N/A | Not applicable | The board has no battery. Nearest: a UPS with NUT, not included |
@@ -74,16 +74,16 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | App PIN and biometrics | D | N/A | Not applicable | Covered by the dashboard login |
 | Native phone app screens | D | M5 | Not applicable | No phone screen |
 | Permission disclosures, Play Protect | D | N/A | Not applicable | Android permissions do not exist here |
-| Translations | C | M5 | Not done | English only |
+| Translations | C | M5 | PC-TESTED | `flows.mjs`, `scripts/i18n-check.mjs`: English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese. Written without a native speaker's review. Less common error messages stay English |
 | Root: keep-alive | D | N/A | Not applicable | Linux does not stop services in the background |
 | Root: standard ports 80, 443, 53 | C | M6 | CI-TESTED | Caddy on 80 and 443 and AdGuard Home on 53 in `all-apps.sh` |
 | Root: CPU power profile | C | M4 | UNVERIFIED | Settings page; needs the board's clock driver |
 | Root: scheduled reboot | C | M6 | PC-TESTED | The timer was set and its restart carried out in the test copy |
 | Root: chroot mode | D | N/A | Not applicable | Apps already run natively |
 | Start on boot | C | M2 | CI-TESTED | `api.py after-reboot` for every app. Starting on the board is UNVERIFIED |
-| Encrypted secret storage | C | M4 | CI-TESTED, partial | Generated on the server, readable by root only. Not encrypted at rest |
+| Encrypted secret storage | C | M4 | CI-TESTED | `api.py vault`: encrypted with a key bound to the board's serial number, with a recovery key. Backups and the apps' own files still hold them in plain text, see SECURITY.md |
 | proot, Alpine and Android workarounds | D | N/A | Not applicable | No PRoot or Alpine workarounds |
-| Cloudflare check solver for Prowlarr | E | M6 | BLOCKED | FlareSolverr needs a full Chromium, which is heavy for this board, and passing these checks breaks often. Use indexers that do not need it |
+| Cloudflare check solver for Prowlarr | E | M6 | CI-TESTED, partial | `api.py app`: FlareSolverr opens a page in its browser. No real browser check has been tried, and none is guaranteed to pass |
 | Automatic linking of the media apps | B | M6 | PC-TESTED | Prowlarr, Radarr, Sonarr, Seerr, qBittorrent and Jellyfin were connected in the test copy |
 | FFmpeg hardware shim for Jellyfin | C | M6 | UNVERIFIED | Jellyfin is set up for RKMPP. Needs the board; Jellyfin itself does not test this chip |
 | Typed confirmation before deleting a library | A | M4 | CI-TESTED | `api.py app`: data stays without the typed word |
@@ -139,11 +139,11 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Depends on Android:** No
 - **Phone-specific hardware:** No
 - **Reproducible on Linux:** Yes
-- **Linux replacement:** Palette, direct links and widget order; one dark theme by design-system rule
+- **Linux replacement:** Same functions, kept on the server for every browser
 - **Dependencies:** Dashboard
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** PC-TESTED, partial
+- **NuvoraOS status:** PC-TESTED
 
 ### Read-only viewer login
 
@@ -325,7 +325,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** PC-TESTED, partial
+- **NuvoraOS status:** CI-TESTED
 
 ### Vitals: CPU, memory, temperature, storage, network
 
@@ -353,7 +353,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** CI-TESTED, partial
+- **NuvoraOS status:** CI-TESTED
 
 ### Redacted diagnostics report
 
@@ -619,7 +619,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** rustls
 - **Hardware needs:** A second device
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** CI-TESTED, partial
+- **NuvoraOS status:** CI-TESTED
 
 ### Scheduled backup and restore
 
@@ -657,7 +657,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Depends on Android:** Text to speech only
 - **Phone-specific hardware:** Speaker optional
 - **Reproducible on Linux:** Yes
-- **Linux replacement:** Core job; inbox, ntfy and Telegram delivery. No speech output
+- **Linux replacement:** Core job; inbox, ntfy, Telegram and web hook delivery; speech through the voice assistant
 - **Dependencies:** A model
 - **Hardware needs:** CPU time
 - **Class:** C (Needs a native Linux implementation)
@@ -717,7 +717,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Stalwart
 - **Hardware needs:** 80-200 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not done
+- **NuvoraOS status:** CI-TESTED, partial
 
 ### IP camera, motion clips, microphone
 
@@ -731,7 +731,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** go2rtc, v4l2
 - **Hardware needs:** USB or CSI camera
 - **Class:** D (Hardware or Android dependent, not applicable)
-- **NuvoraOS status:** Not applicable
+- **NuvoraOS status:** CI-TESTED, partial
 
 ### All cameras
 
@@ -745,7 +745,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** go2rtc
 - **Hardware needs:** Cameras
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** UNVERIFIED
+- **NuvoraOS status:** CI-TESTED
 
 ### Homedroid Desktop companion link
 
@@ -881,11 +881,11 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Depends on Android:** Partly
 - **Phone-specific hardware:** No
 - **Reproducible on Linux:** Yes
-- **Linux replacement:** Dashboard strings in one catalogue file; English only in v1.0
+- **Linux replacement:** One catalogue per language in `dashboard/src/lang`
 - **Dependencies:** None
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not done
+- **NuvoraOS status:** PC-TESTED
 
 ### Root: keep-alive
 
@@ -983,7 +983,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd 252
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** CI-TESTED, partial
+- **NuvoraOS status:** CI-TESTED
 
 ### proot, Alpine and Android workarounds
 
@@ -1011,7 +1011,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** chromium
 - **Hardware needs:** 100-250 MB RAM
 - **Class:** E (Needs further research)
-- **NuvoraOS status:** BLOCKED
+- **NuvoraOS status:** CI-TESTED, partial
 
 ### Automatic linking of the media apps
 

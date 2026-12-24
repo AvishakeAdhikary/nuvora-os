@@ -1,7 +1,7 @@
 id = "go2rtc"
 name = "Cameras"
 category = "Home"
-summary = "Live view of network cameras in the dashboard. Add them on the Cameras page."
+summary = "Live view of network and USB cameras in the dashboard. Add them on the Home automation page."
 method = "archive"
 licence = "MIT; FFmpeg GPL-3.0"
 website = "https://github.com/AlexxIT/go2rtc"
@@ -9,6 +9,7 @@ version = "1.11.0-2"
 uid = 2133
 port = 1984
 local = true
+groups = ["video"]
 ram_mb = [20, 80]
 disk_mb = 220
 [[archive]]
@@ -24,6 +25,8 @@ name = "server"
 command = ["{{release}}/go2rtc", "-config", "{{data}}/go2rtc.yaml"]
 env = { PATH = "{{release}}/ffmpeg:/usr/bin:/bin" }
 memory_mb = 512
+devices = ["char-video4linux"]
 prepare = '''
-[ -e {{data}}/go2rtc.yaml ] || (umask 077; printf 'app:\n  modules: [api, rtsp, mp4, mjpeg, http, onvif]\napi:\n  listen: "127.0.0.1:1984"\nrtsp:\n  listen: ""\n' > {{data}}/go2rtc.yaml)
+[ -e {{data}}/go2rtc.yaml ] || (umask 077; printf 'app:\n  modules: [api, rtsp, mp4, mjpeg, http, onvif, v4l2]\napi:\n  listen: "127.0.0.1:1984"\nrtsp:\n  listen: ""\n' > {{data}}/go2rtc.yaml)
+sed -i 's/onvif\]/onvif, v4l2]/' {{data}}/go2rtc.yaml
 '''

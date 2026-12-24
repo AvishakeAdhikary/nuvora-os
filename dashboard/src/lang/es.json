@@ -344,7 +344,6 @@
 "Dinner is ready": "La cena está lista",
 "Say it": "Decirlo",
 "Cameras": "Cámaras",
-"Network cameras through RTSP, ONVIF or HTTP. Pictures pass through this server and need a login.": "Cámaras de red por RTSP, ONVIF o HTTP. Las imágenes pasan por este servidor y requieren iniciar sesión.",
 "first.": "primero.",
 "Watch {0} live": "Ver {0} en directo",
 "Latest picture from {0}": "Última imagen de {0}",
@@ -889,7 +888,6 @@
 "Opens indexer sites that insist on a real browser, for Prowlarr.": "Abre para Prowlarr los sitios de indexadores que exigen un navegador real.",
 "Each request starts a whole browser, which takes up to 900 MB and half a minute on this board. Some checks cannot be passed by any solver.": "Cada petición arranca un navegador completo, que ocupa hasta 900 MB y medio minuto en esta placa. Algunas comprobaciones no las supera ningún programa.",
 "Home": "Hogar",
-"Live view of network cameras in the dashboard. Add them on the Cameras page.": "Imagen en directo de cámaras de red en el panel. Añádelas en la página Cámaras.",
 "Home automation hub with its own Supervisor, app store, backups and voice assistant.": "Centro de domótica con su propio Supervisor, tienda de aplicaciones, copias de seguridad y asistente de voz.",
 "Includes Docker, because Home Assistant's apps are containers. Docker is used by this app only and leaves with it. Home Assistant calls every system other than its own \"unsupported\" and will say so under Settings; apps, updates and backups work all the same.": "Incluye Docker, porque las aplicaciones de Home Assistant son contenedores. Docker solo lo usa esta aplicación y se va con ella. Home Assistant llama \"unsupported\" a todo sistema que no sea el suyo y lo dirá en Ajustes; las aplicaciones, actualizaciones y copias funcionan igual.",
 "Photos": "Fotos",
@@ -983,5 +981,11 @@
 "unknown": "desconocido",
 "Same as the browser": "Igual que el navegador",
 "{0} free": "{0} libres",
-"of {0}": "de {0}"
+"of {0}": "de {0}",
+"Live view of network and USB cameras in the dashboard. Add them on the Home automation page.": "Imagen en directo de cámaras de red y USB en el panel. Añádelas en la página Domótica.",
+"Network cameras through RTSP, ONVIF or HTTP, and USB cameras. Pictures pass through this server and need a login.": "Cámaras de red por RTSP, ONVIF o HTTP, y cámaras USB. Las imágenes pasan por este servidor y requieren iniciar sesión.",
+"USB camera found: {0}": "Cámara USB encontrada: {0}",
+"Use it": "Usarla",
+"Bot token from @BotFather": "Token del bot de @BotFather",
+"Chat number": "Número del chat"
 }

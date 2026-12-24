@@ -25,7 +25,7 @@ Each test does real work, checks the result, and passes only if the hardware its
 |---|---|---|---|
 | Video | Radxa kernel, `/dev/mpp_service` | Rockchip MPP | Jellyfin through its own ffmpeg (RKMPP) |
 | 2D engine | `/dev/rga` | librga | Scaling in Jellyfin |
-| NPU | RKNPU, switched on by the `rk3568-npu-enable` overlay | RKNN runtime 2.3.0 | Object detection app |
+| NPU | RKNPU, switched on by the `rk3568-npu-enable` overlay | RKNN runtime 2.3.0 | Object detection and speech recognition. Both use the processor when the NPU is missing, and say which one they use |
 | GPU | Panfrost | Mesa | OpenGL ES. A server hardly uses it |
 
 ## Known limits

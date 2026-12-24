@@ -3,7 +3,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-fn root() -> PathBuf {
+pub fn root() -> PathBuf {
     std::env::var_os("NUVORA_SYSROOT").map(PathBuf::from).unwrap_or_else(|| "/".into())
 }
 pub fn read(path: &str) -> Option<String> {

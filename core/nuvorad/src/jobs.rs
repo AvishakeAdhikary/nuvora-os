@@ -132,17 +132,22 @@ pub fn due(at: &str, last_day: i64, now: (i32, i32, i32)) -> bool {
 pub async fn notify(app: &App, kind: &str, title: &str, body: &str) {
     let _ = app.db.lock().execute("INSERT INTO inbox(time,kind,title,body) VALUES(?1,?2,?3,?4)", rusqlite::params![crate::db::now(), kind, title, body]);
     let _ = app.db.lock().execute("DELETE FROM inbox WHERE id <= (SELECT max(id) FROM inbox) - 500", []);
-    let n: Value = app.db.get("notify");
-    let Some(url) = n["url"].as_str().filter(|u| !u.is_empty()) else { return };
-    let req = app.http.post(url).timeout(Duration::from_secs(20));
-    let r = match n["kind"].as_str() {
-        Some("ntfy") => req.header("Title", title.replace(|c: char| !c.is_ascii() || c.is_control(), " ")).body(body.to_owned()).send().await,
-        _ => req.json(&json!({ "title": title, "text": body, "content": format!("{title}\n{body}"), "kind": kind })).send().await,
-    };
-    if let Err(e) = r {
+    if let Err(e) = push(app, kind, title, body).await {
         // The address can hold a secret, so leave it out of the log.
         eprintln!("notification failed: {}", e.without_url());
     }
+}
+/// Sends a message to the owner's phone or chat, if one is set.
+pub async fn push(app: &App, kind: &str, title: &str, body: &str) -> reqwest::Result<()> {
+    let n: Value = app.db.get("notify");
+    let Some(url) = n["url"].as_str().filter(|u| !u.is_empty()) else { return Ok(()) };
+    let req = app.http.post(url).timeout(Duration::from_secs(20));
+    let r = match n["kind"].as_str() {
+        Some("ntfy") => req.header("Title", title.replace(|c: char| !c.is_ascii() || c.is_control(), " ")).body(body.to_owned()).send().await,
+        Some("telegram") => req.json(&json!({ "chat_id": n["chat"], "text": format!("{title}\n{body}").chars().take(4000).collect::<String>() })).send().await,
+        _ => req.json(&json!({ "title": title, "text": body, "content": format!("{title}\n{body}"), "kind": kind })).send().await,
+    };
+    r?.error_for_status().map(drop)
 }
 
 pub async fn scheduler(app: Arc<App>) {

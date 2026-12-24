@@ -344,7 +344,6 @@
 "Dinner is ready": "Ужин готов",
 "Say it": "Произнести",
 "Cameras": "Камеры",
-"Network cameras through RTSP, ONVIF or HTTP. Pictures pass through this server and need a login.": "Сетевые камеры через RTSP, ONVIF или HTTP. Изображение идёт через этот сервер и требует входа.",
 "first.": "сначала.",
 "Watch {0} live": "Смотреть {0} вживую",
 "Latest picture from {0}": "Последний снимок с {0}",
@@ -889,7 +888,6 @@
 "Opens indexer sites that insist on a real browser, for Prowlarr.": "Открывает для Prowlarr сайты индексаторов, которым нужен настоящий браузер.",
 "Each request starts a whole browser, which takes up to 900 MB and half a minute on this board. Some checks cannot be passed by any solver.": "Каждый запрос запускает целый браузер: до 900 МБ и полминуты на этой плате. Некоторые проверки не может пройти ни одна программа.",
 "Home": "Дом",
-"Live view of network cameras in the dashboard. Add them on the Cameras page.": "Живое изображение сетевых камер в панели. Добавьте их на странице «Камеры».",
 "Home automation hub with its own Supervisor, app store, backups and voice assistant.": "Центр умного дома со своим Supervisor, магазином приложений, копиями и голосовым помощником.",
 "Includes Docker, because Home Assistant's apps are containers. Docker is used by this app only and leaves with it. Home Assistant calls every system other than its own \"unsupported\" and will say so under Settings; apps, updates and backups work all the same.": "Включает Docker, потому что приложения Home Assistant — это контейнеры. Docker использует только это приложение, и удаляется он вместе с ним. Home Assistant называет «unsupported» любую систему, кроме своей, и сообщит об этом в настройках; приложения, обновления и копии всё равно работают.",
 "Photos": "Фото",
@@ -983,5 +981,11 @@
 "unknown": "неизвестно",
 "Same as the browser": "Как в браузере",
 "{0} free": "свободно {0}",
-"of {0}": "из {0}"
+"of {0}": "из {0}",
+"Live view of network and USB cameras in the dashboard. Add them on the Home automation page.": "Живое изображение сетевых и USB-камер в панели. Добавьте их на странице «Умный дом».",
+"Network cameras through RTSP, ONVIF or HTTP, and USB cameras. Pictures pass through this server and need a login.": "Сетевые камеры через RTSP, ONVIF или HTTP, а также USB-камеры. Изображение идёт через этот сервер и требует входа.",
+"USB camera found: {0}": "Найдена USB-камера: {0}",
+"Use it": "Использовать",
+"Bot token from @BotFather": "Токен бота от @BotFather",
+"Chat number": "Номер чата"
 }

@@ -1,6 +1,6 @@
 #id|status|evidence
 dashboard|PC-TESTED|Every page checked at 390 px and 1440 px; `tests/dashboard/flows.mjs`; nothing loads from the internet
-dash-custom|PC-TESTED, partial|Command palette and direct links work. No widget order, themes or layouts: there is one dark design
+dash-custom|PC-TESTED|`flows.mjs`: dark, light and phosphor themes; full, icon and hidden menus; parts of the overview can be moved and hidden; command palette
 viewer|PC-TESTED|`flows.mjs` and Rust tests: a read-only account can neither change nor read administrative data
 auth|CI-TESTED|`api.py basic`, Rust tests
 modules|CI-TESTED|`all-apps.sh`: install, off and on, restart, remove
@@ -13,9 +13,9 @@ selfupdate|CI-TESTED|`tests/image/slots.sh` on a virtual disk. Not yet started o
 jobprogress|CI-TESTED|Every install in `all-apps.sh` is followed through the job list
 resources|CI-TESTED|Memory limits are set per app. The figures are not yet measured on the board
 connection|CI-TESTED|`api.py app`: generated logins shown on request, and logged
-appauth|PC-TESTED, partial|Audiobookshelf and n8n get their owner account before opening. Jellyfin, Immich and Home Assistant let the first visitor create it, and say so
+appauth|CI-TESTED|`api.py app`: Audiobookshelf, n8n, Jellyfin, Immich and Home Assistant get their owner account during installation. Apps without such a way say so before you open them
 metrics|CI-TESTED|`api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board
-logs|CI-TESTED, partial|Log pages work, size limited to 200 MB. No memory-only option
+logs|CI-TESTED|`api.py extras`: log pages, a size limit of 200 MB, and a memory-only choice
 diagnostics|CI-TESTED|`api.py basic`; Rust test for removed secrets
 ssh|CI-TESTED, partial|Service, keys-only setting and key management tested. A login over the network is not in the automated tests
 terminal|PC-TESTED|`flows.mjs`: asks for the password, runs a command, off by default
@@ -32,18 +32,18 @@ portfw|CI-TESTED|`api.py schedules`: traffic reaches another machine, public tar
 nettools|CI-TESTED, partial|DNS and ping are in the tests; the other tools were tried by hand
 wol|CI-TESTED|`api.py schedules`: the correct packet arrives on the network. No computer has been woken
 repeater|Not applicable|The board has no Wi-Fi
-tailscale|CI-TESTED, partial|The service installs and runs. Signing in needs an account. Serve is a setting; Funnel is not offered
+tailscale|CI-TESTED, partial|The service installs and runs. Signing in, Serve and Funnel need an account and are UNVERIFIED
 tunnel|UNVERIFIED|Installs and starts. A connection needs a Cloudflare account
-cluster|CI-TESTED, partial|`api.py schedules`: shows other machines' state. Managing them and moving apps between them is not done
+cluster|CI-TESTED|`api.py cluster`: a second machine is managed from the first, and an app moves there and back with its login and files
 backups|CI-TESTED|`api.py app` for every app with data; `api.py schedules` for the daily run
 ai|CI-TESTED|A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys)
-routines|CI-TESTED, partial|`api.py platform`: a health briefing reaches the inbox; `api.py schedules`: webhook. No mail source, no speech
+routines|CI-TESTED, partial|`api.py platform`, `schedules` and `extras`: feeds, health and unread mail; inbox, ntfy and web hook. Speech uses the voice assistant. Telegram delivery is UNVERIFIED (needs a bot)
 mcp|CI-TESTED|`api.py platform`: reading and acting tokens, refusal, deletion
 databases|CI-TESTED|`api.py app`: reads app databases and refuses changes
 documents|CI-TESTED|`api.py platform`
-mailpage|Not done|Stalwart has its own setup page. No wizard for DNS records and accounts in the dashboard
-camera|Not applicable|The board has no camera or microphone. Network cameras go through go2rtc; motion clips and announcements are not done
-camwall|UNVERIFIED|The page and camera list work (`api.py platform`); no camera has been connected
+mailpage|CI-TESTED, partial|`api.py mail`: domain, mailboxes, signed delivery, DNS records and their check, certificate from the web server. Mail to and from the internet is UNVERIFIED (needs a domain)
+camera|CI-TESTED, partial|The board has no camera of its own. `api.py cameras`: a network camera is watched, and a person gives a picture, a film and a message. USB cameras are UNVERIFIED and save pictures only, no films
+camwall|CI-TESTED|Cluster page: the cameras of every machine; `api.py cameras`. No real camera has been connected
 desktoplink|Not applicable|Needs the phone's camera and screen
 macropads|Not applicable|Needs a touch screen
 battery|Not applicable|The board has no battery. Nearest: a UPS with NUT, not included
@@ -53,16 +53,16 @@ widgets|Not applicable|No phone home screen
 applock|Not applicable|Covered by the dashboard login
 phoneui|Not applicable|No phone screen
 disclosure|Not applicable|Android permissions do not exist here
-i18n|Not done|English only
+i18n|PC-TESTED|`flows.mjs`, `scripts/i18n-check.mjs`: English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese. Written without a native speaker's review. Less common error messages stay English
 rootkeep|Not applicable|Linux does not stop services in the background
 rootports|CI-TESTED|Caddy on 80 and 443 and AdGuard Home on 53 in `all-apps.sh`
 rootcpu|UNVERIFIED|Settings page; needs the board's clock driver
 rootreboot|PC-TESTED|The timer was set and its restart carried out in the test copy
 rootchroot|Not applicable|Apps already run natively
 boot|CI-TESTED|`api.py after-reboot` for every app. Starting on the board is UNVERIFIED
-secrets|CI-TESTED, partial|Generated on the server, readable by root only. Not encrypted at rest
+secrets|CI-TESTED|`api.py vault`: encrypted with a key bound to the board's serial number, with a recovery key. Backups and the apps' own files still hold them in plain text, see SECURITY.md
 proot|Not applicable|No PRoot or Alpine workarounds
-solver|BLOCKED|FlareSolverr needs a full Chromium, which is heavy for this board, and passing these checks breaks often. Use indexers that do not need it
+solver|CI-TESTED, partial|`api.py app`: FlareSolverr opens a page in its browser. No real browser check has been tried, and none is guaranteed to pass
 medialink|PC-TESTED|Prowlarr, Radarr, Sonarr, Seerr, qBittorrent and Jellyfin were connected in the test copy
 ffmpegshim|UNVERIFIED|Jellyfin is set up for RKMPP. Needs the board; Jellyfin itself does not test this chip
 librarydelete|CI-TESTED|`api.py app`: data stays without the typed word

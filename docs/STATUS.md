@@ -1,10 +1,10 @@
 # Status
 
-Version 0.1.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
+Version 0.2.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 51474902535](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51474902535), commit `64d6551`, 750 checks, none failed. It covers 32 of the 33 apps; object detection needs the board's NPU. Two builds were identical bit for bit.
+Evidence for CI-TESTED: @EVIDENCE@ It covers all 35 apps. Object detection and speech recognition ran there on the processor; on the NPU they are UNVERIFIED. Two builds were identical bit for bit in [run 51474902535](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51474902535) (version 0.1.0).
 
 ## Milestones
 
@@ -15,7 +15,7 @@ Evidence for CI-TESTED: [run 51474902535](https://github.com/AvishakeAdhikary/nu
 | 3 | Acceleration | Built, UNVERIFIED | All of `nuvora-diag` on the board |
 | 4 | Core | CI-TESTED | The same tests on the board |
 | 5 | Dashboard | PC-TESTED | Real sensor values |
-| 6 | Applications | CI-TESTED | Object detection, hardware video, memory use on the board |
+| 6 | Applications | CI-TESTED | NPU, hardware video, sound devices and memory use on the board |
 | 7 | Optimization | Not started | Needs measurements A, B and C on the board. Tools are ready |
 | 8 | Release | Partly done | Update and rollback on the board; an outside security review |
 
@@ -27,37 +27,43 @@ Evidence for CI-TESTED: [run 51474902535](https://github.com/AvishakeAdhikary/nu
 | 2 | Official ZERO 3E hardware configuration | UNVERIFIED | Radxa's kernel 6.1.84-10, device tree and bootloader |
 | 3 | All services native ARM64 | CI-TESTED | `verify.sh` looks for programs of other processor types |
 | 4 | No Android or PRoot | CI-TESTED | `verify.sh` |
-| 5 | No mandatory containers or emulation | CI-TESTED | Apps run under systemd. Some come from container images that are unpacked and run directly |
+| 5 | No mandatory containers or emulation | CI-TESTED | Apps run under systemd. Some come from container images that are unpacked and run directly. Home Assistant is the exception: its own apps are containers, so it brings Docker, which leaves with it |
 | 6 | Web dashboard | PC-TESTED | `tests/dashboard/flows.mjs`; the API is CI-TESTED |
 | 7 | Native hardware monitoring | UNVERIFIED | Reads the kernel directly. Missing sensors show as unavailable |
 | 8 | Storage and network management | CI-TESTED | `tests/container/api.py`, `tests/image/drives.sh`. Real USB drives and changing the board's address are UNVERIFIED |
-| 9 | Applicable HomeDroid features | Partly done | See [the feature audit](HOMEDROID_FEATURE_AUDIT.md) and the gaps below |
+| 9 | Applicable HomeDroid features | CI-TESTED | See [the feature audit](HOMEDROID_FEATURE_AUDIT.md) and the limits below |
 | 10 | Hardware acceleration | UNVERIFIED | `nuvora-diag` |
 | 11 | Jellyfin with hardware video | UNVERIFIED | Jellyfin works; its hardware path needs the board |
-| 12 | AI on the NPU | UNVERIFIED | Object detection app. Language models use the processor: Rockchip's NPU language runtime does not support the RK3566 |
+| 12 | AI on the NPU | UNVERIFIED | Object detection and speech recognition. Language models use the processor: Rockchip's NPU language runtime does not support the RK3566 |
 | 13 | Safe updates | CI-TESTED | `tests/image/slots.sh`: unsigned, altered and older updates are refused |
 | 14 | Recovers from a failed update | CI-TESTED | `slots.sh`: goes back by itself after a forced failure. UNVERIFIED on the board |
 | 15 | Reproducible build instructions | CI-TESTED | [BUILDING](BUILDING.md); `tests/image/same.sh` found two builds identical |
 | 16 | Flashable image | UNVERIFIED | The image is made and checked. Nobody has flashed it |
 
-## HomeDroid features that are missing or smaller
+## Smart speaker
 
-- **Mail setup wizard:** use Stalwart's own setup page.
-- **Languages:** English only.
-- **Several devices:** the dashboard shows other NuvoraOS machines but does not manage them or move apps between them.
-- **Dashboard layouts, widgets and themes:** one fixed design.
-- **Cameras:** network cameras can be viewed. No motion clips or announcements.
-- **Routines:** feeds and server health, no mail source and no speech.
-- **Secrets:** readable by root only, not encrypted.
-- **Logs:** limited in size, no memory-only option.
-- **Tailscale Funnel:** not offered. Use Cloudflare Tunnel for public access.
-- **FlareSolverr (BLOCKED):** needs a full Chromium. Use indexers that do not need it.
+| Part | State | Notes |
+|---|---|---|
+| Home Assistant with its Supervisor and app store | CI-TESTED | An app was installed from the store and started. Home Assistant calls every system except its own "unsupported" and says so in its settings. It reports itself healthy |
+| Wake word, question, spoken answer | CI-TESTED | "What time is it?" was played into a virtual microphone and the answer was heard. No real microphone was used |
+| Several speakers in step | CI-TESTED | Two virtual speakers in a group, 0.00 ms apart. Real Bluetooth speakers add their own delay, which the Sound page can correct |
+| Bluetooth pairing | UNVERIFIED | Needs a USB Bluetooth adapter: the ZERO 3E has no radio |
+| Speech recognition on the NPU | UNVERIFIED | Falls back to the processor by itself. Its speed on the board is unknown |
 
-Phone-only features (battery, infrared, touch deck and so on) do not apply to this board.
+Speech recognition knows English, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English or Chinese.
+
+## Known limits
+
+- **USB cameras** save pictures, not films.
+- **Encrypted passwords** protect a lost card, not a lost board with its card. See [SECURITY](SECURITY.md).
+- **FlareSolverr** starts a whole browser for each request and cannot pass every check.
+- **Translations** have not been reviewed by native speakers. Less common error messages are English.
+
+Phone-only features do not apply to this board: battery, infrared, touch deck, the phone's own camera and screen, and the Wi-Fi repeater.
 
 ## Not tested at all
 
-Public HTTPS certificates, dynamic DNS, Tailscale and Cloudflare sign-in, cloud AI providers, real cameras, USB radios for Home Assistant. They need accounts or hardware.
+Public HTTPS certificates, mail to and from the internet, dynamic DNS, Tailscale and Cloudflare sign-in, Telegram, cloud AI providers, real cameras, microphones and speakers, USB radios for Home Assistant. They need accounts or hardware.
 
 ## Test on the board
 

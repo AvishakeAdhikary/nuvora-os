@@ -11,11 +11,14 @@ new_code() { # The one-time code that creates, or replaces, the owner's dashboar
 random_code() { LC_ALL=C tr -dc 'abcdefghjkmnpqrstuvwxyz23456789' < /dev/urandom | head -c 12; }
 printf 'Stage 2 of 3: system services starting\r\n' >> /config/boot-log.txt 2>/dev/null || true
 
+[ -d /data/media ] || new=1
 install -d -m 755 "$S" "$S/ssh" "$S/ssh/authorized_keys" /data/apps /data/media /data/home /data/log
 install -d -m 700 -o nuvora -g nuvora "$S/state"
 install -d -m 700 "$S/secrets"
 install -d -m 750 -g nuvora "$S/system"
 chown root:media /data/media; chmod 2775 /data/media
+# A place to start with. It is not made again when the owner deletes it.
+[ -z "${new:-}" ] || install -d -o root -g media -m 2775 /data/media/Shared
 install -d -m 700 -o admin -g admin /data/home/admin
 
 if [ ! -e "$S/system/.grown" ]; then

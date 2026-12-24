@@ -14,6 +14,18 @@ Status comes from `rk3566-radxa-zero-3e.dtb` and the kernel configuration in the
 | Display | Micro HDMI, 1080p60 | Radxa docs |
 | Network | Gigabit Ethernet, PoE with an optional HAT. No Wi-Fi or Bluetooth on the 3E | Radxa docs |
 
+## What to add for sound, voice and cameras
+
+The ZERO 3E has no Bluetooth, no microphone and no headphone socket. Everything below is USB, and one USB port is free. **None of it has been tested on the board.**
+
+| For | You need |
+|---|---|
+| Several devices at once | A USB hub with its own power supply |
+| Bluetooth speakers | A USB Bluetooth adapter that Linux supports, for example with a Realtek RTL8761B or CSR8510 chip. Plan one adapter for two or three speakers; NuvoraOS spreads speakers over several adapters |
+| Voice assistant | A USB microphone, or a USB conference speaker, which has both and removes its own echo |
+| Wired speakers | A USB sound card, or HDMI |
+| Camera | A USB camera that sends MJPEG, which nearly all do |
+
 ## Device tree and drivers
 
 | Function | Node | Status | Driver | Notes |

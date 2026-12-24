@@ -171,13 +171,34 @@ async fn delete_document(State(app): S, Path((c, k)): Path<(String, String)>) ->
 
 /// go2rtc listens on this machine only. Its stream list holds camera passwords, so sources stay here.
 const GO2RTC: &str = "http://127.0.0.1:1984/api";
+/// USB cameras: a name to show and the address to add them with. The address names the camera, not the
+/// socket or the order of plugging in, whenever the camera has an identity of its own.
+fn webcams(root: &std::path::Path) -> Vec<(String, String)> {
+    let mut out = vec![];
+    for e in std::fs::read_dir(root.join("sys/class/video4linux")).into_iter().flatten().flatten() {
+        let (p, node) = (e.path(), e.file_name().to_string_lossy().into_owned());
+        let read = |f: &str| std::fs::read_to_string(p.join(f)).unwrap_or_default().trim().to_owned();
+        // A webcam has more than one device file; pictures come from the first. The board's own video units are not USB.
+        if read("index") != "0" || !std::fs::canonicalize(&p).is_ok_and(|p| p.to_string_lossy().contains("/usb")) {
+            continue;
+        }
+        let id = std::fs::read_dir(root.join("dev/v4l/by-id")).into_iter().flatten().flatten().find(|l| std::fs::read_link(l.path()).is_ok_and(|t| t.file_name().is_some_and(|f| f == node.as_str())));
+        let dev = id.map(|l| format!("/dev/v4l/by-id/{}", l.file_name().to_string_lossy())).unwrap_or(format!("/dev/{node}"));
+        if dev.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-:+".contains(&b)) {
+            out.push((read("name"), format!("usb:{dev}")));
+        }
+    }
+    out.sort();
+    out
+}
 async fn cameras(State(app): S) -> R {
     if common::proto::installed("go2rtc").is_none() {
         return Ok(Json(json!({ "installed": false, "cameras": [] })));
     }
     let v: Value = app.http.get(format!("{GO2RTC}/streams")).timeout(std::time::Duration::from_secs(5)).send().await?.json().await?;
-    let list: Vec<Value> = v.as_object().into_iter().flatten().map(|(n, s)| json!({ "name": n, "viewers": s["consumers"].as_array().map(|c| c.len()).unwrap_or(0) })).collect();
-    Ok(Json(json!({ "installed": true, "cameras": list })))
+    let list: Vec<Value> = v.as_object().into_iter().flatten().map(|(n, s)| json!({ "name": n, "viewers": s["consumers"].as_array().map(|c| c.len()).unwrap_or(0), "usb": s["producers"].as_array().is_some_and(|p| p.iter().any(|p| p["url"].as_str().is_some_and(|u| u.starts_with("v4l2:")))) })).collect();
+    let usb: Vec<Value> = webcams(&common::hw::root()).into_iter().map(|(name, source)| json!({ "name": name, "source": source })).collect();
+    Ok(Json(json!({ "installed": true, "cameras": list, "usb": usb })))
 }
 #[derive(Deserialize)]
 struct Camera {
@@ -194,10 +215,17 @@ fn camera_name(n: &str) -> Result<(), E> {
 async fn add_camera(State(app): S, Json(b): Json<Camera>) -> R {
     camera_name(&b.name)?;
     // go2rtc also accepts exec: and ffmpeg: sources, which would run programs.
-    if !["rtsp://", "rtsps://", "http://", "https://", "onvif://"].iter().any(|p| b.source.starts_with(p)) || b.source.contains(['#', '\n']) {
+    let source = if let Some(dev) = b.source.strip_prefix("usb:") {
+        if !webcams(&common::hw::root()).iter().any(|w| w.1 == b.source) {
+            return Err(anyhow::anyhow!("That USB camera is not connected.").into());
+        }
+        format!("v4l2:device?video={dev}&input_format=mjpeg&video_size=1280x720")
+    } else if !["rtsp://", "rtsps://", "http://", "https://", "onvif://"].iter().any(|p| b.source.starts_with(p)) || b.source.contains(['#', '\n']) {
         return Err(anyhow::anyhow!("Use an rtsp://, http://, https:// or onvif:// address.").into());
-    }
-    let r = app.http.put(format!("{GO2RTC}/streams")).query(&[("name", &b.name), ("src", &b.source)]).send().await?;
+    } else {
+        b.source.clone()
+    };
+    let r = app.http.put(format!("{GO2RTC}/streams")).query(&[("name", &b.name), ("src", &source)]).send().await?;
     if !r.status().is_success() {
         return Err(anyhow::anyhow!("The camera service refused that address.").into());
     }
@@ -243,7 +271,8 @@ async fn inbox_clear(State(app): S) -> R {
     ok()
 }
 async fn notify_test(State(app): S) -> R {
-    crate::jobs::notify(&app, "test", "NuvoraOS test", "Notifications work.").await;
+    crate::jobs::push(&app, "test", "NuvoraOS test", "Notifications work.").await.map_err(|e| anyhow::anyhow!("The message was not accepted: {}", e.without_url()))?;
+    app.db.lock().execute("INSERT INTO inbox(time,kind,title,body) VALUES(?1,'test','NuvoraOS test','Notifications work.')", [crate::db::now()])?;
     ok()
 }
 
@@ -268,6 +297,27 @@ pub fn public_routes() -> Router<Arc<App>> {
 }
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    #[test]
+    fn only_usb_cameras_are_offered() {
+        let t = std::env::temp_dir().join(format!("nuvora-webcam-{}", std::process::id()));
+        let put = |real: &str, n: &str, index: &str, name: &str| {
+            let d = t.join("sys/devices").join(real).join(n);
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join("index"), format!("{index}\n")).unwrap();
+            std::fs::write(d.join("name"), format!("{name}\n")).unwrap();
+            std::fs::create_dir_all(t.join("sys/class/video4linux")).unwrap();
+            std::os::unix::fs::symlink(d, t.join("sys/class/video4linux").join(n)).unwrap();
+        };
+        put("platform/rkisp", "video0", "0", "rkisp_mainpath");
+        put("platform/usb1/1-1", "video1", "0", "HD Webcam");
+        put("platform/usb1/1-1", "video2", "1", "HD Webcam");
+        std::fs::create_dir_all(t.join("dev/v4l/by-id")).unwrap();
+        std::os::unix::fs::symlink("../../video1", t.join("dev/v4l/by-id/usb-Maker_HD-video-index0")).unwrap();
+        let w = super::webcams(&t);
+        std::fs::remove_dir_all(&t).unwrap();
+        assert_eq!(w, [("HD Webcam".to_string(), "usb:/dev/v4l/by-id/usb-Maker_HD-video-index0".to_string())]);
+    }
     #[test]
     fn plain_http_only_inside_the_network() {
         assert!(crate::cluster::private_host("http://192.168.1.4:80") && crate::cluster::private_host("http://nuvora.local"));

@@ -62,6 +62,17 @@ SSH accepts keys only, as user `admin`. Add your public key on the Security page
 3. Restore a backup on the Backups page. The current data is kept until the restore has worked.
 4. If the app was stopped for using too much memory, raise nothing yet: turn off another large app first. Immich, Home Assistant and the AI model are the largest.
 
+## The server says its passwords belong to another board
+
+You put the card in a different board. Open Security, enter the recovery key, and the apps start. Without the key, remove the affected apps and install them again; their files stay, but logins and tokens have to be made new.
+
+## Speakers or the voice assistant do not work
+
+1. Sound page: is sound on, and is the speaker listed? The board has no Bluetooth of its own, so pairing needs a USB adapter.
+2. If sound drops out with several Bluetooth speakers, use a second adapter and a hub with its own power supply.
+3. Speakers in a group are apart: play the test on the group and move the delay of the one that is early.
+4. The assistant does not react: check on the Sound page that the microphone level is not at zero, then use "Connect again" on the Home automation page.
+
 ## Asking for help
 
 System health, Tests has a report with addresses, names and secrets removed. Read it before you share it.

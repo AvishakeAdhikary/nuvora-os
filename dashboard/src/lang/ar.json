@@ -344,7 +344,6 @@
 "Dinner is ready": "العشاء جاهز",
 "Say it": "انطقه",
 "Cameras": "الكاميرات",
-"Network cameras through RTSP, ONVIF or HTTP. Pictures pass through this server and need a login.": "كاميرات شبكة عبر RTSP أو ONVIF أو HTTP. تمر الصور عبر هذا الخادم وتتطلب تسجيل الدخول.",
 "first.": "أولًا.",
 "Watch {0} live": "مشاهدة {0} مباشرة",
 "Latest picture from {0}": "أحدث صورة من {0}",
@@ -889,7 +888,6 @@
 "Opens indexer sites that insist on a real browser, for Prowlarr.": "يفتح مواقع المفهرسات التي تصر على متصفح حقيقي، لأجل Prowlarr.",
 "Each request starts a whole browser, which takes up to 900 MB and half a minute on this board. Some checks cannot be passed by any solver.": "يبدأ كل طلب متصفحًا كاملًا يستهلك حتى 900 م.ب ونصف دقيقة على هذه اللوحة. بعض الفحوص لا يستطيع أي برنامج اجتيازها.",
 "Home": "المنزل",
-"Live view of network cameras in the dashboard. Add them on the Cameras page.": "عرض مباشر لكاميرات الشبكة في لوحة التحكم. أضفها في صفحة الكاميرات.",
 "Home automation hub with its own Supervisor, app store, backups and voice assistant.": "مركز أتمتة منزلية مع Supervisor ومتجر تطبيقات ونسخ احتياطية ومساعد صوتي خاص به.",
 "Includes Docker, because Home Assistant's apps are containers. Docker is used by this app only and leaves with it. Home Assistant calls every system other than its own \"unsupported\" and will say so under Settings; apps, updates and backups work all the same.": "يتضمن Docker لأن تطبيقات Home Assistant حاويات. يستخدم Docker هذا التطبيق فقط ويُزال معه. يصف Home Assistant كل نظام غير نظامه بأنه \"unsupported\" وسيقول ذلك في الإعدادات؛ وتعمل التطبيقات والتحديثات والنسخ الاحتياطية كالمعتاد.",
 "Photos": "الصور",
@@ -983,5 +981,11 @@
 "unknown": "غير معروف",
 "Same as the browser": "مثل المتصفح",
 "{0} free": "المتاح {0}",
-"of {0}": "من {0}"
+"of {0}": "من {0}",
+"Live view of network and USB cameras in the dashboard. Add them on the Home automation page.": "عرض مباشر لكاميرات الشبكة وUSB في لوحة التحكم. أضفها في صفحة أتمتة المنزل.",
+"Network cameras through RTSP, ONVIF or HTTP, and USB cameras. Pictures pass through this server and need a login.": "كاميرات شبكة عبر RTSP أو ONVIF أو HTTP، وكاميرات USB. تمر الصور عبر هذا الخادم وتتطلب تسجيل الدخول.",
+"USB camera found: {0}": "عُثر على كاميرا USB: ‏{0}",
+"Use it": "استخدامها",
+"Bot token from @BotFather": "رمز البوت من ‎@BotFather",
+"Chat number": "رقم المحادثة"
 }
