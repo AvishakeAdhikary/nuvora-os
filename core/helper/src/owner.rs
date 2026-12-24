@@ -48,7 +48,8 @@ pub fn make(id: &str) -> Result<()> {
     if info["StartupWizardCompleted"] == true {
         return Ok(());
     }
-    must(&base, "/Startup/Configuration", &json!({ "UICulture": "en-US", "MetadataCountryCode": "US", "PreferredMetadataLanguage": "en" }))?;
+    // It answers "503" for a while after its database is ready.
+    until(|| must(&base, "/Startup/Configuration", &json!({ "UICulture": "en-US", "MetadataCountryCode": "US", "PreferredMetadataLanguage": "en" })).map(Some))?;
     // Reading the first user creates it.
     until(|| Ok((ask(&base, "/Startup/User", None)?.0 == 200).then_some(())))?;
     must(&base, "/Startup/User", &json!({ "Name": login["username"], "Password": login["password"] }))?;

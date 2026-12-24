@@ -2,7 +2,7 @@
 # Every app on the running test container: install, answer, login, back up, restore, off and on,
 # back after a restart of the system, remove. Also deployments, platform features and app updates.
 #   all-apps.sh BASE_URL STATE_FILE     (NuvoraOS must be set up already, see api.py basic)
-# Groups keep disk and memory use low enough for a small runner. npu-vision needs the board.
+# Groups keep disk and memory use low enough for a small runner.
 set -uo pipefail
 cd "$(dirname "$0")" || exit
 BASE=$1 STATE=$2 OUT=$(mktemp -d) bad=0
@@ -13,10 +13,21 @@ both() { # what "ids" "ids": two at a time
   for _ in $(seq $n); do wait -n || bad=1; done
   cat "$OUT"/*; rm -f "$OUT"/*
 }
+second() { # a second new NuvoraOS machine next to the first
+  export M=nuvora-two T=/var/tmp/nuvora-container2
+  sudo -E bash boot.sh up; local ip; ip=$(sudo -E bash boot.sh ip)
+  for _ in $(seq 60); do sudo test -s $T/data/nuvora/state/setup-code && curl -sf -m 2 "http://$ip/api/health" >/dev/null && break; sleep 1; done
+  SECOND="http://$ip,$(sudo cat $T/data/nuvora/state/setup-code)"; unset M T
+}
+unsecond() { M=nuvora-two T=/var/tmp/nuvora-container2 sudo -E bash boot.sh down; sudo rm -rf /var/tmp/nuvora-container2; }
 while IFS='|' read -r one two; do
   [ -n "$one" ] || continue
   both app "$one" "$two"
-  case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php";; esac
+  case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php"
+      t extras || bad=1; t vault aria2 || bad=1; second; t --second "$SECOND" cluster aria2 || bad=1; unsecond;;
+    npu-vision*) t cameras || bad=1;;
+    voice*) t sound || bad=1; t smart-speaker || bad=1; t hass-apps || bad=1;;
+    stalwart*) t mail || bad=1;; esac
   sudo bash boot.sh restart; sleep 5
   # The address can change with a restart.
   BASE=http://$(sudo bash boot.sh ip) || { echo "FAIL  no address after the restart"; exit 1; }
@@ -25,9 +36,11 @@ while IFS='|' read -r one two; do
   df -h / | tail -1
 done <<'G'
 caddy samba nfs aria2|go2rtc filex tailscale mosquitto
-adguard cloudflared syncthing qbittorrent|prowlarr radarr sonarr stalwart
+adguard cloudflared syncthing qbittorrent|prowlarr radarr sonarr flaresolverr
+stalwart|npu-vision
 jellyfin seerr ytptube|audiobookshelf node-red opencode vaultwarden
-homeassistant llama|n8n opentubex-sync fireshare minecraft
+voice|homeassistant
+llama|n8n opentubex-sync fireshare minecraft
 brightbean|romm
 immich|
 G
