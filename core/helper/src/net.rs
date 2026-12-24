@@ -72,7 +72,9 @@ pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16]) -> Result<String> {
         if matches!(w.port, 22 | 80) {
             bail!("port {} is used by this server", w.port);
         }
-        let _ = writeln!(o, "add rule inet nuvora_nat prerouting fib daddr type local {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
+        // The board's kernel has no nft_fib_inet, so `fib daddr type local` cannot be used. The server routes
+        // nothing else (the forward chain drops it), so packets sent to its network card are for itself.
+        let _ = writeln!(o, "add rule inet nuvora_nat prerouting meta nfproto ipv4 meta pkttype host {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
         let _ = writeln!(o, "add rule inet nuvora_nat postrouting ip daddr {to} {} dport {} ct status dnat masquerade", w.proto, w.to_port);
     }
     Ok(o)
@@ -197,6 +199,7 @@ mod tests {
         assert!(r.contains("owner tcp dport 443 accept"));
         assert!(r.contains("dport 8022 dnat ip to 192.168.1.9:22"));
         assert!(r.contains("app_tcp { 8096 }"));
+        assert!(!r.contains("fib "), "missing from the board's kernel");
     }
     #[test]
     fn firewall_rejects_injection_and_public_targets() {

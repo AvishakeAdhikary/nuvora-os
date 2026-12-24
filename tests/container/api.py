@@ -223,6 +223,11 @@ def platform():
         ok("sites: request log", any(x["path"] == "/hello.txt" for x in call("GET", "/api/sites/requests")[1]))
     ok("sites: configuration cannot be injected", call("PUT", "/api/sites", {"sites": [{"host": "a.test {\n}", "target": "port:80", "tls": "none"}]})[0] == 400)
     call("PUT", "/api/sites", {"sites": [], "email": ""}, timeout=120)
+    # A public Git repository
+    r = call("POST", "/api/deployments", {"name": "test-git", "runtime": "static", "port": 4120, "git": "https://github.com/octocat/Spoon-Knife.git"})
+    if job("git: deploy a public repository", r):
+        ok("git: answers", "Fork me" in get(f"http://{HOST}:4120/", tries=5)[1], get(f"http://{HOST}:4120/"))
+    call("DELETE", "/api/deployments/test-git", timeout=120)
     # Documents
     ok("documents: write", call("PUT", "/api/documents/test/one", {"a": 1})[0] == 200)
     ok("documents: read", call("GET", "/api/documents/test/one")[1] == {"a": 1})
@@ -267,6 +272,8 @@ def schedules():
     class H(http.server.BaseHTTPRequestHandler):
         def do_POST(s):
             got.append(s.rfile.read(int(s.headers["content-length"])).decode()); s.send_response(200); s.end_headers()
+        def do_GET(s):
+            s.send_response(200); s.end_headers(); s.wfile.write(b"behind the forward")
         def log_message(s, *_): pass
     w = http.server.HTTPServer(("", 0), H)
     threading.Thread(target=w.serve_forever, daemon=True).start()
@@ -279,6 +286,15 @@ def schedules():
         time.sleep(1)
     ok("notifications: a webhook receives the test message", got and "title" in got[0], got)
     call("POST", "/api/settings", {"notify": old if old.get("url") else {"kind": "webhook", "url": ""}})
+    # A port of the machine leads to a program on another one, and closes again
+    old_fw = call("GET", "/api/network")[1].get("firewall", {})
+    keep = {"rules": old_fw.get("rules", []), "forwards": []}
+    r = call("PUT", "/api/firewall", {**keep, "forwards": [{"proto": "tcp", "port": 8099, "to": me, "to_port": w.server_port}]})
+    ok("port forward: add", r[0] == 200, r[1])
+    ok("port forward: reaches the other machine", get(f"http://{HOST}:8099/", tries=5)[1] == "behind the forward", get(f"http://{HOST}:8099/"))
+    ok("port forward: public targets refused", call("PUT", "/api/firewall", {**keep, "forwards": [{"proto": "tcp", "port": 8099, "to": "8.8.8.8", "to_port": 53}]})[0] == 400)
+    call("PUT", "/api/firewall", keep)
+    ok("port forward: gone after removal", get(f"http://{HOST}:8099/")[0] == 0)
     # The magic packet is caught on this side of the network.
     p = subprocess.Popen(["sudo", "python3", "-c", "import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.setsockopt(1,6,1);s.bind(('',9));s.settimeout(20);print(s.recv(200).hex())"], stdout=subprocess.PIPE, text=True)
     time.sleep(2)

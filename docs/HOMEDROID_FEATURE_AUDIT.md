@@ -20,100 +20,100 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 
 | Feature | Class | Milestone | Status | Evidence |
 |---|---|---|---|---|
-| Web dashboard | C | M5 | Not started |  |
-| Dashboard themes, layouts, widgets, command palette | C | M5 | Not started |  |
-| Read-only viewer login | B | M4 | Not started |  |
-| Login, sessions, rate limits | B | M4 | Not started |  |
-| Module catalogue: install, remove, enable, logs, health | C | M4 | Not started |  |
-| Process supervisor with backoff | C | M2 | Not started |  |
-| Module start order | C | M6 | Not started |  |
-| Run container images without Docker | B | M6 | Not started |  |
-| App update checks and Update all | C | M6 | Not started |  |
-| Daily window for automatic app updates | C | M6 | Not started |  |
-| Homedroid self-update | C | M8 | Not started |  |
-| Install progress reporting | C | M4 | Not started |  |
-| Memory and CPU guidance per app | A | M6 | Not started |  |
-| Generated logins shown on demand | B | M6 | Not started |  |
-| First-run account gate | B | M6 | Not started |  |
-| Vitals: CPU, memory, temperature, storage, network | C | M4 | Not started |  |
-| Service logs, memory-only logs | C | M4 | Not started |  |
-| Redacted diagnostics report | B | M4 | Not started |  |
-| SSH and SFTP server | C | M2 | Not started |  |
-| Web terminal | C | M5 | Not started |  |
-| File browser with upload, ZIP, preview | C | M5 | Not started |  |
-| USB drives and SD cards as storage | C | M4 | Not started |  |
-| Direct Share browser-to-browser transfer | B | M6 | Not started |  |
-| Deploy web apps from Git, ZIP or CI | C | M6 | Not started |  |
-| Domains and path routes | C | M6 | Not started |  |
-| Request logs | C | M6 | Not started |  |
-| Static web hosting (Caddy) | C | M6 | Not started |  |
-| Dynamic DNS | C | M6 | Not started |  |
-| Firewall rules | C | M4 | Not started |  |
-| Port forwarding | B | M6 | Not started |  |
-| Network tools and discovery | C | M6 | Not started |  |
-| Wake-on-LAN | A | M6 | Not started |  |
-| Wi-Fi repeater | D | N/A | Not applicable |  |
-| Tailscale, Serve and Funnel, Headscale | C | M6 | Not started |  |
-| Cloudflare Tunnel | C | M6 | Not started |  |
-| Clusters of devices | C | M6 | Not started |  |
-| Scheduled backup and restore | C | M4 | Not started |  |
-| Local AI chat and OpenAI-compatible API | C | M6 | Not started |  |
-| Scheduled AI briefings | C | M6 | Not started |  |
-| MCP server for assistants | B | M6 | Not started |  |
-| SQLite browser | B | M6 | Not started |  |
-| JSON document store | B | M6 | Not started |  |
-| Mail setup wizard | C | M6 | Not started |  |
-| IP camera, motion clips, microphone | D | M6 | Not started |  |
-| All cameras | C | M6 | Not started |  |
-| Homedroid Desktop companion link | D | N/A | Not applicable |  |
-| MacroPads button deck | D | N/A | Not applicable |  |
-| Battery guard | D | N/A | Not applicable |  |
-| Infrared blaster | D | N/A | Not applicable |  |
-| Dock mode clock and screen saver | D | N/A | Not applicable |  |
-| Home-screen widgets | D | N/A | Not applicable |  |
-| App PIN and biometrics | D | N/A | Not applicable |  |
-| Native phone app screens | D | M5 | Not started |  |
-| Permission disclosures, Play Protect | D | N/A | Not applicable |  |
-| Translations | C | M5 | Not started |  |
-| Root: keep-alive | D | N/A | Not applicable |  |
-| Root: standard ports 80, 443, 53 | C | M6 | Not started |  |
-| Root: CPU power profile | C | M4 | Not started |  |
-| Root: scheduled reboot | C | M6 | Not started |  |
-| Root: chroot mode | D | N/A | Not applicable |  |
-| Start on boot | C | M2 | Not started |  |
-| Encrypted secret storage | C | M4 | Not started |  |
-| proot, Alpine and Android workarounds | D | N/A | Not applicable |  |
-| Cloudflare check solver for Prowlarr | E | M6 | Not started |  |
-| Automatic linking of the media apps | B | M6 | Not started |  |
-| FFmpeg hardware shim for Jellyfin | C | M6 | Not started |  |
-| Typed confirmation before deleting a library | A | M4 | Not started |  |
-| Benchmark tool | C | M7 | Not started |  |
-| Marketing website and promo | D | N/A | Not applicable |  |
-| Jellyfin | B | M6 | Not started |  |
-| Audiobookshelf | B | M6 | Not started |  |
-| qBittorrent | B | M6 | Not started |  |
-| aria2 | B | M6 | Not started |  |
-| Prowlarr | B | M6 | Not started |  |
-| Radarr | B | M6 | Not started |  |
-| Sonarr | B | M6 | Not started |  |
-| Jellyseerr (Seerr) | B | M6 | Not started |  |
-| Home Assistant | B | M6 | Not started |  |
-| Eclipse Mosquitto | B | M6 | Not started |  |
-| Immich | B | M6 | Not started |  |
-| AdGuard Home | B | M6 | Not started |  |
-| Stalwart mail server | B | M6 | Not started |  |
-| Syncthing | B | M6 | Not started |  |
-| Vaultwarden | B | M6 | Not started |  |
-| Minecraft (Paper) | B | M6 | Not started |  |
-| filex | B | M6 | Not started |  |
-| n8n | B | M6 | Not started |  |
-| Node-RED | B | M6 | Not started |  |
-| Romm | B | M6 | Not started |  |
-| Fireshare | B | M6 | Not started |  |
-| OpenTubeX Sync | B | M6 | Not started |  |
-| YTPTube | B | M6 | Not started |  |
-| opencode | B | M6 | Not started |  |
-| BrightBean Studio | B | M6 | Not started |  |
+| Web dashboard | C | M5 | PC-TESTED | Every page checked at 390 px and 1440 px; `tests/dashboard/flows.mjs`; nothing loads from the internet |
+| Dashboard themes, layouts, widgets, command palette | C | M5 | PC-TESTED, partial | Command palette and direct links work. No widget order, themes or layouts: there is one dark design |
+| Read-only viewer login | B | M4 | PC-TESTED | `flows.mjs` and Rust tests: a read-only account can neither change nor read administrative data |
+| Login, sessions, rate limits | B | M4 | PC-TESTED | `api.py basic`, Rust tests |
+| Module catalogue: install, remove, enable, logs, health | C | M4 | PC-TESTED | `all-apps.sh`: install, off and on, restart, remove |
+| Process supervisor with backoff | C | M2 | PC-TESTED | systemd restarts failed units; no failed units in `api.py basic` |
+| Module start order | C | M6 | PC-TESTED | Apps with several services (Immich, Romm) return after a restart |
+| Run container images without Docker | B | M6 | PC-TESTED | Image-based apps in `all-apps.sh` |
+| App update checks and Update all | C | M6 | PC-TESTED | `api.py app-update`: update, roll back, and a broken update keeps the old version |
+| Daily window for automatic app updates | C | M6 | PC-TESTED | `api.py schedules`: a scheduled app update runs by itself. Each app opts in |
+| Homedroid self-update | C | M8 | PC-TESTED | `tests/image/slots.sh` on a virtual disk. Not yet started on the board |
+| Install progress reporting | C | M4 | PC-TESTED | Every install in `all-apps.sh` is followed through the job list |
+| Memory and CPU guidance per app | A | M6 | PC-TESTED | Memory limits are set per app. The figures are not yet measured on the board |
+| Generated logins shown on demand | B | M6 | PC-TESTED | `api.py app`: generated logins shown on request, and logged |
+| First-run account gate | B | M6 | PC-TESTED, partial | Audiobookshelf and n8n get their owner account before opening. Jellyfin, Immich and Home Assistant let the first visitor create it, and say so |
+| Vitals: CPU, memory, temperature, storage, network | C | M4 | PC-TESTED | `api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board |
+| Service logs, memory-only logs | C | M4 | PC-TESTED, partial | Log pages work, size limited to 200 MB. No memory-only option |
+| Redacted diagnostics report | B | M4 | PC-TESTED | `api.py basic`; Rust test for removed secrets |
+| SSH and SFTP server | C | M2 | PC-TESTED, partial | Service, keys-only setting and key management tested. A login over the network is not in the automated tests |
+| Web terminal | C | M5 | PC-TESTED | `flows.mjs`: asks for the password, runs a command, off by default |
+| File browser with upload, ZIP, preview | C | M5 | PC-TESTED | `api.py basic`, `flows.mjs` |
+| USB drives and SD cards as storage | C | M4 | PC-TESTED, partial | `tests/image/drives.sh`: a virtual drive is erased, formatted, mounted and unmounted, and the system disk is refused. A real USB drive and SMART are UNVERIFIED |
+| Direct Share browser-to-browser transfer | B | M6 | PC-TESTED | `flows.mjs`: a file reaches a browser that has no account |
+| Deploy web apps from Git, ZIP or CI | C | M6 | PC-TESTED | `api.py deploy` for static, Node, Bun, Deno, Python, PHP and Go, with hooks; `api.py platform` for a public Git repository |
+| Domains and path routes | C | M6 | PC-TESTED | `api.py platform`: ports, host names, paths, HTTPS with the local certificate. Public certificates are UNVERIFIED |
+| Request logs | C | M6 | PC-TESTED | `api.py platform` |
+| Static web hosting (Caddy) | C | M6 | PC-TESTED | `api.py platform` |
+| Dynamic DNS | C | M6 | UNVERIFIED | Needs a DuckDNS or Cloudflare account |
+| Firewall rules | C | M4 | PC-TESTED | `api.py basic`: rules are accepted and checked. Not probed from another network |
+| Port forwarding | B | M6 | PC-TESTED | `api.py schedules`: traffic reaches another machine, public targets are refused |
+| Network tools and discovery | C | M6 | PC-TESTED, partial | DNS and ping are in the tests; the other tools were tried by hand |
+| Wake-on-LAN | A | M6 | PC-TESTED | `api.py schedules`: the correct packet arrives on the network. No computer has been woken |
+| Wi-Fi repeater | D | N/A | Not applicable | The board has no Wi-Fi |
+| Tailscale, Serve and Funnel, Headscale | C | M6 | PC-TESTED, partial | The service installs and runs. Signing in needs an account. Serve is a setting; Funnel is not offered |
+| Cloudflare Tunnel | C | M6 | UNVERIFIED | Installs and starts. A connection needs a Cloudflare account |
+| Clusters of devices | C | M6 | PC-TESTED, partial | `api.py schedules`: shows other machines' state. Managing them and moving apps between them is not done |
+| Scheduled backup and restore | C | M4 | PC-TESTED | `api.py app` for every app with data; `api.py schedules` for the daily run |
+| Local AI chat and OpenAI-compatible API | C | M6 | PC-TESTED | A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys) |
+| Scheduled AI briefings | C | M6 | PC-TESTED, partial | `api.py platform`: a health briefing reaches the inbox; `api.py schedules`: webhook. No mail source, no speech |
+| MCP server for assistants | B | M6 | PC-TESTED | `api.py platform`: reading and acting tokens, refusal, deletion |
+| SQLite browser | B | M6 | PC-TESTED | `api.py app`: reads app databases and refuses changes |
+| JSON document store | B | M6 | PC-TESTED | `api.py platform` |
+| Mail setup wizard | C | M6 | Not done | Stalwart has its own setup page. No wizard for DNS records and accounts in the dashboard |
+| IP camera, motion clips, microphone | D | M6 | Not applicable | The board has no camera or microphone. Network cameras go through go2rtc; motion clips and announcements are not done |
+| All cameras | C | M6 | UNVERIFIED | The page and camera list work (`api.py platform`); no camera has been connected |
+| Homedroid Desktop companion link | D | N/A | Not applicable | Needs the phone's camera and screen |
+| MacroPads button deck | D | N/A | Not applicable | Needs a touch screen |
+| Battery guard | D | N/A | Not applicable | The board has no battery. Nearest: a UPS with NUT, not included |
+| Infrared blaster | D | N/A | Not applicable | No infrared emitter |
+| Dock mode clock and screen saver | D | N/A | Not applicable | No screen |
+| Home-screen widgets | D | N/A | Not applicable | No phone home screen |
+| App PIN and biometrics | D | N/A | Not applicable | Covered by the dashboard login |
+| Native phone app screens | D | M5 | Not applicable | No phone screen |
+| Permission disclosures, Play Protect | D | N/A | Not applicable | Android permissions do not exist here |
+| Translations | C | M5 | Not done | English only |
+| Root: keep-alive | D | N/A | Not applicable | Linux does not stop services in the background |
+| Root: standard ports 80, 443, 53 | C | M6 | PC-TESTED | Caddy on 80 and 443 and AdGuard Home on 53 in `all-apps.sh` |
+| Root: CPU power profile | C | M4 | UNVERIFIED | Settings page; needs the board's clock driver |
+| Root: scheduled reboot | C | M6 | PC-TESTED | The timer was set and its restart carried out in the test copy |
+| Root: chroot mode | D | N/A | Not applicable | Apps already run natively |
+| Start on boot | C | M2 | PC-TESTED | `api.py after-reboot` for every app. Starting on the board is UNVERIFIED |
+| Encrypted secret storage | C | M4 | PC-TESTED, partial | Generated on the server, readable by root only. Not encrypted at rest |
+| proot, Alpine and Android workarounds | D | N/A | Not applicable | No PRoot or Alpine workarounds |
+| Cloudflare check solver for Prowlarr | E | M6 | BLOCKED | FlareSolverr needs a full Chromium, which is heavy for this board, and passing these checks breaks often. Use indexers that do not need it |
+| Automatic linking of the media apps | B | M6 | PC-TESTED | Prowlarr, Radarr, Sonarr, Seerr, qBittorrent and Jellyfin were connected in the test copy |
+| FFmpeg hardware shim for Jellyfin | C | M6 | UNVERIFIED | Jellyfin is set up for RKMPP. Needs the board; Jellyfin itself does not test this chip |
+| Typed confirmation before deleting a library | A | M4 | PC-TESTED | `api.py app`: data stays without the typed word |
+| Benchmark tool | C | M7 | UNVERIFIED | `benchmarks/bench.sh` ran through in the test copy. No measurements exist yet |
+| Marketing website and promo | D | N/A | Not applicable | HomeDroid's own website |
+| Jellyfin | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove. Hardware video is UNVERIFIED |
+| Audiobookshelf | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| qBittorrent | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| aria2 | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Prowlarr | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Radarr | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Sonarr | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Jellyseerr (Seerr) | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Home Assistant | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove. USB radios are UNVERIFIED |
+| Eclipse Mosquitto | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Immich | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| AdGuard Home | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Stalwart mail server | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Syncthing | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Vaultwarden | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Minecraft (Paper) | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| filex | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| n8n | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Node-RED | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Romm | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| Fireshare | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| OpenTubeX Sync | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| YTPTube | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| opencode | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
+| BrightBean Studio | B | M6 | PC-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
 
 ## Details
 
@@ -129,7 +129,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** Under 40 MB RAM target for the core
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Dashboard themes, layouts, widgets, command palette
 
@@ -143,7 +143,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Dashboard
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Read-only viewer login
 
@@ -157,7 +157,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Login, sessions, rate limits
 
@@ -171,7 +171,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Module catalogue: install, remove, enable, logs, health
 
@@ -185,7 +185,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd, nuvorad
 - **Hardware needs:** Depends on app
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Process supervisor with backoff
 
@@ -199,7 +199,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Module start order
 
@@ -213,7 +213,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Run container images without Docker
 
@@ -227,7 +227,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** skopeo, umoci
 - **Hardware needs:** Disk space per image
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### App update checks and Update all
 
@@ -241,7 +241,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** apt
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Daily window for automatic app updates
 
@@ -255,7 +255,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Homedroid self-update
 
@@ -269,7 +269,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** A/B slots
 - **Hardware needs:** Second root slot
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Install progress reporting
 
@@ -283,7 +283,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Memory and CPU guidance per app
 
@@ -297,7 +297,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** None
 - **Hardware needs:** None
 - **Class:** A (Directly reusable)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Generated logins shown on demand
 
@@ -311,7 +311,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### First-run account gate
 
@@ -325,7 +325,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Vitals: CPU, memory, temperature, storage, network
 
@@ -339,7 +339,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Kernel
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Service logs, memory-only logs
 
@@ -353,7 +353,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Redacted diagnostics report
 
@@ -367,7 +367,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvora-diag
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### SSH and SFTP server
 
@@ -381,7 +381,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** openssh-server
 - **Hardware needs:** About 10 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Web terminal
 
@@ -395,7 +395,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** xterm.js
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### File browser with upload, ZIP, preview
 
@@ -409,7 +409,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### USB drives and SD cards as storage
 
@@ -423,7 +423,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** util-linux
 - **Hardware needs:** USB 3.0 host port
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Direct Share browser-to-browser transfer
 
@@ -437,7 +437,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Deploy web apps from Git, ZIP or CI
 
@@ -451,7 +451,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** git, language runtimes
 - **Hardware needs:** Build RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Domains and path routes
 
@@ -465,7 +465,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Caddy
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Request logs
 
@@ -479,7 +479,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Caddy
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Static web hosting (Caddy)
 
@@ -493,7 +493,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Caddy
 - **Hardware needs:** 40-60 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Dynamic DNS
 
@@ -507,7 +507,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** None
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** UNVERIFIED
 
 ### Firewall rules
 
@@ -521,7 +521,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nftables
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Port forwarding
 
@@ -535,7 +535,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nftables
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Network tools and discovery
 
@@ -549,7 +549,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** iputils, nmap, iperf3
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Wake-on-LAN
 
@@ -563,7 +563,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** None
 - **Hardware needs:** Wired Ethernet
 - **Class:** A (Directly reusable)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Wi-Fi repeater
 
@@ -591,7 +591,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** tailscale
 - **Hardware needs:** 40-80 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Cloudflare Tunnel
 
@@ -605,7 +605,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** cloudflared
 - **Hardware needs:** 30-60 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** UNVERIFIED
 
 ### Clusters of devices
 
@@ -619,7 +619,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** rustls
 - **Hardware needs:** A second device
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### Scheduled backup and restore
 
@@ -633,7 +633,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** zstd
 - **Hardware needs:** Second drive advised
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Local AI chat and OpenAI-compatible API
 
@@ -647,7 +647,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** llama.cpp, librknnrt
 - **Hardware needs:** Model size plus 0.3-1 GB
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Scheduled AI briefings
 
@@ -661,7 +661,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** A model
 - **Hardware needs:** CPU time
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### MCP server for assistants
 
@@ -675,7 +675,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### SQLite browser
 
@@ -689,7 +689,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** rusqlite
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### JSON document store
 
@@ -703,7 +703,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** rusqlite
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Mail setup wizard
 
@@ -717,7 +717,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Stalwart
 - **Hardware needs:** 80-200 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** Not done
 
 ### IP camera, motion clips, microphone
 
@@ -731,7 +731,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** go2rtc, v4l2
 - **Hardware needs:** USB or CSI camera
 - **Class:** D (Hardware or Android dependent, not applicable)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** Not applicable
 
 ### All cameras
 
@@ -745,7 +745,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** go2rtc
 - **Hardware needs:** Cameras
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** UNVERIFIED
 
 ### Homedroid Desktop companion link
 
@@ -857,7 +857,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** None
 - **Hardware needs:** None
 - **Class:** D (Hardware or Android dependent, not applicable)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** Not applicable
 
 ### Permission disclosures, Play Protect
 
@@ -885,7 +885,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** None
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** Not done
 
 ### Root: keep-alive
 
@@ -913,7 +913,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Root: CPU power profile
 
@@ -927,7 +927,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Kernel
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** UNVERIFIED
 
 ### Root: scheduled reboot
 
@@ -941,7 +941,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Root: chroot mode
 
@@ -969,7 +969,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Encrypted secret storage
 
@@ -983,7 +983,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** systemd 252
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED, partial
 
 ### proot, Alpine and Android workarounds
 
@@ -1011,7 +1011,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** chromium
 - **Hardware needs:** 100-250 MB RAM
 - **Class:** E (Needs further research)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** BLOCKED
 
 ### Automatic linking of the media apps
 
@@ -1025,7 +1025,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** curl, jq
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### FFmpeg hardware shim for Jellyfin
 
@@ -1039,7 +1039,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** librockchip-mpp
 - **Hardware needs:** RK3566 VPU
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** UNVERIFIED
 
 ### Typed confirmation before deleting a library
 
@@ -1053,7 +1053,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** A (Directly reusable)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Benchmark tool
 
@@ -1067,7 +1067,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** Python
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** UNVERIFIED
 
 ### Marketing website and promo
 
@@ -1095,7 +1095,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** jellyfin repo
 - **Hardware needs:** 200-450 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Audiobookshelf
 
@@ -1109,7 +1109,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** About 120 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### qBittorrent
 
@@ -1123,7 +1123,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** apt
 - **Hardware needs:** 40-150 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### aria2
 
@@ -1137,7 +1137,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** apt
 - **Hardware needs:** 10-30 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Prowlarr
 
@@ -1151,7 +1151,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 150-200 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Radarr
 
@@ -1165,7 +1165,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 180-300 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Sonarr
 
@@ -1179,7 +1179,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 200-300 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Jellyseerr (Seerr)
 
@@ -1193,7 +1193,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 190-300 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Home Assistant
 
@@ -1207,7 +1207,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 300-500 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Eclipse Mosquitto
 
@@ -1221,7 +1221,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** apt
 - **Hardware needs:** 5-15 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Immich
 
@@ -1235,7 +1235,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 0.8-1.5 GB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### AdGuard Home
 
@@ -1249,7 +1249,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 40-100 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Stalwart mail server
 
@@ -1263,7 +1263,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 80-200 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Syncthing
 
@@ -1277,7 +1277,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** apt
 - **Hardware needs:** 40-150 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Vaultwarden
 
@@ -1291,7 +1291,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 30-90 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Minecraft (Paper)
 
@@ -1305,7 +1305,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 1 GB heap or more
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### filex
 
@@ -1319,7 +1319,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 70-200 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### n8n
 
@@ -1333,7 +1333,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 400-650 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Node-RED
 
@@ -1347,7 +1347,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 110-150 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Romm
 
@@ -1361,7 +1361,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 450-800 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Fireshare
 
@@ -1375,7 +1375,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 200-400 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### OpenTubeX Sync
 
@@ -1389,7 +1389,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 20-40 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### YTPTube
 
@@ -1403,7 +1403,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** 135-400 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### opencode
 
@@ -1417,7 +1417,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 340-600 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### BrightBean Studio
 
@@ -1431,4 +1431,4 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** apt, pypi
 - **Hardware needs:** 220-450 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
