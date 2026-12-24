@@ -18,6 +18,8 @@ while IFS='|' read -r one two; do
   both app "$one" "$two"
   case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php";; esac
   sudo bash boot.sh restart; sleep 5
+  # The address can change with a restart.
+  BASE=http://$(sudo bash boot.sh ip) || { echo "FAIL  no address after the restart"; exit 1; }
   t after-reboot $one $two || bad=1
   both remove "$one" "$two"
   df -h / | tail -1
