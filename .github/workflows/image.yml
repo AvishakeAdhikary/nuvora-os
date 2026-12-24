@@ -66,7 +66,7 @@ jobs:
         run: sudo bash tests/image/slots.sh out/bin/nuvora-helper
       - name: Erase, mount and unmount a virtual drive
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq exfatprogs btrfs-progs "linux-modules-extra-$(uname -r)" >/dev/null || true
+          sudo apt-get update -qq && sudo apt-get install -y -qq exfatprogs btrfs-progs >/dev/null
           sudo bash tests/image/drives.sh out/bin/nuvora-helper || [ $? = 3 ]
       - name: Boot the system in a container and test the API
         run: |
@@ -95,5 +95,6 @@ jobs:
             out/*.update
             out/SHA256SUMS
             out/packages.txt
+            out/bin/nuvora-diag
           compression-level: 0
           retention-days: 14
