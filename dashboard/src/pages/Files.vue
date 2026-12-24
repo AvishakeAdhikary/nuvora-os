@@ -59,7 +59,7 @@ const one = computed(() => marked.value.size === 1 && rows.value.find((e) => mar
       <Meter v-if="sending" :label="`Uploading ${sending.name}`" :value="sending.share * 100" :warn="101" :text="Math.round(sending.share * 100) + '%'" />
       <div v-if="marked.size" class="row bar"><span class="dim small">{{ marked.size }} selected</span><button v-if="one" class="btn" @click="rename(one)">Move or rename</button><a v-if="one" class="btn" :href="one.dir ? `/api/files/zip?path=${enc(full(one))}` : url(one, true)">Download{{ one.dir ? " as ZIP" : "" }}</a><button class="btn danger" @click="remove">Delete</button></div>
       <ul class="list"><li v-for="e in rows" :key="e.path || e.name"><label class="tick"><input type="checkbox" :checked="marked.has(e.name)" :disabled="!!found" :aria-label="`Select ${e.name}`" @change="mark(e)" /></label>
-        <button class="name grow" @click="open(e)"><Folder v-if="e.dir" /><FileIcon v-else /><span class="break">{{ e.path || e.name }}</span></button><span class="small dim num hide-s">{{ when(e.time) }}</span><span class="small dim num size">{{ e.dir ? "" : bytes(e.size) }}</span></li></ul>
+        <button class="name grow" translate="no" @click="open(e)"><Folder v-if="e.dir" /><FileIcon v-else /><span class="break">{{ e.path || e.name }}</span></button><span class="small dim num hide-s">{{ when(e.time) }}</span><span class="small dim num size">{{ e.dir ? "" : bytes(e.size) }}</span></li></ul>
       <p v-if="data && !rows.length" class="empty">{{ found ? "Nothing matches." : "This folder is empty. Drop files here to upload them." }}</p>
     </Panel>
     <Modal v-if="view" :title="view.e.name" wide @close="view = null"><img v-if="view.k === 'img'" :src="url(view.e)" :alt="view.e.name" /><video v-else-if="view.k === 'video'" :src="url(view.e)" controls autoplay /><audio v-else-if="view.k === 'audio'" :src="url(view.e)" controls autoplay /><pre v-else class="out">{{ view.text }}</pre><a class="btn" :href="url(view.e, true)">Download</a></Modal>
@@ -67,8 +67,8 @@ const one = computed(() => marked.value.size === 1 && rows.value.find((e) => mar
 </template>
 <style scoped>
 .bar { margin-bottom: 0.9rem; } .over { border-color: var(--signal); } form { width: 13rem; }
-.name { display: flex; align-items: center; gap: 0.7rem; min-height: 2.5rem; min-width: 60%; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; } .name:hover { color: var(--signal-pale); } .name svg { flex: none; width: 1.1rem; color: var(--muted-foreground); }
-.list > li { padding: 0.2rem 0; flex-wrap: nowrap; } .size { width: 5rem; text-align: right; } .tick { display: grid; place-items: center; min-height: 2.5rem; }
+.name { display: flex; align-items: center; gap: 0.7rem; min-height: 2.5rem; min-width: 60%; padding: 0; background: none; border: 0; color: inherit; font: inherit; text-align: start; cursor: pointer; } .name:hover { color: var(--signal-pale); } .name svg { flex: none; width: 1.1rem; color: var(--muted-foreground); }
+.list > li { padding: 0.2rem 0; flex-wrap: nowrap; } .size { width: 5rem; text-align: end; } .tick { display: grid; place-items: center; min-height: 2.5rem; }
 .tick input { width: 1.2rem; height: 1.2rem; border-radius: 5px; } .tick input::after { display: none; } .tick input:checked { box-shadow: inset 0 0 0 3px var(--background-elevated); }
 img, video { max-width: 100%; max-height: 70vh; margin: auto; } audio { width: 100%; }
 @media (max-width: 640px) { form { width: 100%; order: 5; } }

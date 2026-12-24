@@ -1,3 +1,4 @@
+import { locale } from "./i18n.js";
 export const none = "not available";
 export function bytes(n, digits = 1) {
   if (n == null) return none;
@@ -16,8 +17,8 @@ export function span(s) {
 }
 /** Times are in seconds unless they are too large for that. */
 export const date = (t) => new Date(t > 1e11 ? t : t * 1000);
-export const when = (t) => (t ? date(t).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never");
-export const clock = (t) => date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export const when = (t) => (t ? date(t).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "never");
+export const clock = (t) => date(t).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 export function ago(t) {
   if (!t) return "never";
   const s = (Date.now() - date(t)) / 1000;

@@ -77,21 +77,21 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
 </template>
 <style scoped>
 .wait { display: grid; place-items: center; min-height: 100dvh; padding: 2rem; color: var(--muted-foreground); text-align: center; }
-.skip { position: fixed; left: 1rem; top: -4rem; z-index: 50; background: var(--popover); padding: 0.7rem 1rem; border-radius: 9px; } .skip:focus { top: 0.6rem; }
+.skip { position: fixed; inset-inline-start: 1rem; top: -4rem; z-index: 50; background: var(--popover); padding: 0.7rem 1rem; border-radius: 9px; } .skip:focus { top: 0.6rem; }
 .bar { position: fixed; inset: 0 0 auto; z-index: 20; height: 3.5rem; display: flex; align-items: center; gap: 0.35rem; padding: 0 0.9rem; background: color-mix(in oklch, var(--background), transparent 18%); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
 .logo { font: 600 0.98rem/1 var(--mono); text-decoration: none; padding: 0.8rem 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .logo b { color: var(--signal); }
-.logo i { display: inline-block; width: 0.5em; height: 1.05em; margin-left: 0.2em; vertical-align: -0.17em; background: var(--signal); animation: caret 1.06s steps(1) infinite; } @keyframes caret { 50% { opacity: 0; } }
+.logo i { display: inline-block; width: 0.5em; height: 1.05em; margin-inline-start: 0.2em; vertical-align: -0.17em; background: var(--signal); animation: caret 1.06s steps(1) infinite; } @keyframes caret { 50% { opacity: 0; } }
 .spin { animation: spin 1.4s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
-.jobs { position: fixed; right: 0.9rem; top: 4rem; z-index: 20; width: min(24rem, calc(100vw - 1.8rem)); display: grid; gap: 1rem; background: var(--popover); }
+.jobs { position: fixed; inset-inline-end: 0.9rem; top: 4rem; z-index: 20; width: min(24rem, calc(100vw - 1.8rem)); display: grid; gap: 1rem; background: var(--popover); }
 .shell { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); padding-top: 3.5rem; }
-nav { position: sticky; top: 3.5rem; height: calc(100dvh - 3.5rem); overflow-y: auto; padding: 1rem 0.7rem 2rem; border-right: 1px solid var(--border); scrollbar-width: thin; }
+nav { position: sticky; top: 3.5rem; height: calc(100dvh - 3.5rem); overflow-y: auto; padding: 1rem 0.7rem 2rem; border-inline-end: 1px solid var(--border); scrollbar-width: thin; }
 nav .hud { display: block; padding: 1.1rem 0.75rem 0.4rem; }
 nav a { display: flex; align-items: center; gap: 0.7rem; min-height: 2.35rem; padding: 0 0.75rem; border-radius: 9px; font: 450 0.86rem/1.2 var(--mono); color: var(--muted-foreground); text-decoration: none; }
 nav a:hover { color: var(--foreground); background: var(--muted); } nav a.on { color: var(--foreground); background: var(--muted); box-shadow: inset 2px 0 var(--signal); } nav svg, .palette svg { width: 1.05rem; height: 1.05rem; flex: none; }
 main { padding: 1.6rem clamp(0.9rem, 3vw, 2.2rem) 5rem; min-width: 0; max-width: 88rem; outline: 0; }
 .menu { display: none; }
 .palette { padding: 0.8rem; margin-top: 12vh; } .palette ul { margin-top: 0.6rem; } .palette li { border: 0; padding: 0; } .palette button { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 2.6rem; padding: 0 0.8rem; font: 450 0.9rem var(--mono); color: var(--muted-foreground); background: none; border: 0; border-radius: 9px; cursor: pointer; } .palette button.on { background: var(--muted); color: var(--foreground); }
-.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .toasts { position: fixed; z-index: 60; right: 0.9rem; bottom: 0.9rem; display: grid; gap: 0.5rem; width: min(26rem, calc(100vw - 1.8rem)); pointer-events: none; } .toasts .panel { background: var(--popover); padding: 0.8rem; font-size: 0.88rem; display: flex; gap: 0.7rem; align-items: center; }
+.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .toasts { position: fixed; z-index: 60; inset-inline-end: 0.9rem; bottom: 0.9rem; display: grid; gap: 0.5rem; width: min(26rem, calc(100vw - 1.8rem)); pointer-events: none; } .toasts .panel { background: var(--popover); padding: 0.8rem; font-size: 0.88rem; display: flex; gap: 0.7rem; align-items: center; }
 @media (max-width: 960px) {
   .shell { grid-template-columns: minmax(0, 1fr); } .menu { display: inline-flex; }
   nav { display: none; position: fixed; inset: 3.5rem 0 0; z-index: 15; height: auto; background: var(--background); border: 0; } nav.open { display: block; } nav a { min-height: 2.8rem; }
