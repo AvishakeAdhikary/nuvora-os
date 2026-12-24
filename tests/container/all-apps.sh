@@ -3,6 +3,7 @@
 # back after a restart of the system, remove. Also deployments, platform features and app updates.
 #   all-apps.sh BASE_URL STATE_FILE     (NuvoraOS must be set up already, see api.py basic)
 # Groups keep disk and memory use low enough for a small runner.
+# shellcheck disable=SC2086 # lists of app names are split on purpose
 set -uo pipefail
 cd "$(dirname "$0")" || exit
 BASE=$1 STATE=$2 OUT=$(mktemp -d) bad=0
@@ -20,7 +21,8 @@ second() { # a second new NuvoraOS machine next to the first
   SECOND="http://$ip,$(sudo cat $T/data/nuvora/state/setup-code)"; unset M T
 }
 unsecond() { M=nuvora-two T=/var/tmp/nuvora-container2 sudo -E bash boot.sh down; sudo rm -rf /var/tmp/nuvora-container2; }
-while IFS='|' read -r one two; do
+# The list comes in on its own channel, so that no command in the loop can swallow a part of it.
+while IFS='|' read -r -u 3 one two; do
   [ -n "$one" ] || continue
   both app "$one" "$two"
   case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php"
@@ -33,7 +35,7 @@ while IFS='|' read -r one two; do
   t after-reboot $one $two || bad=1
   both remove "$one" "$two"
   df -h / | tail -1
-done <<'G'
+done 3<<'G'
 caddy samba nfs aria2|go2rtc filex tailscale mosquitto
 adguard cloudflared syncthing qbittorrent|prowlarr radarr sonarr flaresolverr
 stalwart|npu-vision

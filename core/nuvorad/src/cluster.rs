@@ -123,6 +123,18 @@ impl Side {
     async fn app(&self, id: &str) -> Result<Value> {
         self.ask(Method::GET, "apps", None).await?.as_array().into_iter().flatten().find(|a| a["id"] == id).cloned().with_context(|| format!("{} does not know this app", self.name))
     }
+    /// Wait for work on the app that is still going on there, such as a restart. Jobs that change an app carry its id.
+    async fn idle(&self, h: &crate::jobs::Handle, id: &str) -> Result<()> {
+        for _ in 0..300 {
+            let jobs = self.ask(Method::GET, "jobs", None).await?;
+            if !jobs.as_array().into_iter().flatten().any(|j| j["subject"] == id && j["state"] == "running") {
+                return Ok(());
+            }
+            h.say(&format!("Waiting for other work on {}", self.name), None);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+        bail!("{} is still busy with this app. Try again later", self.name)
+    }
     /// Start a job there and wait for its end.
     async fn job(&self, h: &crate::jobs::Handle, path: &str, body: Value) -> Result<Value> {
         let id = self.ask(Method::POST, path, Some(body)).await?["job"].clone();
@@ -149,6 +161,8 @@ impl Side {
     }
 }
 async fn transfer(h: &crate::jobs::Handle, from: &Side, to: &Side, id: &str) -> Result<Value> {
+    from.idle(h, id).await?;
+    to.idle(h, id).await?;
     let (a, b) = (from.app(id).await?, to.app(id).await?);
     if a["installed"].is_null() {
         bail!("the app is not installed on {}", from.name);
@@ -173,6 +187,7 @@ async fn transfer(h: &crate::jobs::Handle, from: &Side, to: &Side, id: &str) -> 
     }
     to.job(h, "backups/restore", json!({ "id": id, "file": v["file"] })).await.context("the app still runs where it was")?;
     // Two copies of an app must not run side by side. The old data stays until the owner removes it.
+    from.idle(h, id).await?;
     from.job(h, &format!("apps/{id}/disable"), json!({})).await?;
     Ok(json!({ "from": from.name, "to": to.name }))
 }

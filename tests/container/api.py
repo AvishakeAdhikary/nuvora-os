@@ -260,7 +260,6 @@ def cluster(i):
         ok(f"cluster: {i} is off here", app(i)["state"] == "stopped" and not app(i)["installed"]["enabled"])
         ok(f"cluster: {i} has the same login there", two("POST", f"/api/apps/{i}/login", {}, c)[1] == login and len(login.get("password", "")) > 8, "different")
         ok("cluster: restart it from here", call("POST", f"/api/cluster/two/node/apps/{i}/restart")[0] == 200)
-        time.sleep(5)
         r = wait_job(call("POST", "/api/cluster-move", {"id": i, "from": "two", "to": ""}))
         ok("cluster: an app that is still here is not replaced", r["state"] == "failed" and "already installed" in r["message"], r)
         remove(i)
