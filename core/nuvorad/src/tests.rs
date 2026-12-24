@@ -27,6 +27,7 @@ impl T {
     fn new(host: u8) -> T {
         dir();
         let f = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        common::seal::set_key([7; 32]);
         let a = build(db::Db::open(&f).unwrap()).unwrap();
         T(router(a), host)
     }

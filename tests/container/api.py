@@ -16,6 +16,7 @@ p.add_argument("--base", required=True)
 p.add_argument("--state", required=True, help="keeps the session cookie between calls")
 p.add_argument("--code", default="")
 p.add_argument("--shell", default="", help="command that runs one shell line as root on the machine under test")
+p.add_argument("--second", default="", help="address,setup code of another new NuvoraOS machine, for the cluster test")
 p.add_argument("what")
 p.add_argument("ids", nargs="*")
 a = p.parse_args()
@@ -233,6 +234,118 @@ def extras():
     call("POST", "/api/settings", {"tuning": t})
     sh("logger nuvora-card-test; sleep 1; journalctl --sync")
     ok("log: back on the card", sh("grep -rl nuvora-card-test /var/log/journal | wc -l").strip() != "0")
+
+def cluster(i):
+    """Manages a second machine from the first, and moves an installed app there and back with its data."""
+    url, code = a.second.split(",")
+    def two(method, path, body=None, auth={}):
+        r = urllib.request.Request(url + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json", **auth}, method=method)
+        try:
+            with urllib.request.urlopen(r, timeout=60) as f: return f.status, json.loads(f.read()), f.headers
+        except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b"null"), e.headers
+    r = two("POST", "/api/setup", {"code": code, "name": "owner", "password": "second password"})
+    if r[0] != 200: r = two("POST", "/api/login", {"name": "owner", "password": "second password"})
+    if not ok("cluster: the second machine is set up", r[0] == 200, r): return
+    c = {"Cookie": r[2]["Set-Cookie"].split(";")[0]}
+    t = {s: two("POST", "/api/tokens", {"name": s, "scope": s}, c)[1]["token"] for s in ("read", "admin")}
+    ok("cluster: add with a reading token", call("POST", "/api/cluster", {"name": "two", "url": url, "token": t["read"]})[0] == 200)
+    ok("cluster: a reading token cannot manage", not call("GET", "/api/cluster")[1][0]["manage"] and call("POST", "/api/cluster/two/node/apps/update-all")[0] == 502)
+    ok("cluster: add with an admin token", call("POST", "/api/cluster", {"name": "two", "url": url, "token": t["admin"]})[0] == 200 and call("GET", "/api/cluster")[1][0]["manage"])
+    ok("cluster: other addresses are not passed on", call("GET", "/api/cluster/two/node/accounts")[0] == 404 and call("POST", f"/api/cluster/two/node/apps/{i}/login")[0] == 404)
+    login = call("POST", f"/api/apps/{i}/login")[1]
+    before = sh(f"find /data/apps/{i}/data -type f | wc -l")
+    far = lambda: next(x for x in call("GET", "/api/cluster/two/node/apps")[1] if x["id"] == i)
+    if job(f"cluster: move {i} to the second machine", call("POST", "/api/cluster-move", {"id": i, "from": "", "to": "two"})):
+        ok(f"cluster: {i} runs there", far()["state"] == "running", far())
+        ok(f"cluster: {i} is off here", app(i)["state"] == "stopped" and not app(i)["installed"]["enabled"])
+        ok(f"cluster: {i} has the same login there", two("POST", f"/api/apps/{i}/login", {}, c)[1] == login and len(login.get("password", "")) > 8, "different")
+        ok("cluster: restart it from here", call("POST", f"/api/cluster/two/node/apps/{i}/restart")[0] == 200)
+        time.sleep(5)
+        r = wait_job(call("POST", "/api/cluster-move", {"id": i, "from": "two", "to": ""}))
+        ok("cluster: an app that is still here is not replaced", r["state"] == "failed" and "already installed" in r["message"], r)
+        remove(i)
+        if job(f"cluster: move {i} back", call("POST", "/api/cluster-move", {"id": i, "from": "two", "to": ""})):
+            wait_running(i, "after moving back")
+            ok(f"cluster: {i} has the same login and files", call("POST", f"/api/apps/{i}/login")[1] == login and int(sh(f"find /data/apps/{i}/data -type f | wc -l")) >= int(before) * 0.8, before)
+            ok(f"cluster: {i} is off there", far()["state"] == "stopped", far())
+    ok("cluster: no temporary token is left", not any(x["name"] == "moving an app" for x in call("GET", "/api/accounts")[1]["tokens"]))
+    call("DELETE", "/api/cluster/two")
+
+def vault(i):
+    """Stored passwords are encrypted for this board, and the recovery key opens them on another one."""
+    login = call("POST", f"/api/apps/{i}/login")[1]["password"]
+    call("PUT", "/api/ai/providers", [])
+    ok("passwords: files on the card are encrypted", sh(f"cat /data/nuvora/secrets/{i}/*").startswith("sealed:1:") and login not in sh(f"cat /data/nuvora/secrets/{i}/*"))
+    ok("passwords: the API service cannot read the main key", sh("su nuvora -s /bin/sh -c 'cat /data/nuvora/vault.json' 2>&1; ls -l /run/nuvora/key").count("denied") == 1)
+    key = call("POST", "/api/vault/key")[1]["key"]
+    ok("passwords: recovery key", len(key) == 71, len(key))
+    def board(serial):
+        sh(f"mkdir -p /run/systemd/system/nuvora-helper.service.d; echo {serial} > /run/test-serial; printf '[Service]\\nEnvironment=NUVORA_BOARD_SERIAL=/run/test-serial\\n' > /run/systemd/system/nuvora-helper.service.d/test.conf; systemctl daemon-reload; rm -f /run/nuvora/key; systemctl restart nuvora-helper; systemctl restart nuvorad")
+        up()
+    def up():
+        for _ in range(30):
+            try:
+                if call("GET", "/api/health")[0] == 200: return
+            except OSError: pass
+            time.sleep(1)
+    board("other-board-1")
+    ok("passwords: locked on another board", call("GET", "/api/vault")[1]["locked"] and call("POST", f"/api/apps/{i}/login")[0] >= 400, call("GET", "/api/vault"))
+    ok("passwords: the dashboard says so", any(x["page"] == "security" for x in call("GET", "/api/alerts")[1]))
+    ok("passwords: a wrong key is refused", call("POST", "/api/vault/recover", {"key": "ab" * 32})[0] == 400)
+    r = call("POST", "/api/vault/recover", {"key": key}); time.sleep(2); up()
+    ok("passwords: the recovery key opens them", r[0] == 200 and not call("GET", "/api/vault")[1]["locked"] and call("POST", f"/api/apps/{i}/login")[1].get("password") == login, r[1])
+    sh("systemctl restart nuvora-helper; systemctl restart nuvorad"); up()
+    ok("passwords: still open after a restart", not call("GET", "/api/vault")[1]["locked"])
+    ok("passwords: a new recovery key is not needed", call("POST", "/api/vault/key")[1]["key"] == key)
+    sh("rm -r /run/systemd/system/nuvora-helper.service.d; systemctl daemon-reload; systemctl restart nuvora-helper; systemctl restart nuvorad"); up()
+    call("POST", "/api/vault/recover", {"key": key}); time.sleep(2); up()
+    wait_running(i, "with its passwords")
+
+def mail():
+    """Sets the mail server up for a test domain, sends a message, and takes over the web server's certificate."""
+    import imaplib, smtplib
+    act = lambda **k: call("POST", "/api/mail", k, timeout=90)
+    if app("stalwart")["installed"]: remove("stalwart")
+    if not job("mail server: install", call("POST", "/api/apps/stalwart/install", {"settings": SETTINGS})): return
+    ok("mail server: a wrong domain is refused", wait_job(act(do="setup", domain="x y", host="mail.x"))["state"] == "failed")
+    if not job("mail server: set up a domain", act(do="setup", domain="nuvora.test", host="mail.nuvora.test")): return
+    ok("mail server: set up only once", wait_job(act(do="setup", domain="other.test", host="mail.other.test"))["state"] == "failed")
+    pw = {n: act(do="add", address=n, name=n.title())[1].get("password", "") for n in ("ann", "bob")}
+    ok("mail server: two mailboxes", all(len(p) >= 20 for p in pw.values()))
+    m = call("GET", "/api/mail")[1]
+    ok("mail server: mailboxes and records are listed", {"ann@nuvora.test", "bob@nuvora.test"} <= {b["address"] for b in m["mailboxes"]} and all(x in m["zone"] for x in ("_domainkey", "v=spf1", "_dmarc", " MX ")), m)
+    c = ssl.create_default_context(); c.check_hostname = False; c.verify_mode = ssl.CERT_NONE
+    def send():
+        with smtplib.SMTP_SSL(HOST, 465, timeout=30, context=c) as s:
+            s.login("ann@nuvora.test", pw["ann"]); s.sendmail("ann@nuvora.test", ["bob@nuvora.test"], "From: ann@nuvora.test\r\nTo: bob@nuvora.test\r\nSubject: from ann\r\n\r\nhello\r\n")
+    def read(p):
+        i = imaplib.IMAP4_SSL(HOST, 993, ssl_context=c, timeout=30); i.login("bob@nuvora.test", p); i.select("INBOX", True)
+        for _ in range(20):
+            n = i.search(None, "ALL")[1][0].split()
+            if n: return i.fetch(n[-1], "(BODY[])")[1][0][1].decode()
+            time.sleep(1); i.noop()
+        return ""
+    send(); t = read(pw["bob"])
+    ok("mail server: a message arrives, signed", "from ann" in t and "nuvora.test" in t, t[:800])
+    b = next(b for b in m["mailboxes"] if b["address"] == "bob@nuvora.test")
+    new = act(do="password", id=b["id"])[1].get("password")
+    try: read(pw["bob"]); old = True
+    except imaplib.IMAP4.error: old = False
+    ok("mail server: new password", new and not old and "from ann" in read(new))
+    d = call("GET", "/api/mail/dns", timeout=90)[1]
+    ok("mail server: the check finds missing records", len(d["records"]) > 5 and not any(r["ok"] for r in d["records"]) and any(r["needed"] for r in d["records"]), d)
+    ok("mail server: ports of the web server stay free", not any(x in sh("ss -ltnp | grep stalwart") for x in (":443 ", ":8080 ", ":80 ")))
+    if not app("caddy")["installed"]: job("mail server: install the web server", call("POST", "/api/apps/caddy/install", {"settings": SETTINGS}))
+    call("PUT", "/api/sites", {"sites": [{"host": "mail.nuvora.test", "target": "port:8825", "tls": "internal"}], "email": ""}, timeout=120)
+    for _ in range(20):
+        r = act(do="certificate")
+        if r[0] == 200: break
+        time.sleep(1)
+    seen = subprocess.run(["openssl", "s_client", "-connect", f"{HOST}:993", "-servername", "mail.nuvora.test", "-showcerts"], input="", capture_output=True, text=True, timeout=30).stdout
+    ok("mail server: uses the web server's certificate", r[0] == 200 and "Caddy Local Authority" in seen, (r[1], seen[:400]))
+    ok("mail server: administrator stays", act(do="remove", id=next(b["id"] for b in m["mailboxes"] if b["admin"]))[0] == 400)
+    ok("mail server: delete a mailbox", act(do="remove", id=b["id"])[0] == 200 and "bob@nuvora.test" not in str(call("GET", "/api/mail")[1]["mailboxes"]))
+    call("PUT", "/api/sites", {"sites": [], "email": ""}, timeout=120)
 
 def wait_running(i, when, limit=180):
     port = None
@@ -460,6 +573,7 @@ def sound():
     time.sleep(2)  # a new output first gets the volume it had last time
     names = [o["name"] for o in st()["outputs"]]
     ok("sound: outputs are listed", {"test_a", "test_b"} <= set(names), names)
+    audio(do="test", name="test_a", seconds=1); time.sleep(2)  # an output reports a new volume once it has played something
     ok("sound: volume", audio(do="volume", name="test_a", percent=70, muted=False)[0] == 200 and next(o for o in st()["outputs"] if o["name"] == "test_a")["volume"] == 70, st())
     audio(do="volume", name="test_a", percent=100, muted=False); audio(do="volume", name="test_b", percent=100, muted=False)
     ok("sound: unknown output refused", audio(do="volume", name="nothing", percent=5, muted=False)[0] == 400)
@@ -576,6 +690,8 @@ if a.what == "basic":
     basic()
 elif a.what == "platform":
     platform()
+elif a.what == "mail":
+    mail()
 elif a.what == "cameras":
     cameras()
 elif a.what == "extras":
@@ -590,6 +706,6 @@ elif a.what == "schedules":
     schedules()
 else:
     for i in a.ids:
-        {"app": test_app, "after-reboot": lambda i: wait_running(i, "after a restart of the system"), "remove": remove, "deploy": deploy, "app-update": update}[a.what](i)
+        {"app": test_app, "after-reboot": lambda i: wait_running(i, "after a restart of the system"), "remove": remove, "cluster": cluster, "vault": vault, "deploy": deploy, "app-update": update}[a.what](i)
 print(f"{len(failed)} failed" if failed else "all passed")
 sys.exit(bool(failed))

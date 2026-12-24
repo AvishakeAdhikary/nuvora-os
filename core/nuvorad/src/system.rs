@@ -164,6 +164,9 @@ async fn shares(Json(b): Json<Shares>) -> R {
 pub async fn alerts(app: &App) -> Vec<Value> {
     let mut a = vec![];
     let mut add = |level: &str, title: String, page: &str| a.push(json!({ "level": level, "title": title, "page": page }));
+    if !common::seal::ready() {
+        add("bad", "The stored passwords belong to another board. Enter the recovery key.".into(), "security");
+    }
     let hot = hw::temperatures().into_iter().max_by(|a, b| a.celsius.total_cmp(&b.celsius));
     if let Some(t) = hot.filter(|t| t.celsius >= 75.0) {
         add(if t.celsius >= 85.0 { "bad" } else { "warn" }, format!("{} is at {:.0} °C. The board slows down from 75 °C.", t.name, t.celsius), "temperatures");

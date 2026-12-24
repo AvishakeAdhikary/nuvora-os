@@ -77,9 +77,9 @@ fn secrets(app: &App) -> Result<BTreeMap<String, String>> {
             if !f.exists() {
                 std::fs::create_dir_all(f.parent().unwrap())?;
                 util::chmod(f.parent().unwrap(), 0o700)?;
-                util::write(&f, util::random(24)?, 0o600)?;
+                crate::vault::write(&f, &util::random(24)?)?;
             }
-            Ok((n.clone(), std::fs::read_to_string(&f)?))
+            Ok((n.clone(), crate::vault::read(&f)?))
         })
         .collect()
 }
@@ -95,7 +95,11 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     util::chown(&p.run, uid, uid)?;
     util::chmod(&p.run, 0o750)?;
     let secrets = secrets(app)?;
-    let mut vars = unit::vars(app, inst, &p, &secrets);
+    let mut open = inst.clone();
+    for v in open.settings.values_mut() {
+        *v = common::seal::open(v)?;
+    }
+    let mut vars = unit::vars(app, &open, &p, &secrets);
     for (name, value) in &secrets {
         // Hashing is slow on purpose, so only do it for apps that ask for it.
         if app.service.iter().any(|s| s.prepare.contains(&format!("{{{{bcrypt.{name}}}}}"))) {
@@ -207,7 +211,7 @@ pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -
     }
     check_settings(&app, &settings)?;
     need_space(&app)?;
-    let inst = Installed { version: app.version.clone(), enabled: true, settings: clean(&app, settings), ..Default::default() };
+    let inst = Installed { version: app.version.clone(), enabled: true, settings: hide(&app, clean(&app, settings))?, ..Default::default() };
     fetch(&app, p)?;
     prepare_data(&app)?;
     keep_manifest(&app)?;
@@ -238,6 +242,15 @@ pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -
 fn clean(app: &App, mut s: BTreeMap<String, String>) -> BTreeMap<String, String> {
     s.retain(|k, _| app.setting.iter().any(|x| &x.key == k));
     s
+}
+/// Tokens the owner typed in are stored encrypted. `unit::vars` opens them for the app.
+fn hide(app: &App, mut s: BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
+    for x in app.setting.iter().filter(|x| x.secret) {
+        if let Some(v) = s.get_mut(&x.key).filter(|v| !v.is_empty() && !common::seal::is_sealed(v)) {
+            *v = common::seal::seal(v)?;
+        }
+    }
+    Ok(s)
 }
 fn check_settings(app: &App, s: &BTreeMap<String, String>) -> Result<()> {
     for x in &app.setting {
@@ -655,6 +668,7 @@ pub fn settings(id: &str, s: BTreeMap<String, String>, auto: Option<bool>) -> Re
     let mut merged = inst.settings.clone();
     merged.extend(clean(&app, s));
     check_settings(&app, &merged)?;
+    let merged = hide(&app, merged)?;
     let changed = merged != inst.settings;
     inst.settings = merged;
     save(id, &inst)?;
@@ -671,7 +685,7 @@ pub fn settings(id: &str, s: BTreeMap<String, String>, auto: Option<bool>) -> Re
 pub fn login(id: &str) -> Result<Value> {
     let (app, _) = get(id)?;
     let l = app.login.context("this app has no generated login")?;
-    Ok(json!({ "username": l.username, "password": std::fs::read_to_string(secret_file(id, &l.secret))? }))
+    Ok(json!({ "username": l.username, "password": crate::vault::read(&secret_file(id, &l.secret))? }))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! App catalogue, installs, backups and app databases.
-use crate::{App, R, S, helper, ok};
+use crate::{App, E, R, S, helper, ok};
 use anyhow::Result;
 use axum::extract::{Path, Query, State};
 use axum::{Json, Router, routing::*};
@@ -208,6 +208,29 @@ async fn restore(State(app): S, Json(b): Json<Backup>) -> R {
     Ok(Json(json!({ "job": app.helper_job(&format!("Restore {}", m.name), &b.id, Request::BackupRestore { id: b.id.clone(), dest: b.dest, file: b.file }) })))
 }
 
+/// Download one backup, for example to keep it somewhere else.
+async fn backup_file(Query(b): Query<Backup>) -> Result<axum::response::Response, E> {
+    let v = helper(Request::BackupExport { id: b.id, dest: b.dest, file: b.file.clone() }).await?;
+    let path = v.as_str().unwrap_or("");
+    let f = tokio::fs::File::open(path).await?;
+    // The open file stays readable until the download ends; its name is not needed any more.
+    tokio::fs::remove_file(path).await?;
+    let len = f.metadata().await?.len();
+    Ok(axum::response::Response::builder()
+        .header("content-type", "application/zstd")
+        .header("content-length", len)
+        .header("content-disposition", format!("attachment; filename=\"{}\"", b.file))
+        .header("cache-control", "no-store")
+        .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(f)))?)
+}
+async fn backup_upload(Query(b): Query<Backup>, body: axum::body::Body) -> R {
+    Manifest::load(&b.id).map_err(|_| crate::not_found("That app"))?;
+    let path = crate::platform::upload_file(body, "backup").await?;
+    let r = helper(Request::BackupImport { id: b.id, path: path.to_string_lossy().into_owned() }).await;
+    let _ = tokio::fs::remove_file(&path).await;
+    Ok(Json(r?))
+}
+
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/apps", get(list))
@@ -223,5 +246,6 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/backups", get(backups).post(backup_now))
         .route("/backups/schedule", put(set_schedule))
         .route("/backups/restore", post(restore))
+        .route("/backups/file", get(backup_file).put(backup_upload).layer(axum::extract::DefaultBodyLimit::disable()))
         .route("/apps-autoupdate", put(set_autoupdate))
 }

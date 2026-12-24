@@ -11,7 +11,7 @@ struct Api {
 impl Api {
     fn new(id: &str, version: &str) -> Result<Api> {
         let (app, _) = apps::get(id)?;
-        let key = std::fs::read_to_string(common::state_dir().join("secrets").join(id).join("api"))?;
+        let key = crate::vault::read(&common::state_dir().join("secrets").join(id).join("api"))?;
         Ok(Api { base: format!("http://127.0.0.1:{}/api/{version}", app.port.context("no port")?), key })
     }
     fn agent() -> ureq::Agent {

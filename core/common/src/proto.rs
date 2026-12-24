@@ -149,6 +149,18 @@ pub enum AudioAction {
     Test { name: String, seconds: u8 },
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum MailAction {
+    Setup { domain: String, host: String },
+    /// `address` is the part before the @. Returns a new password.
+    Add { address: String, name: String },
+    Password { id: String },
+    Remove { id: String },
+    /// Take over the web server's certificate for the mail name.
+    Certificate,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Request {
@@ -197,12 +209,24 @@ pub enum Request {
     Announce { text: String },
     /// Version, health and apps of Home Assistant's Supervisor.
     HomeStatus,
+    /// Whether stored passwords can be read on this board.
+    VaultStatus,
+    /// The key that opens this card on another board.
+    VaultKey,
+    VaultRecover { key: String },
+    MailStatus,
+    Mail { action: MailAction },
     AudioStatus,
     Audio { action: AudioAction },
 
     BackupRun { id: String, dest: String, keep: u32 },
     BackupList { dest: String },
+    /// Installs the app first, with its saved settings, when it is not there.
     BackupRestore { id: String, dest: String, file: String },
+    /// Hands a backup to the API service for a download. Returns the path of the copy.
+    BackupExport { id: String, dest: String, file: String },
+    /// Takes an uploaded backup into the backup folder. Returns its new name.
+    BackupImport { id: String, path: String },
 
     DeploySet { deployment: Deployment, zip: Option<String> },
     DeployRemove { name: String },

@@ -14,7 +14,7 @@ ram_mb = [80, 200]
 disk_mb = 230
 secrets = ["admin"]
 login = { username = "admin", secret = "admin" }
-notice = "Running mail needs your own domain, DNS records and an internet line that allows port 25. Many home connections block it. Finish setup in the web admin with the login shown here."
+notice = "Running mail needs your own domain, DNS records and an internet line that allows port 25. Many home connections block it. Finish the setup on the Mail page."
 [[archive]]
 url = "https://github.com/stalwartlabs/stalwart/releases/download/v1.3.2/stalwart-aarch64-unknown-linux-gnu.tar.gz"
 sha256 = "b5d5b44c1280932595ca14d01ce7114dff4c6c5a51c52fc487ef7a63cbf916f9"

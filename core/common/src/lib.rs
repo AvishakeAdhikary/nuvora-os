@@ -3,6 +3,7 @@ pub mod dl;
 pub mod hw;
 pub mod manifest;
 pub mod proto;
+pub mod seal;
 
 use std::path::PathBuf;
 

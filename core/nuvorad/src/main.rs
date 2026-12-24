@@ -3,11 +3,13 @@
 mod ai;
 mod apps;
 mod auth;
+mod cluster;
 mod db;
 mod files;
 mod jobs;
 mod logs;
 mod mail;
+mod mailserver;
 mod mcp;
 mod metrics;
 mod nettools;
@@ -116,6 +118,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(share::routes())
         .merge(sound::routes())
         .merge(mail::routes())
+        .merge(mailserver::routes())
+        .merge(cluster::routes())
         .merge(watch::routes())
         .merge(terminal::routes())
         .merge(jobs::routes())
@@ -163,7 +167,11 @@ fn main() -> Result<()> {
 async fn run() -> Result<()> {
     let dir = common::state_dir().join("state");
     std::fs::create_dir_all(&dir)?;
-    let app = build(db::Db::open(&dir.join("nuvora.db"))?)?;
+    let db = db::Db::open(&dir.join("nuvora.db"))?;
+    if auth::take_key() {
+        db.seal_old()?;
+    }
+    let app = build(db)?;
     tokio::spawn(metrics::sampler(app.clone()));
     tokio::spawn(jobs::scheduler(app.clone()));
     tokio::spawn(watch::run(app.clone()));

@@ -155,7 +155,7 @@ pub fn same_origin(h: &HeaderMap) -> bool {
 
 const OPEN: [&str; 4] = ["/health", "/me", "/login", "/setup"];
 /// What a read-only account may see. Everything else is refused by default.
-const VIEWER: [&str; 9] = ["/overview", "/history", "/hardware", "/apps", "/services", "/alerts", "/events", "/password", "/logout"];
+const VIEWER: [&str; 10] = ["/ui", "/overview", "/history", "/hardware", "/apps", "/services", "/alerts", "/events", "/password", "/logout"];
 
 pub async fn gate(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<SocketAddr>, mut req: Request, next: Next) -> Response {
     let path = req.uri().path().to_owned();
@@ -376,9 +376,47 @@ async fn audit(State(app): S) -> R {
     Ok(Json(json!(v)))
 }
 
+/// How the dashboard looks. It holds nothing secret, so read-only accounts get it too.
+async fn ui(State(app): S) -> R {
+    Ok(Json(app.db.get("ui")))
+}
+async fn set_ui(State(app): S, Json(v): Json<serde_json::Value>) -> R {
+    if !v.is_object() || v.to_string().len() > 4000 {
+        return Err(anyhow::anyhow!("These settings cannot be saved.").into());
+    }
+    app.db.set("ui", &v)?;
+    ok()
+}
+/// The helper leaves our key here once it could open the main key.
+pub fn take_key() -> bool {
+    let key = std::fs::read_to_string(common::run_dir().join("key")).ok().and_then(|k| common::seal::unhex(k.trim())?.try_into().ok());
+    key.map(common::seal::set_key).is_some()
+}
+async fn vault() -> R {
+    let mut v = crate::helper(common::proto::Request::VaultStatus).await?;
+    v["locked"] = json!(v["locked"] == true || !common::seal::ready());
+    Ok(Json(v))
+}
+async fn vault_key() -> R {
+    Ok(Json(json!({ "key": crate::helper(common::proto::Request::VaultKey).await? })))
+}
+#[derive(Deserialize)]
+struct Recover {
+    key: String,
+}
+async fn vault_recover(Json(b): Json<Recover>) -> R {
+    crate::helper(common::proto::Request::VaultRecover { key: b.key }).await?;
+    take_key();
+    ok()
+}
+
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/me", get(me))
+        .route("/ui", get(ui).put(set_ui))
+        .route("/vault", get(vault))
+        .route("/vault/key", post(vault_key))
+        .route("/vault/recover", post(vault_recover))
         .route("/setup", post(setup))
         .route("/login", post(login))
         .route("/logout", post(logout))

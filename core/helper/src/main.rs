@@ -4,6 +4,7 @@ mod audio;
 mod backup;
 mod deploy;
 mod home;
+mod mail;
 mod media;
 mod net;
 mod owner;
@@ -15,6 +16,7 @@ mod term;
 mod unit;
 mod update;
 mod util;
+mod vault;
 
 use anyhow::{Result, bail};
 use common::proto::{Reply, Request};
@@ -32,9 +34,10 @@ fn subject(r: &Request) -> String {
     use Request::*;
     match r {
         AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. }
-        | AppSettings { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } => format!("app {id}"),
+        | AppSettings { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
         DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
+        Mail { .. } => "app stalwart".into(),
         VoiceLink | Announce { .. } => "voice".into(),
         // A test sound goes on while the volume or delay is changed.
         Audio { action: common::proto::AudioAction::Test { .. } } => "sound test".into(),
@@ -74,6 +77,7 @@ fn main() -> Result<()> {
     // Everything derived from saved settings is rebuilt on each boot, so a new system slot
     // starts with the owner's configuration.
     for (what, r) in [
+        ("passwords", vault::unlock()),
         ("tuning", system::apply_tuning()),
         ("shares", storage::apply_shares(None)),
         ("apps", apps::apply_all()),
@@ -89,6 +93,7 @@ fn main() -> Result<()> {
     unsafe { std::env::remove_var("NOTIFY_SOCKET") };
     apps::start_enabled();
     std::thread::spawn(audio::watch);
+    std::thread::spawn(mail::watch);
     for c in listener.incoming() {
         let c = c?;
         std::thread::spawn(move || {
@@ -143,7 +148,10 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         BackupList { dest } => return backup::list(dest),
         UpdateStatus => return update::status(),
         HomeStatus => return home::status(),
+        VaultStatus => return Ok(vault::status()),
+        VaultKey => return vault::recovery(),
         AudioStatus => return audio::status(),
+        MailStatus => return mail::status(),
         NetworkKeep => return net::keep(),
         RequestLog { lines } => return sites::request_log(*lines),
         SshKeys { keys: None } => return system::ssh_keys(None),
@@ -180,11 +188,15 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         AppEnable { id, enabled } => done(apps::enable(&id, enabled)),
         AppSettings { id, settings, auto_update } => done(apps::settings(&id, settings, auto_update)),
         MediaLink => media::link(p),
+        VaultRecover { key } => done(vault::recover(&key)),
         Audio { action } => audio::act(action, p),
+        Mail { action } => mail::act(action, p),
         VoiceLink => home::link_voice(p),
         Announce { text } => done(home::announce(&text)),
         BackupRun { id, dest, keep } => backup::run(&id, &dest, keep, p),
         BackupRestore { id, dest, file } => done(backup::restore(&id, &dest, &file, p)),
+        BackupExport { id, dest, file } => backup::export(&id, &dest, &file),
+        BackupImport { id, path } => backup::import(&id, &path),
         DeploySet { deployment, zip } => done(deploy::set(deployment, zip, p)),
         DeployRemove { name } => done(deploy::remove(&name)),
         DeployAction { name, action } => done(deploy::action(&name, action)),

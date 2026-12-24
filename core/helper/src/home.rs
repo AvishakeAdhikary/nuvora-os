@@ -1,5 +1,5 @@
 //! Talks to Home Assistant on this machine: makes the owner's account, and connects the voice services.
-use crate::{Progress, apps, util};
+use crate::{Progress, apps};
 use anyhow::{Context, Result, bail};
 use common::proto::installed;
 use serde_json::{Value, json};
@@ -35,7 +35,7 @@ fn refresh_file() -> std::path::PathBuf {
 }
 /// A short-lived access token for this machine's own use.
 fn token() -> Result<String> {
-    let r = std::fs::read_to_string(refresh_file()).context("Home Assistant's account was not made by NuvoraOS, so it has to be connected by hand")?;
+    let r = crate::vault::read(&refresh_file()).context("Home Assistant's account was not made by NuvoraOS, so it has to be connected by hand")?;
     Ok(exchange("refresh_token", "refresh_token", r.trim())?["access_token"].as_str().unwrap_or("").to_owned())
 }
 
@@ -83,7 +83,7 @@ pub fn onboard(p: &mut Progress) -> Result<()> {
     let (code, v) = send(None, "/api/onboarding/users", Some(&json!({ "client_id": CLIENT, "name": "Admin", "username": login["username"], "password": login["password"], "language": "en" })))?;
     let auth = v["auth_code"].as_str().with_context(|| format!("Home Assistant did not make the account (HTTP {code})"))?;
     let t = exchange("authorization_code", "code", auth)?;
-    util::write(&refresh_file(), t["refresh_token"].as_str().context("no refresh token")?, 0o600)?;
+    crate::vault::write(&refresh_file(), t["refresh_token"].as_str().context("no refresh token")?)?;
     let access = t["access_token"].as_str();
     // Analytics stay off: finishing this step sends nothing.
     for (step, body) in [("core_config", json!({})), ("analytics", json!({})), ("integration", json!({ "client_id": CLIENT, "redirect_uri": CLIENT }))] {

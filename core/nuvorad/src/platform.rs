@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use axum::{Json, Router, routing::*};
 use common::proto::{Deployment, Request, Site};
 use rusqlite::{OptionalExtension, params};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -83,7 +83,8 @@ async fn set_deployment(State(app): S, Json(b): Json<DeployReq>) -> R {
     let zip = b.upload.as_deref().map(|u| upload_path(u).ok_or(not_found("That upload"))).transpose()?;
     Ok(Json(json!({ "job": deploy(app, b.deployment, zip.map(|z| z.to_string_lossy().into_owned()))? })))
 }
-async fn upload(body: Body) -> R {
+/// Save a request body in the upload folder, which the helper reads from.
+pub async fn upload_file(body: Body, ending: &str) -> anyhow::Result<std::path::PathBuf> {
     let dir = common::state_dir().join("state/uploads");
     tokio::fs::create_dir_all(&dir).await?;
     // Uploads are used at once. Clear forgotten ones.
@@ -92,9 +93,13 @@ async fn upload(body: Body) -> R {
             let _ = std::fs::remove_file(e.path());
         }
     }
-    let id = crate::auth::random_token()[..16].to_owned();
-    save_stream(body.into_data_stream(), &dir.join(format!("{id}.zip")), |_| ()).await?;
-    Ok(Json(json!({ "upload": id })))
+    let to = dir.join(format!("{}.{ending}", &crate::auth::random_token()[..16]));
+    save_stream(body.into_data_stream(), &to, |_| ()).await?;
+    Ok(to)
+}
+async fn upload(body: Body) -> R {
+    let f = upload_file(body, "zip").await?;
+    Ok(Json(json!({ "upload": f.file_stem().map(|s| s.to_string_lossy()) })))
 }
 async fn remove_deployment(State(app): S, Path(name): Path<String>) -> R {
     let mut h: Hooks = app.db.get("hooks");
@@ -220,53 +225,6 @@ async fn camera_media(State(app): S, Path((name, kind)): Path<(String, String)>)
     Ok(axum::response::Response::builder().header("content-type", mime).header("cache-control", "no-store").body(Body::from_stream(r.bytes_stream()))?)
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Node {
-    name: String,
-    url: String,
-    #[serde(default)]
-    token: String,
-}
-async fn cluster(State(app): S) -> R {
-    let nodes: Vec<Node> = app.db.get("cluster");
-    let asks = nodes.iter().map(|n| {
-        let r = app.http.get(format!("{}/api/overview", n.url)).bearer_auth(&n.token).timeout(std::time::Duration::from_secs(5)).send();
-        async move {
-            let v = match r.await.and_then(|r| r.error_for_status()) {
-                Ok(r) => r.json::<Value>().await.unwrap_or_default(),
-                Err(e) => json!({ "error": e.without_url().to_string() }),
-            };
-            json!({ "name": n.name, "url": n.url, "status": v })
-        }
-    });
-    Ok(Json(json!(futures_util::future::join_all(asks).await)))
-}
-fn private_host(u: &str) -> bool {
-    let h = u.trim_start_matches("http://").split(['/', ':']).next().unwrap_or("");
-    h.ends_with(".local") || h.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_private() || (a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64))
-}
-async fn add_node(State(app): S, Json(mut n): Json<Node>) -> R {
-    n.url = n.url.trim_end_matches('/').to_owned();
-    if !(n.url.starts_with("https://") || n.url.starts_with("http://") && private_host(&n.url)) {
-        return Err(anyhow::anyhow!("Use https://, or http:// with an address on your own network.").into());
-    }
-    let r = app.http.get(format!("{}/api/overview", n.url)).bearer_auth(&n.token).timeout(std::time::Duration::from_secs(10)).send().await.map_err(|e| anyhow::anyhow!("{}", e.without_url()))?;
-    if !r.status().is_success() || r.json::<Value>().await?["version"].is_null() {
-        return Err(anyhow::anyhow!("That address did not answer as a NuvoraOS machine with this token.").into());
-    }
-    let mut v: Vec<Node> = app.db.get("cluster");
-    v.retain(|x| x.name != n.name);
-    v.push(n);
-    app.db.set("cluster", &v)?;
-    ok()
-}
-async fn remove_node(State(app): S, Path(name): Path<String>) -> R {
-    let mut v: Vec<Node> = app.db.get("cluster");
-    v.retain(|x| x.name != name);
-    app.db.set("cluster", &v)?;
-    ok()
-}
-
 async fn inbox(State(app): S) -> R {
     let c = app.db.lock();
     let mut s = c.prepare("SELECT id,time,kind,title,body,read FROM inbox ORDER BY id DESC LIMIT 100")?;
@@ -302,8 +260,6 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/cameras", get(cameras).post(add_camera))
         .route("/cameras/{name}", delete(remove_camera))
         .route("/cameras/{name}/{kind}", get(camera_media))
-        .route("/cluster", get(cluster).post(add_node))
-        .route("/cluster/{name}", delete(remove_node))
         .route("/inbox", get(inbox).post(inbox_read).delete(inbox_clear))
         .route("/inbox/test", post(notify_test))
 }
@@ -314,7 +270,7 @@ pub fn public_routes() -> Router<Arc<App>> {
 mod tests {
     #[test]
     fn plain_http_only_inside_the_network() {
-        assert!(super::private_host("http://192.168.1.4:80") && super::private_host("http://nuvora.local"));
-        assert!(!super::private_host("http://example.com") && !super::private_host("http://8.8.8.8"));
+        assert!(crate::cluster::private_host("http://192.168.1.4:80") && crate::cluster::private_host("http://nuvora.local"));
+        assert!(!crate::cluster::private_host("http://example.com") && !crate::cluster::private_host("http://8.8.8.8"));
     }
 }

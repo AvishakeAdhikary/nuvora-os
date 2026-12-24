@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
-import { Activity, Bot, Boxes, CalendarClock, Clapperboard, Cog, Database, Download, FolderOpen, Gauge, Globe, HardDrive, House, Inbox, KeyRound, Network, Rocket, ScrollText, Send, Server, Speaker, SquareTerminal, Archive, Wrench } from "@lucide/vue";
+import { Activity, Bot, Boxes, CalendarClock, Clapperboard, Cog, Database, Download, FolderOpen, Gauge, Globe, HardDrive, House, Inbox, KeyRound, Mail, Network, Rocket, ScrollText, Send, Server, Speaker, SquareTerminal, Archive, Wrench } from "@lucide/vue";
 
 // `view` pages are open to read-only accounts too.
 export const pages = [
@@ -20,6 +20,7 @@ export const pages = [
   { path: "/network", name: "Network", icon: Network, file: () => import("./pages/Network.vue"), words: "firewall port forward ip address dns ping wake on lan ddns" },
   { path: "/sites", name: "Sites", icon: Globe, file: () => import("./pages/Sites.vue"), words: "domains https caddy request log proxy" },
   { path: "/deployments", name: "Deployments", icon: Rocket, file: () => import("./pages/Deployments.vue"), words: "git node python webhook" },
+  { path: "/mail", name: "Mail", icon: Mail, file: () => import("./pages/Mail.vue"), words: "stalwart mailbox domain dkim spf dns" },
   { path: "/share", name: "Direct share", icon: Send, file: () => import("./pages/Share.vue"), words: "send file browser" },
   { group: "System" },
   { path: "/services", name: "Services", icon: Wrench, view: true, file: () => import("./pages/Services.vue"), words: "systemd restart" },
@@ -30,7 +31,7 @@ export const pages = [
   { path: "/inbox", name: "Inbox", icon: Inbox, file: () => import("./pages/Inbox.vue"), words: "notifications alerts" },
   { path: "/security", name: "Security", icon: KeyRound, file: () => import("./pages/Security.vue"), words: "password accounts sessions tokens ssh keys audit" },
   { path: "/updates", name: "Updates", icon: Download, file: () => import("./pages/Updates.vue"), words: "version rollback slot" },
-  { path: "/settings", name: "Settings", icon: Cog, file: () => import("./pages/Settings.vue"), words: "time zone name notifications governor restart shut down" },
+  { path: "/settings", name: "Settings", icon: Cog, file: () => import("./pages/Settings.vue"), words: "theme light dark layout time zone name notifications governor restart shut down" },
 ];
 const router = createRouter({
   history: createWebHistory(),

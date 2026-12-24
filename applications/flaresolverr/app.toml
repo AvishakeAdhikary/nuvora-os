@@ -31,5 +31,6 @@ memory_mb = 1536
 prepare = '''
 rm -rf /config/app
 cp -r /app /config/app
+cp /package.json /config/app/
 sed -i 's#"/app/chromedriver"#"/config/app/chromedriver"#' /config/app/utils.py
 '''

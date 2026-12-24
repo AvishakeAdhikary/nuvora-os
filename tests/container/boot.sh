@@ -4,7 +4,9 @@
 . "$(dirname "$0")/../../build/lib.sh"
 # BASE=<directory> boots an unpacked root (tests/container/twin.sh) instead of the image.
 IMG=${IMG:-$OUT/nuvoraos-$VERSION-$BOARD.img}
-T=${T:-/var/tmp/nuvora-container}; M=nuvora-test
+# M=<name> T=<directory> start a second system next to the first one.
+M=${M:-nuvora-test}; [ "$M" = nuvora-test ] && U=nuvora-nspawn || U=nuvora-nspawn-$M
+T=${T:-/var/tmp/nuvora-container}
 mkdir -p "$T"/{root,upper,work,merged,data,boot,config}
 start() {
   # Give the container an address and a DNS server, whatever the host itself uses.
@@ -15,9 +17,9 @@ start() {
     networkctl reload 2>/dev/null || true
   fi
   systemctl start systemd-networkd
-  systemctl reset-failed nuvora-nspawn 2>/dev/null || true
+  systemctl reset-failed "$U" 2>/dev/null || true
   rmdir "/run/systemd/nspawn/unix-export/$M" 2>/dev/null || true
-  systemd-run --quiet --unit=nuvora-nspawn --property=Delegate=yes --property=KillMode=mixed --property=DevicePolicy=auto --setenv=SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=1 \
+  systemd-run --quiet --unit="$U" --property=Delegate=yes --property=KillMode=mixed --property=DevicePolicy=auto --setenv=SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=1 \
     systemd-nspawn --quiet --keep-unit --boot --machine="$M" --directory="$T/merged" --network-veth --capability=all \
     --system-call-filter='@keyring bpf @module' --property=DeviceAllow='/dev/net/tun rwm' --bind=/dev/net/tun \
     --bind="$T/data:/data" --bind="$T/boot:/boot" --bind="$T/config:/config" --bind-ro="$T/fstab:/etc/fstab"
@@ -39,8 +41,8 @@ case ${1:-up} in
     echo "/data/log/journal /var/log/journal none bind,x-systemd.requires-mounts-for=/data 0 0" > "$T/fstab"
     start ;;
   restart)
-    systemctl stop nuvora-nspawn; while machinectl show "$M" >/dev/null 2>&1; do sleep 0.5; done; start ;;
-  down) systemctl stop nuvora-nspawn; umount "$T/merged" "$T/root" ;;
+    systemctl stop "$U"; while machinectl show "$M" >/dev/null 2>&1; do sleep 0.5; done; start ;;
+  down) systemctl stop "$U"; umount "$T/merged" "$T/root" ;;
   sh) shift; systemd-run --quiet --wait --pipe -M "$M" -- "$@" ;;
   ip) for _ in $(seq 60); do a=$(machinectl show "$M" >/dev/null 2>&1 && machinectl status "$M" 2>/dev/null | grep -oE '(10|172|192)\.[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true); [ -z "$a" ] || { echo "$a"; exit 0; }; sleep 1; done; exit 1 ;;
 esac

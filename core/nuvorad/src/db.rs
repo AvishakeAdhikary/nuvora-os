@@ -22,7 +22,22 @@ CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, 
 CREATE TABLE IF NOT EXISTS documents(collection TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(collection, key));
 ";
 
+/// Entries that hold passwords or tokens. They are stored encrypted.
+const SECRET: [&str; 5] = ["ai_providers", "cluster", "ddns", "mail_account", "notify"];
+
 impl Db {
+    /// Encrypt entries that are still readable from before.
+    pub fn seal_old(&self) -> Result<()> {
+        for k in SECRET {
+            if self.raw(k).is_some_and(|v| !common::seal::is_sealed(&v)) {
+                self.set(k, &self.get::<serde_json::Value>(k))?;
+            }
+        }
+        Ok(())
+    }
+    fn raw(&self, key: &str) -> Option<String> {
+        self.lock().query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
+    }
     pub fn open(path: &Path) -> Result<Db> {
         let c = Connection::open(path)?;
         // WAL with normal sync keeps writes to the SD card low.
@@ -34,16 +49,14 @@ impl Db {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
     pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
-        self.lock()
-            .query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get::<_, String>(0))
-            .optional()
-            .ok()
-            .flatten()
-            .and_then(|v| serde_json::from_str(&v).ok())
-            .unwrap_or_default()
+        self.raw(key).and_then(|v| serde_json::from_str(&common::seal::open(&v).ok()?).ok()).unwrap_or_default()
     }
     pub fn set<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
-        self.lock().execute("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![key, serde_json::to_string(value)?])?;
+        let mut v = serde_json::to_string(value)?;
+        if SECRET.contains(&key) {
+            v = common::seal::seal(&v)?;
+        }
+        self.lock().execute("INSERT INTO kv VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=?2", params![key, v])?;
         Ok(())
     }
     pub fn audit(&self, who: &str, address: &str, action: &str, status: u16) {

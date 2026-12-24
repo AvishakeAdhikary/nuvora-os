@@ -5,6 +5,7 @@ import { Menu, Search, X, LogOut, Loader } from "@lucide/vue";
 import { get, post, act } from "./lib/api.js";
 import { state, admin, connect, disconnect, refresh } from "./lib/store.js";
 import { pages } from "./router.js";
+import { loadUi } from "./lib/ui.js";
 import SignIn from "./pages/SignIn.vue";
 import Ask from "./ui/Ask.vue";
 const route = useRoute(), router = useRouter();
@@ -14,7 +15,7 @@ async function start() {
   try { state.me = await get("me"); failed.value = ""; } catch (e) { failed.value = e.message; setTimeout(start, 3000); }
 }
 onMounted(start);
-watch(() => state.me?.user, (u) => { if (u) { connect(); refresh(); } else disconnect(); });
+watch(() => state.me?.user, (u) => { if (u) { connect(); refresh(); loadUi(); } else disconnect(); });
 const nav = computed(() => pages.filter((p) => admin.value || p.view));
 watch(route, () => { menu.value = false; nextTick(() => document.querySelector("h1")?.focus?.()); });
 
@@ -58,7 +59,7 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
       <nav :class="{ open: menu }" aria-label="Pages">
         <template v-for="p in nav" :key="p.path || p.group">
           <span v-if="p.group" class="hud">{{ p.group }}</span>
-          <RouterLink v-else :to="p.path" :class="{ on: p.path === '/' ? route.path === '/' : route.path.startsWith(p.path) }"><component :is="p.icon" aria-hidden="true" />{{ p.name }}</RouterLink>
+          <RouterLink v-else :to="p.path" :title="p.name" :class="{ on: p.path === '/' ? route.path === '/' : route.path.startsWith(p.path) }"><component :is="p.icon" aria-hidden="true" />{{ p.name }}</RouterLink>
         </template>
       </nav>
       <main id="main" tabindex="-1">

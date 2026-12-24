@@ -41,7 +41,10 @@ impl Imap {
             Box::new(tcp)
         } else {
             let roots = tokio_rustls::rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-            let c = tokio_rustls::rustls::ClientConfig::builder_with_provider(Arc::new(tokio_rustls::rustls::crypto::ring::default_provider())).with_safe_default_protocol_versions()?.with_root_certificates(roots).with_no_client_auth();
+            // The same small crypto library that the rest of the program already uses.
+            #[allow(deprecated)]
+            let crypto = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
+            let c = tokio_rustls::rustls::ClientConfig::builder_with_provider(crypto).with_safe_default_protocol_versions()?.with_root_certificates(roots).with_no_client_auth();
             Box::new(tokio_rustls::TlsConnector::from(Arc::new(c)).connect(a.host.clone().try_into()?, tcp).await.context("no secure connection to the mail server")?)
         };
         let mut i = Imap { s: BufReader::new(s), n: 0 };
