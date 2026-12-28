@@ -48,13 +48,16 @@ def job(name, r, limit=900):
     code, b, _ = r
     if code != 200 or "job" not in b:
         return ok(name, False, b)
-    end = time.time() + limit
-    while time.time() < end:
+    start, seen = time.time(), []
+    while time.time() < start + limit:
         j = next((j for j in call("GET", "/api/jobs")[1] if j["id"] == b["job"]), None)
         if j and j["state"] != "running":
             return ok(name, j["state"] == "done", j["message"])
+        # What it said and when, to tell a slow connection from something that is stuck
+        if j and (not seen or seen[-1][1] != j["message"]):
+            seen.append((round(time.time() - start), j["message"]))
         time.sleep(1)
-    return ok(name, False, "timed out")
+    return ok(name, False, f"timed out after {limit} s; first and last messages: {seen[:3]} ... {seen[-4:]}")
 
 def app(i):
     return next(x for x in call("GET", "/api/apps")[1] if x["id"] == i)
@@ -689,8 +692,12 @@ def wait_job(r, limit=120):
         time.sleep(1)
     return {"state": "timeout", "message": str(r[1])}
 
-def sh(line):
-    return subprocess.run(shlex.split(a.shell) + [line], capture_output=True, text=True).stdout
+def sh(line, limit=600):
+    """A command in the test system. The limit works inside it, where the command can be stopped."""
+    r = subprocess.run(shlex.split(a.shell) + [f"timeout -k 5 {limit} bash -c {shlex.quote(line)}"], capture_output=True, text=True)
+    if r.returncode in (124, 137):
+        print(f"INFO  stopped after {limit} s: {line[:300]}", flush=True)
+    return r.stdout
 def update(i):
     """Uses an edited catalogue entry, as a system update would bring."""
     f = f"/usr/share/nuvora/applications/{i}/app.toml"
