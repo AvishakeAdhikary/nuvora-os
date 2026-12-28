@@ -1,8 +1,9 @@
 # Written by NuvoraOS. Home Assistant's sound goes through the NuvoraOS audio service.
+# The link comes back by itself when that service restarts or starts later.
 .nofail
 unload-module module-udev-detect
 unload-module module-bluetooth-discover
-load-module module-tunnel-sink-new server=unix:/data/nuvora/pulse.sock sink_name=nuvora sink_properties=device.description=NuvoraOS
-load-module module-tunnel-source-new server=unix:/data/nuvora/pulse.sock source_name=nuvora_mic source_properties=device.description=NuvoraOS-microphone
+load-module module-tunnel-sink-new server=unix:/data/nuvora/pulse.sock sink_name=nuvora reconnect_interval_ms=3000 sink_properties=device.description=NuvoraOS
+load-module module-tunnel-source-new server=unix:/data/nuvora/pulse.sock source_name=nuvora_mic reconnect_interval_ms=3000 source_properties=device.description=NuvoraOS-microphone
 set-default-sink nuvora
 set-default-source nuvora_mic

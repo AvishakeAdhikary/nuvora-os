@@ -682,7 +682,19 @@ def hass_apps():
     ok("home assistant: install and start an app from its store", '"state":"started"' in out.replace(" ", ""), out[-600:])
     st = call("GET", "/api/homeassistant")[1].get("status") or {}
     ok("home assistant: the app shows in the dashboard", any(x["slug"] == "core_mosquitto" for x in st.get("apps", [])), st)
-    ok("home assistant: sound goes through NuvoraOS", "nuvora" in ha("audio info --raw-json"), ha("audio info --raw-json")[:600])
+    def heard(limit=90):
+        """Seconds until Home Assistant's default speaker and microphone are those of NuvoraOS"""
+        t0 = time.time()
+        while time.time() - t0 < limit:
+            if sh("D=$(ls /data/apps/homeassistant/releases/*/docker/docker | tail -1); $D exec hassio_audio pactl get-default-sink; $D exec hassio_audio pactl get-default-source").split() == ["nuvora", "nuvora_mic"]:
+                return round(time.time() - t0, 1) or 0.1
+            time.sleep(1)
+    ok("home assistant: sound goes through NuvoraOS", heard(), ha("audio info --raw-json")[:600])
+    for unit in ("nuvora-audio-pulse", "nuvora-audio"):
+        sh(f"systemctl restart {unit}; sleep 4")
+        t = heard()
+        ok(f"home assistant: sound comes back after a restart of {unit}", t, ha("audio info --raw-json")[:600])
+        print(f"INFO  home assistant: sound back {t} s after the check began")
     ha("apps uninstall core_mosquitto")
 
 def wait_job(r, limit=120):
