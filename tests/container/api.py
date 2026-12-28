@@ -505,6 +505,8 @@ def schedules():
         if got: break
         time.sleep(1)
     ok("notifications: a webhook receives the test message", got and "title" in got[0], got)
+    ok("notifications: only a real Discord address is taken", call("POST", "/api/settings", {"notify": {"kind": "discord", "url": "https://discord.com.example.org/api/webhooks/1/" + "x" * 68}})[0] == 400
+       and call("POST", "/api/settings", {"notify": {"kind": "discord", "url": "https://discord.com/api/webhooks/1/" + "x" * 68}})[0] == 200)
     call("POST", "/api/settings", {"notify": old if old.get("url") else {"kind": "webhook", "url": ""}})
     # A port of the machine leads to a program on another one, and closes again
     old_fw = call("GET", "/api/network")[1].get("firewall", {})
@@ -638,12 +640,40 @@ def smart_speaker():
     job("speaker: announcement", r); rec.wait()
     heard = sh(v + "$V hear --lib $L --cpu-model $R/cpu/model.int8.onnx --in /run/said.wav")
     ok("speaker: the announcement is heard", "washing machine" in heard.lower(), heard)
+    # The same in Hindi and Bengali, after nothing but a change of the language in the settings.
+    for lang, asks, want in [("hi", [("priyamvada", "समय क्या हुआ है"), ("pratham", "समय बताओ"), ("priyamvada", "कितने बजे हैं")], "बज"),
+                             ("bn", [("bangla_1", "এখন কয়টা বাজে"), ("bangla_1", "সময় কত হয়েছে"), ("bangla_2", "এখন সময় কত")], "বা[জঝচ]")]:
+        t0 = time.time()
+        ok(f"speaker: change to {lang}", call("POST", "/api/apps/voice/settings", {"settings": {"language": lang}})[0] == 200)
+        while time.time() - t0 < 240 and not linked():
+            time.sleep(2)
+        time.sleep(8)
+        log = []
+        for n in range(6):
+            voice, text = asks[n % 3]
+            sh(v + f"$V say --lib $L --voices $R/voices --voice {voice} --text '{text}' --out /run/ask.wav")
+            sh(PA + "bash -c 'timeout 16 pw-record --target spk -P stream.capture.sink=true --channels 1 --rate 16000 --format s16 /run/answer.wav & sleep 1; pw-play --target micin /run/wake.wav; sleep 1.2; pw-play --target micin /run/ask.wav; wait'")
+            hear = lambda f: json.loads(sh(v + f"$V hear --lib $L --indic $R/indic --language {lang} --cpu-model $R/cpu/model.int8.onnx --in /run/{f}.wav").strip().split("\n")[-1] or "{}")
+            log.append((text, hear("ask").get("text"), hear("answer").get("text")))
+            if re.search(want, log[-1][2] or "") and re.search(r"सुबह|दोपहर|शाम|रात|সকাল|দুপুর|সন্ধ্যা|রাত", log[-1][2]):
+                break
+        else:
+            log.append("no answer with a time")
+        print(f"INFO  speaker {lang}: question, as recognised, answer: {log}")
+        ok(f"speaker: question and spoken answer in {lang}", log[-1] != "no answer with a time", log)
+    call("POST", "/api/apps/voice/settings", {"settings": {"language": "en"}})
 
 def hass_apps():
     """Installs an app from Home Assistant's own app store through its Supervisor, and removes it again."""
     st = call("GET", "/api/homeassistant")[1].get("status") or {}
     ok("home assistant: healthy Supervisor", st.get("healthy") and not st["unhealthy"], st)
     print(f"INFO  home assistant: Supervisor {st.get('supervisor')}, marked unsupported for {st.get('unsupported')}")
+    kept = lambda: sh("""cat $(find /data/apps/homeassistant -name repairs.issue_registry -path '*.storage*' | head -1)""")
+    hidden = lambda: (lambda l: l and all(x.get("dismissed_version") for x in l))([x for x in json.loads(kept() or '{"data":{"issues":[]}}')["data"]["issues"] if x["issue_id"] in ("unsupported_system_os", "unsupported_system_network_manager")])
+    end = time.time() + 180
+    while time.time() < end and not hidden():
+        time.sleep(5)
+    ok("home assistant: no warning about the operating system", hidden(), kept()[-800:])
     ha = lambda line: sh("D=$(ls /data/apps/homeassistant/releases/*/docker/docker | tail -1); $D exec hassio_cli ha " + line)
     out = ha("apps install core_mosquitto --no-progress; $D exec hassio_cli ha apps start core_mosquitto; sleep 6; $D exec hassio_cli ha apps info core_mosquitto --raw-json")
     ok("home assistant: install and start an app from its store", '"state":"started"' in out.replace(" ", ""), out[-600:])

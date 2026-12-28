@@ -233,6 +233,12 @@ pub enum Request {
     DeployAction { name: String, action: Action },
 
     UpdateInstall { file: String },
+    /// Ask GitHub for the newest release.
+    UpdateCheck,
+    /// Download and install the newest release.
+    UpdateFetch,
+    /// Access token for a private repository; empty removes it.
+    UpdateToken { token: String },
     UpdateStatus,
     UpdateRollback,
 

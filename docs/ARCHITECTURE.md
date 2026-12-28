@@ -28,7 +28,7 @@ The image ships with a small `data` partition that grows on first boot. Updates 
 
 ## Updates and rollback
 
-1. Verify the signed bundle, write it to the inactive slot, and read it back.
+1. Download the update from the newest GitHub release. Its SHA-256 has to be the one GitHub lists for that release. Then write it to the inactive slot, and read it back.
 2. Set that slot as default with three trial boots.
 3. An initramfs script counts each trial boot. When none are left, it selects the previous slot and reboots.
 4. `nuvora-boot-ok` marks the slot good once the core, network, SSH and data mount are healthy. If they are not after a few minutes, it restarts the board, which uses up the trial boots.

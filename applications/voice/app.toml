@@ -3,27 +3,27 @@ name = "Voice assistant"
 category = "Home"
 summary = "Turns this machine into a smart speaker for Home Assistant. Your speech never leaves the house."
 method = "archive"
-licence = "Apache-2.0 and GPL-3.0; SenseVoice model under the FunASR model licence; RKNN runtime proprietary"
+licence = "Apache-2.0 and GPL-3.0; SenseVoice model under the FunASR model licence; Hindi and Bengali models MIT; Hindi voices CC BY-NC-SA 4.0 (not for commercial use); Bengali voices CC BY-SA 4.0; RKNN runtime proprietary"
 website = "https://github.com/OHF-Voice/linux-voice-assistant"
-version = "1"
+version = "2"
 uid = 2156
 port = 10300
 local = true
 groups = ["nuvora-audio", "video", "render"]
 ram_mb = [700, 1300]
-disk_mb = 1900
+disk_mb = 2400
 wait = 300
-notice = "Needs Home Assistant, which understands the commands, plus a USB microphone and a speaker. Speech recognition knows English, Chinese, Japanese, Korean and Cantonese; it answers in English or Chinese. Without a microphone the speaker still works for music and announcements."
+notice = "Needs Home Assistant, which understands the commands, plus a USB microphone and a speaker. Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese; it answers in English, Hindi, Bengali or Chinese. For Hindi or Bengali, also give your devices names in that language in Home Assistant. Without a microphone the speaker still works for music and announcements."
 [[setting]]
 key = "language"
 label = "Language"
 default = "en"
-choices = ["en", "zh"]
+choices = ["en", "hi", "bn", "zh"]
 [[setting]]
 key = "voice"
 label = "Voice"
 default = "kristin"
-choices = ["kristin", "ryan", "cori", "alan", "xiao_ya"]
+choices = ["kristin", "ryan", "cori", "alan", "priyamvada", "pratham", "bangla_1", "bangla_2", "xiao_ya"]
 [[setting]]
 key = "wake"
 label = "Wake word"
@@ -40,7 +40,7 @@ sha256 = "6fa85c2615feb5d3e501cbeee00f6f321720164ea50239683e7c37a3baea8353"
 dest = "sherpa"
 strip = 1
 [[archive]]
-url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-rk3566-10-seconds-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models-rknn/sherpa-onnx-rk3566-10-seconds-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
 sha256 = "9cc439d46e63cce9a3d495f120df7f9baf3d5b54a22c726b21809e435e59fdc8"
 dest = "npu"
 strip = 1
@@ -69,13 +69,46 @@ dest = "voices"
 url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-zh_CN-xiao_ya-medium-int8.tar.bz2"
 sha256 = "eab027e194e70289233cf12308373611fa4e2e96ef2d97354ef433ab663d831f"
 dest = "voices"
+# Hindi and Bengali: AI4Bharat's IndicConformer, converted for sherpa-onnx
+[[archive]]
+url = "https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8/resolve/a8ffc1367991f55519533c4f83f5bc383a7a35a4/model.int8.onnx"
+sha256 = "00da0b531b40ca5e85047d228be4737d3d2b2a7c3b02cb47b43c74a512a7db3e"
+dest = "indic/hi"
+file = "model.int8.onnx"
+[[archive]]
+url = "https://huggingface.co/daxpatel235/sherpa-onnx-indicconformer-hi-ctc-int8/resolve/a8ffc1367991f55519533c4f83f5bc383a7a35a4/tokens.txt"
+sha256 = "152e58dc9469feb8f74fb006245616ad7cd91b3f7a5ace72ec53f970db10c981"
+dest = "indic/hi"
+file = "tokens.txt"
+[[archive]]
+url = "https://huggingface.co/aoiandroid/indicconformer-sherpa-onnx/resolve/e181bf9b7e1066c059b3384271005f677f2a3aca/bn/model.int8.onnx"
+sha256 = "e9120a534f69df065314be468bf15579f1b92a4cd8c07ad119b80b69244718a8"
+dest = "indic/bn"
+file = "model.int8.onnx"
+[[archive]]
+url = "https://huggingface.co/aoiandroid/indicconformer-sherpa-onnx/resolve/e181bf9b7e1066c059b3384271005f677f2a3aca/tokens.txt"
+sha256 = "ee60967630213f31951817ac8b402b92ec18cce80718a24a49b388e56672dfb2"
+dest = "indic/bn"
+file = "tokens.txt"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-priyamvada-medium-int8.tar.bz2"
+sha256 = "2997c7bbc211e524af83dfdffe7712942f10bd76c079a526af2e09d1f36a92f2"
+dest = "voices"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-hi_IN-pratham-medium-int8.tar.bz2"
+sha256 = "20f568c56207c13b9a0d9478aec8b7d1449122e618aeebc7211f6abc942b58b7"
+dest = "voices"
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-mimic3-bn-multi_low.tar.bz2"
+sha256 = "a921a622e9dac5e0ad4bfe9f4a02b6d15fe6797532213718305e06312b7a0ae3"
+dest = "voices"
 [[image]]
 name = "satellite"
 reference = "ghcr.io/ohf-voice/linux-voice-assistant:2.2.1"
 digest = "sha256:122c6ebf06f7329211c17c19a79d610167e46b75335be60906277368362aa4b9"
 [[service]]
 name = "speech"
-command = ["/usr/lib/nuvora/nuvora-voice", "serve", "--lib", "{{release}}/sherpa/lib/libsherpa-onnx-c-api.so", "--npu-model", "{{release}}/npu/model.rknn", "--cpu-model", "{{release}}/cpu/model.int8.onnx", "--voices", "{{release}}/voices", "--voice", "{{set.voice}}", "--language", "{{set.language}}", "--engine", "{{set.engine}}"]
+command = ["/usr/lib/nuvora/nuvora-voice", "serve", "--lib", "{{release}}/sherpa/lib/libsherpa-onnx-c-api.so", "--npu-model", "{{release}}/npu/model.rknn", "--cpu-model", "{{release}}/cpu/model.int8.onnx", "--indic", "{{release}}/indic", "--voices", "{{release}}/voices", "--voice", "{{set.voice}}", "--language", "{{set.language}}", "--engine", "{{set.engine}}"]
 memory_mb = 1600
 devices = ["char-drm", "char-dma_heap"]
 [[service]]

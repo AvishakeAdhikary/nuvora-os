@@ -708,6 +708,9 @@ pub fn settings(id: &str, s: BTreeMap<String, String>, auto: Option<bool>) -> Re
         if is_active(&app) {
             stop(&app)?;
             start(&app)?;
+            if id == "voice" {
+                crate::home::link_later();
+            }
         }
     }
     Ok(())

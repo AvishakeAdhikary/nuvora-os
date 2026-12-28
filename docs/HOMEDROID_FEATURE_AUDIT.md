@@ -58,7 +58,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | Clusters of devices | C | M6 | CI-TESTED | `api.py cluster`: a second machine is managed from the first, and an app moves there and back with its login and files |
 | Scheduled backup and restore | C | M4 | CI-TESTED | `api.py app` for every app with data; `api.py schedules` for the daily run |
 | Local AI chat and OpenAI-compatible API | C | M6 | CI-TESTED | A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys) |
-| Scheduled AI briefings | C | M6 | CI-TESTED, partial | `api.py platform`, `schedules` and `extras`: feeds, health and unread mail; inbox, ntfy and web hook. Speech uses the voice assistant. Telegram delivery is UNVERIFIED (needs a bot) |
+| Scheduled AI briefings | C | M6 | CI-TESTED, partial | `api.py platform`, `schedules` and `extras`: feeds, health and unread mail; inbox, ntfy and web hook. Speech uses the voice assistant. Telegram and Discord delivery are UNVERIFIED (need accounts) |
 | MCP server for assistants | B | M6 | CI-TESTED | `api.py platform`: reading and acting tokens, refusal, deletion |
 | SQLite browser | B | M6 | CI-TESTED | `api.py app`: reads app databases and refuses changes |
 | JSON document store | B | M6 | CI-TESTED | `api.py platform` |

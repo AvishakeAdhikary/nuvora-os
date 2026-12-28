@@ -37,7 +37,7 @@ tunnel|UNVERIFIED|Installs and starts. A connection needs a Cloudflare account
 cluster|CI-TESTED|`api.py cluster`: a second machine is managed from the first, and an app moves there and back with its login and files
 backups|CI-TESTED|`api.py app` for every app with data; `api.py schedules` for the daily run
 ai|CI-TESTED|A small model answers through the keyed `/v1` API. Cloud providers are UNVERIFIED (need keys)
-routines|CI-TESTED, partial|`api.py platform`, `schedules` and `extras`: feeds, health and unread mail; inbox, ntfy and web hook. Speech uses the voice assistant. Telegram delivery is UNVERIFIED (needs a bot)
+routines|CI-TESTED, partial|`api.py platform`, `schedules` and `extras`: feeds, health and unread mail; inbox, ntfy and web hook. Speech uses the voice assistant. Telegram and Discord delivery are UNVERIFIED (need accounts)
 mcp|CI-TESTED|`api.py platform`: reading and acting tokens, refusal, deletion
 databases|CI-TESTED|`api.py app`: reads app databases and refuses changes
 documents|CI-TESTED|`api.py platform`

@@ -2,13 +2,15 @@ name: image
 on:
   push:
     branches: [main]
+    tags: ["v*"]
     paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
       apps: { type: boolean, default: false, description: Also install and test every app }
+      keep: { type: boolean, default: false, description: "Keep the image for a day, against the 500 MB of a free account" }
       twice: { type: boolean, default: false, description: Build the image twice and compare }
-concurrency: { group: image, cancel-in-progress: true }
-permissions: { contents: read }
+concurrency: { group: "image-${{ github.ref }}", cancel-in-progress: true }
+permissions: { contents: write }  # to publish releases
 jobs:
   image:
     # Native ARM64. Nothing in this project is built or tested under emulation.
@@ -16,6 +18,9 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+      - name: A release has the version number of its tag
+        if: github.ref_type == 'tag'
+        run: '[ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ]'
       - uses: actions/cache/restore@v4
         with:
           path: |
@@ -41,21 +46,19 @@ jobs:
           python3 scripts/pin-apps.py --check
       - name: Image
         run: |
-          printf '%s' "$KEY" > /tmp/key.pem
-          docker run --rm --privileged -v "$PWD:/src" -v /tmp/key.pem:/key.pem:ro -w /src -e SIGNING_KEY=/key.pem -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
+          docker run --rm --privileged -v "$PWD:/src" -w /src -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
             apt-get update -qq && apt-get install -y -qq --no-install-recommends mmdebstrap curl ca-certificates cpp device-tree-compiler e2fsprogs dosfstools mtools fdisk \
               xz-utils zstd jq openssl python3 cpio >/dev/null && bash build/build.sh && bash tests/image/verify.sh'
           if [ "$TWICE" = true ]; then
             sudo mv out out-first; sudo rm -rf work; mkdir out; cp -r out-first/bin out/
-            docker run --rm --privileged -v "$PWD:/src" -v /tmp/key.pem:/key.pem:ro -w /src -e SIGNING_KEY=/key.pem -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
+            docker run --rm --privileged -v "$PWD:/src" -w /src -e COMMIT=${GITHUB_SHA::12} debian:trixie sh -c '
               apt-get update -qq && apt-get install -y -qq --no-install-recommends mmdebstrap curl ca-certificates cpp device-tree-compiler e2fsprogs dosfstools mtools fdisk \
                 xz-utils zstd jq openssl python3 cpio >/dev/null && bash build/build.sh && bash tests/image/same.sh out-first out'
             sudo rm -rf out-first
           fi
-          rm -f /tmp/key.pem
-        env: { KEY: "${{ secrets.UPDATE_SIGNING_KEY }}", TWICE: "${{ inputs.twice }}" }
+        env: { TWICE: "${{ inputs.twice }}" }
       - uses: actions/cache/save@v4
-        if: always()
+        if: always() && github.ref_type != 'tag'
         with:
           path: |
             cache
@@ -86,8 +89,12 @@ jobs:
         run: |
           sudo journalctl -D /var/tmp/nuvora-container/data/log/journal --no-pager -n 300 -o short-monotonic || true
           sudo journalctl -u nuvora-nspawn --no-pager -n 60 || true
+      - name: Publish the release
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release create "$GITHUB_REF_NAME" out/*.img.xz out/*.update out/SHA256SUMS out/packages.txt --verify-tag --title "NuvoraOS $(cat VERSION)" --notes-file docs/RELEASE_NOTES.md
       - uses: actions/upload-artifact@v4
-        if: success()
+        if: inputs.keep
         with:
           name: nuvoraos
           path: |
@@ -97,4 +104,4 @@ jobs:
             out/packages.txt
             out/bin/nuvora-diag
           compression-level: 0
-          retention-days: 14
+          retention-days: 1

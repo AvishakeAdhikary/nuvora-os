@@ -68,6 +68,8 @@ def archive(url):
 def to_amd64(url):
     if "filez.com" in url:
         return url
+    if "huggingface.co/" in url:
+        return url
     if "k2-fsa/sherpa-onnx" in url:  # models are the same files everywhere
         return url.replace("-rknn-linux-aarch64-shared", "-linux-x64-shared-lib")
     if "/archive/" in url or "papermc" in url:

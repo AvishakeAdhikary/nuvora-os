@@ -45,6 +45,7 @@ fn subject(r: &Request) -> String {
         Audio { .. } => "sound".into(),
         Diagnose => "hardware".into(),
         Reboot | PowerOff => "power".into(),
+        UpdateInstall { .. } | UpdateFetch | UpdateRollback | UpdateToken { .. } => "update".into(),
         _ => "system".into(),
     }
 }
@@ -147,6 +148,7 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         AppDatabaseQuery { id, path, sql } => return sqlite::query(id, path, sql),
         BackupList { dest } => return backup::list(dest),
         UpdateStatus => return update::status(),
+        UpdateCheck => return update::look(),
         HomeStatus => return home::status(),
         VaultStatus => return Ok(vault::status()),
         VaultKey => return vault::recovery(),
@@ -200,7 +202,9 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         DeploySet { deployment, zip } => done(deploy::set(deployment, zip, p)),
         DeployRemove { name } => done(deploy::remove(&name)),
         DeployAction { name, action } => done(deploy::action(&name, action)),
-        UpdateInstall { file } => update::install(&file, p),
+        UpdateInstall { file } => update::install_file(&file, p),
+        UpdateFetch => update::fetch(p),
+        UpdateToken { token } => done(update::set_token(&token)),
         UpdateRollback => done(update::rollback()),
         _ => Ok(json!(null)),
     }

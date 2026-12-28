@@ -16,7 +16,7 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 - **Several servers:** manage them from one dashboard and move apps between them.
 - **Your own web apps:** deploy from Git or a ZIP file (Node, Python, Go, PHP, Bun, Deno or static).
 - **Six languages:** English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese.
-- **Safe updates:** a signed update goes to a second system slot. If it does not start properly, the board goes back by itself. Your data is never touched.
+- **Safe updates:** new versions come from this repository's releases. An update goes to a second system slot. If it does not start properly, the board goes back by itself. Your data is never touched.
 
 ## Install
 

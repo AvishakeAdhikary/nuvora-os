@@ -1,6 +1,6 @@
 //! The Wyoming protocol: one JSON line per event, followed by optional JSON data and raw sound.
 use crate::Voice;
-use crate::sherpa::{Ears, Mouth};
+use crate::sherpa::{Ears, Kind, Mouth};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -51,32 +51,76 @@ pub fn write(w: &mut impl Write, kind: &str, data: Value, sound: &[u8]) -> Resul
     Ok(w.write_all(&b)?)
 }
 
+/// Where the speech models are.
+pub struct Models {
+    pub lib: String,
+    pub general: String,
+    pub npu: bool,
+    /// Holds a folder for each language that needs a model of its own.
+    pub indic: std::path::PathBuf,
+}
+impl Models {
+    /// The language whose model understands `language`; empty for the general one.
+    fn key(&self, language: &str) -> String {
+        crate::own_model(&self.indic, language).map(|_| language.split(['-', '_']).next().unwrap_or("").to_owned()).unwrap_or_default()
+    }
+    fn open(&self, key: &str, language: &str) -> Result<Ears> {
+        let e = match crate::own_model(&self.indic, key) {
+            Some(m) => Ears::open(&self.lib, &m, Kind::NemoCtc, false, "")?,
+            None => Ears::open(&self.lib, &self.general, Kind::SenseVoice, self.npu, language)?,
+        };
+        println!("Speech recognition{} runs on the {}", if key.is_empty() { String::new() } else { format!(" for {key}") }, if e.engine() == "npu" { "NPU" } else { "processor" });
+        Ok(e)
+    }
+}
 pub struct Speech {
-    ears: Ears,
+    models: Models,
+    /// For the language of the settings, always loaded.
+    ears: (String, Ears),
+    /// For one more language, when somebody speaks it.
+    other: Mutex<Option<(String, Ears)>>,
+    language: String,
     voices: Vec<Voice>,
     /// The voice for requests that do not name one.
     usual: String,
-    lib: String,
     loaded: Mutex<Option<(String, Mouth)>>,
 }
 const RECOGNISED: [&str; 5] = ["en", "zh", "ja", "ko", "yue"];
 impl Speech {
-    pub fn new(ears: Ears, voices: Vec<Voice>, usual: String, lib: String) -> Speech {
-        Speech { ears, voices, usual, lib, loaded: Mutex::new(None) }
+    pub fn new(models: Models, language: &str, voices: Vec<Voice>, usual: String) -> Result<Speech> {
+        let key = models.key(language);
+        let ears = (key.clone(), models.open(&key, language)?);
+        Ok(Speech { models, ears, other: Mutex::new(None), language: language.to_owned(), voices, usual, loaded: Mutex::new(None) })
+    }
+    fn hear(&self, rate: u32, pcm: &[f32], language: &str) -> Result<String> {
+        let key = self.models.key(if language.is_empty() { &self.language } else { language });
+        if key == self.ears.0 {
+            return self.ears.1.listen(rate, pcm);
+        }
+        let mut o = self.other.lock().unwrap_or_else(|e| e.into_inner());
+        if o.as_ref().is_none_or(|(k, _)| *k != key) {
+            // Drop the old one first: each needs a few hundred MB.
+            *o = None;
+            *o = Some((key.clone(), self.models.open(&key, "auto")?));
+        }
+        o.as_ref().unwrap().1.listen(rate, pcm)
     }
     fn info(&self) -> Value {
         let by = |n: &str, u: &str| json!({ "name": n, "url": u });
         let languages = |l: &str| json!([l.replace('_', "-"), l.split('_').next()]);
+        let recognised: Vec<&str> = RECOGNISED.into_iter().chain(["hi", "bn"].into_iter().filter(|l| !self.models.key(l).is_empty())).collect();
         json!({
-            "asr": [{ "name": "NuvoraOS", "description": format!("Speech recognition on the {}", self.ears.engine().to_uppercase()), "installed": true, "version": "1", "attribution": by("NuvoraOS", "https://github.com/k2-fsa/sherpa-onnx"),
-                "models": [{ "name": "sense-voice", "description": "SenseVoice Small", "installed": true, "version": "2024-07-17", "attribution": by("FunAudioLLM", "https://github.com/FunAudioLLM/SenseVoice"), "languages": RECOGNISED }] }],
+            "asr": [{ "name": "NuvoraOS", "description": format!("Speech recognition on the {}", self.ears.1.engine().to_uppercase()), "installed": true, "version": "1", "attribution": by("NuvoraOS", "https://github.com/k2-fsa/sherpa-onnx"),
+                "models": [{ "name": "nuvora", "description": "SenseVoice Small and IndicConformer", "installed": true, "version": "2", "attribution": by("FunAudioLLM and AI4Bharat", "https://github.com/FunAudioLLM/SenseVoice"), "languages": recognised }] }],
             "tts": [{ "name": "NuvoraOS", "description": "Speech output", "installed": true, "version": "1", "attribution": by("NuvoraOS", "https://github.com/k2-fsa/sherpa-onnx"),
                 "voices": self.voices.iter().map(|v| json!({ "name": v.name, "description": v.name, "installed": true, "version": "1", "attribution": by("Piper", "https://github.com/OHF-Voice/piper1-gpl"), "languages": languages(&v.language) })).collect::<Vec<_>>() }],
         })
     }
-    fn pick(&self, want: &Value) -> &Voice {
+    /// Home Assistant often names neither a voice nor a language. Then the letters of the text decide, then the settings.
+    fn pick(&self, text: &str, want: &Value) -> &Voice {
         let named = |n: &str| self.voices.iter().find(|v| v.name == n);
-        let lang = want["language"].as_str().unwrap_or("").replace('-', "_");
+        let asked = want["language"].as_str().filter(|l| !l.is_empty()).or(script(text)).unwrap_or(&self.language);
+        let lang = if asked == "auto" { String::new() } else { asked.replace('-', "_") };
         let fits = |v: &&Voice| !lang.is_empty() && (v.language == lang || v.language.split('_').next() == lang.split('_').next());
         let usual = named(&self.usual);
         named(want["name"].as_str().unwrap_or(""))
@@ -86,15 +130,25 @@ impl Speech {
             .unwrap_or(&self.voices[0])
     }
     fn say(&self, text: &str, want: &Value) -> Result<(u32, Vec<f32>)> {
-        let v = self.pick(want);
+        let v = self.pick(text, want);
         let mut l = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
         if l.as_ref().is_none_or(|(n, _)| *n != v.name) {
             // One voice at a time: each needs about 100 MB.
             *l = None;
-            *l = Some((v.name.clone(), Mouth::open(&self.lib, &v.dir)?));
+            *l = Some((v.name.clone(), Mouth::open(&self.models.lib, &v.dir)?));
         }
-        l.as_ref().unwrap().1.say(text, 1.0)
+        l.as_ref().unwrap().1.say(text, v.speaker, 1.0)
     }
+}
+
+/// The language that a text's letters give away.
+fn script(text: &str) -> Option<&'static str> {
+    text.chars().find_map(|c| match c {
+        '\u{0900}'..='\u{097f}' => Some("hi"),
+        '\u{0980}'..='\u{09ff}' => Some("bn"),
+        '\u{4e00}'..='\u{9fff}' => Some("zh"),
+        _ => None,
+    })
 }
 
 pub fn serve(addr: &str, s: Speech) -> Result<()> {
@@ -116,12 +170,16 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
     c.set_nodelay(true)?;
     let mut out = c.try_clone()?;
     let mut r = BufReader::new(c);
-    let (mut heard, mut rate) = (vec![], 16000u32);
+    let (mut heard, mut rate, mut language) = (vec![], 16000u32, String::new());
     while let Some(e) = read(&mut r)? {
         match e.kind.as_str() {
             "describe" => write(&mut out, "info", s.info(), &[])?,
             "ping" => write(&mut out, "pong", json!({ "text": e.data["text"] }), &[])?,
-            "transcribe" | "audio-start" => heard.clear(),
+            "transcribe" => {
+                language = e.data["language"].as_str().unwrap_or("").to_owned();
+                heard.clear();
+            }
+            "audio-start" => heard.clear(),
             "audio-chunk" => {
                 rate = e.data["rate"].as_u64().unwrap_or(16000).clamp(8000, 192_000) as u32;
                 if e.data["width"].as_u64().unwrap_or(2) != 2 {
@@ -133,7 +191,7 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
             }
             "audio-stop" => {
                 let t = std::time::Instant::now();
-                let text = s.ears.listen(rate, &heard)?;
+                let text = s.hear(rate, &heard, &language)?;
                 // What was said stays out of the log.
                 println!("recognised {:.1} s of speech in {:.2} s", heard.len() as f64 / rate as f64, t.elapsed().as_secs_f64());
                 heard.clear();
@@ -204,6 +262,12 @@ mod tests {
         assert_eq!((e.kind.as_str(), &e.data["rate"], e.sound.as_slice()), ("audio-chunk", &json!(16000), &[1u8, 2, 3][..]));
         assert_eq!(read(&mut r).unwrap().unwrap().kind, "audio-stop");
         assert!(read(&mut r).unwrap().is_none());
+    }
+    #[test]
+    fn letters_give_the_language_away() {
+        assert_eq!(script("शाम 9:35 बजे"), Some("hi"));
+        assert_eq!(script("12:05 বাজে"), Some("bn"));
+        assert_eq!(script("It is 9:35"), None);
     }
     #[test]
     fn oversized_messages_are_refused() {

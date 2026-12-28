@@ -43,6 +43,14 @@ fn threads() -> i32 {
     std::thread::available_parallelism().map(|n| n.get().min(4) as i32).unwrap_or(2)
 }
 
+/// Which model a file holds. The library wants it in different fields.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    /// English, Chinese, Japanese, Korean and Cantonese.
+    SenseVoice,
+    /// IndicConformer, one language in each file.
+    NemoCtc,
+}
 pub struct Ears {
     rec: Mutex<Ptr>,
     npu: bool,
@@ -60,7 +68,7 @@ unsafe impl Sync for Ears {}
 const PIECE: f32 = 9.8;
 
 impl Ears {
-    pub fn open(lib: &str, model: &str, npu: bool, language: &str) -> Result<Ears> {
+    pub fn open(lib: &str, model: &str, kind: Kind, npu: bool, language: &str) -> Result<Ears> {
         let l = Lib::open(&[lib])?;
         let model = Path::new(model);
         let mut c = Config::new(608);
@@ -69,9 +77,13 @@ impl Ears {
         c.path(104, &model.parent().context("bad model path")?.join("tokens.txt"))?;
         c.put(112, if npu { 1 } else { threads() });
         c.text(120, if npu { "rknn" } else { "cpu" })?;
-        c.path(160, model)?;
-        c.text(168, language)?;
-        c.put(176, 1i32);
+        if kind == Kind::NemoCtc {
+            c.path(40, model)?;
+        } else {
+            c.path(160, model)?;
+            c.text(168, language)?;
+            c.put(176, 1i32);
+        }
         c.text(528, "greedy_search")?;
         unsafe {
             let create: unsafe extern "C" fn(Ptr) -> Ptr = l.get("SherpaOnnxCreateOfflineRecognizer")?;
@@ -172,10 +184,10 @@ impl Mouth {
             Ok(Mouth { tts, generate: l.get("SherpaOnnxOfflineTtsGenerate")?, free: l.get("SherpaOnnxDestroyOfflineTtsGeneratedAudio")?, destroy: l.get("SherpaOnnxDestroyOfflineTts")?, _lib: l })
         }
     }
-    pub fn say(&self, text: &str, speed: f32) -> Result<(u32, Vec<f32>)> {
+    pub fn say(&self, text: &str, speaker: i32, speed: f32) -> Result<(u32, Vec<f32>)> {
         let t = CString::new(text.replace('\0', " "))?;
         unsafe {
-            let a = (self.generate)(self.tts, t.as_ptr(), 0, speed);
+            let a = (self.generate)(self.tts, t.as_ptr(), speaker, speed);
             if a.is_null() || (*a).n <= 0 {
                 bail!("nothing could be spoken");
             }

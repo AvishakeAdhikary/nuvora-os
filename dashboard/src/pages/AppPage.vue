@@ -35,6 +35,7 @@ const showLogs = async () => (logs.value = await act(() => get(`logs?app=${id}&l
 const copy = (t) => act(() => navigator.clipboard.writeText(t), "Copied");
 const how = { builtin: "Debian package in the system image", system: "Debian package in the system image", archive: "The project's own ARM64 release", oci: "The project's container image, unpacked and run by systemd (no Docker)" };
 const word = { running: "good", starting: "warn", failed: "bad" };
+const tongues = { en: "English", hi: "हिन्दी", bn: "বাংলা", zh: "中文" };
 </script>
 <template>
   <div class="page">
@@ -50,7 +51,7 @@ const word = { running: "good", starting: "warn", failed: "bad" };
       <Panel v-else-if="failed" title="The last change did not work"><pre class="out">{{ failed.message }}</pre></Panel>
       <p v-if="a.notice" class="note">{{ a.notice }}</p>
       <Panel v-if="!a.installed || a.settings.length" :title="a.installed ? 'Settings' : 'Install'"><form class="stack" @submit.prevent="a.installed ? save() : install()">
-        <div v-if="a.settings.length" class="grid"><label v-for="s in a.settings" :key="s.key" class="field"><span>{{ s.label }}</span><select v-if="s.choices.length" v-model="form[s.key]"><option v-for="c in s.choices" :key="c">{{ c }}</option></select>
+        <div v-if="a.settings.length" class="grid"><label v-for="s in a.settings" :key="s.key" class="field"><span>{{ s.label }}</span><select v-if="s.choices.length" v-model="form[s.key]"><option v-for="c in s.choices" :key="c" :value="c" translate="no">{{ (s.key === "language" && tongues[c]) || c }}</option></select>
           <input v-else v-model="form[s.key]" :type="s.secret ? 'password' : 'text'" :required="s.required && !a.installed?.settings[s.key]?.set" :placeholder="a.installed?.settings[s.key]?.set ? 'saved; type to replace' : ''" autocomplete="off" /></label></div>
         <label v-if="!a.installed && a.accept" class="check"><input v-model="agree" type="checkbox" required /> <span>{{ a.accept }}</span></label>
         <div class="row"><span v-if="!a.installed" class="small dim">Needs {{ a.ram_mb[0] }} to {{ a.ram_mb[1] }} MB of memory{{ a.disk_mb ? ` and about ${a.disk_mb} MB of space` : "" }}.</span><label v-else class="check"><input v-model="auto" type="checkbox" /> Update automatically</label><button class="btn primary end" :disabled="!!job">{{ a.installed ? "Save" : "Install" }}</button></div></form></Panel>

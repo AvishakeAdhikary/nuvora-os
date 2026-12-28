@@ -514,7 +514,7 @@ pub fn watch() {
             println!("microphones changed: {}", now.join(", "));
             let _ = util::run("systemctl", &["restart", "nuvora-app-voice-satellite.service"]);
             if !now.is_empty() {
-                crate::home::link_new_microphone();
+                crate::home::link_later();
             }
         }
         mics = now;

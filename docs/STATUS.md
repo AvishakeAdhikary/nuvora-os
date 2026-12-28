@@ -35,7 +35,7 @@ Evidence for CI-TESTED: [run 51616301004](https://github.com/AvishakeAdhikary/nu
 | 10 | Hardware acceleration | UNVERIFIED | `nuvora-diag` |
 | 11 | Jellyfin with hardware video | UNVERIFIED | Jellyfin works; its hardware path needs the board |
 | 12 | AI on the NPU | UNVERIFIED | Object detection and speech recognition. Language models use the processor: Rockchip's NPU language runtime does not support the RK3566 |
-| 13 | Safe updates | CI-TESTED | `tests/image/slots.sh`: unsigned, altered and older updates are refused |
+| 13 | Safe updates | CI-TESTED | `tests/image/slots.sh`: unreleased, altered and older updates are refused; a private repository, a broken download |
 | 14 | Recovers from a failed update | CI-TESTED | `slots.sh`: goes back by itself after a forced failure. UNVERIFIED on the board |
 | 15 | Reproducible build instructions | CI-TESTED | [BUILDING](BUILDING.md); `tests/image/same.sh` found two builds identical |
 | 16 | Flashable image | UNVERIFIED | The image is made and checked. Nobody has flashed it |
@@ -44,13 +44,13 @@ Evidence for CI-TESTED: [run 51616301004](https://github.com/AvishakeAdhikary/nu
 
 | Part | State | Notes |
 |---|---|---|
-| Home Assistant with its Supervisor and app store | CI-TESTED | An app was installed from the store and started. Home Assistant calls every system except its own "unsupported" and says so in its settings. It reports itself healthy |
-| Wake word, question, spoken answer | CI-TESTED | "What time is it?" was played into a virtual microphone and the answer was heard. No real microphone was used |
+| Home Assistant with its Supervisor and app store | CI-TESTED | An app was installed from the store and started. Its warning about systems other than its own is hidden, because its apps work here. It reports itself healthy |
+| Wake word, question, spoken answer | CI-TESTED | "What time is it?" was played into a virtual microphone and the answer was heard, also in Hindi and Bengali. No real microphone was used |
 | Several speakers in step | CI-TESTED | Two virtual speakers in a group, 0.00 ms apart. Real Bluetooth speakers add their own delay, which the Sound page can correct |
 | Bluetooth pairing | UNVERIFIED | Needs a USB Bluetooth adapter: the ZERO 3E has no radio |
 | Speech recognition on the NPU | UNVERIFIED | Falls back to the processor by itself. Its speed on the board is unknown |
 
-Speech recognition knows English, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English or Chinese.
+Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English, Hindi, Bengali or Chinese. Measured on 40 recordings of real people for each language (FLEURS, a PC): 14.8% wrong words in Hindi and 15.9% in Bengali, many of them other spellings. Home Assistant knows fewer kinds of commands in these two languages than in English. Hindi and Bengali recognition runs on the processor, not on the NPU.
 
 ## Known limits
 
@@ -63,7 +63,7 @@ Phone-only features do not apply to this board: battery, infrared, touch deck, t
 
 ## Not tested at all
 
-Public HTTPS certificates, mail to and from the internet, dynamic DNS, Tailscale and Cloudflare sign-in, Telegram, cloud AI providers, real cameras, microphones and speakers, USB radios for Home Assistant. They need accounts or hardware.
+Public HTTPS certificates, mail to and from the internet, dynamic DNS, Tailscale and Cloudflare sign-in, Telegram, Discord, cloud AI providers, real cameras, microphones and speakers, USB radios for Home Assistant. They need accounts or hardware.
 
 ## Test on the board
 

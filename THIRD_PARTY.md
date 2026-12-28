@@ -83,5 +83,5 @@ Nothing here is in the image, except apps marked "in the image".
 | Syncthing | debian12 | MPL-2.0 | syncthing.net (in the image) |
 | Tailscale | 1.106.6 | BSD-3-Clause | tailscale.com |
 | Vaultwarden | 1.38.0 | AGPL-3.0 | github.com/dani-garcia/vaultwarden |
-| Voice assistant | 1 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); SenseVoice model: FunASR model licence, not open source; RKNN runtime proprietary | github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
+| Voice assistant | 2 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); SenseVoice model: FunASR model licence, not open source; Hindi and Bengali recognition: AI4Bharat IndicConformer, MIT; Hindi voices CC BY-NC-SA 4.0, not for commercial use; Bengali voices CC BY-SA 4.0; RKNN runtime proprietary | huggingface.co/ai4bharat, github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
 | YTPTube | 2026.12 | MIT | github.com/arabcoders/ytptube |

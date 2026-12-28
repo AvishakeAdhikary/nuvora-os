@@ -11,7 +11,7 @@
 | Firewall | Dashboard, SSH and app ports answer private networks only. An app's port opens when the app is on |
 | Core | The web service runs without rights. A small root helper accepts a fixed list of typed requests from it, never a command |
 | Apps | One account each, a read-only system, a memory limit, no new rights and a system-call filter. Images and archives are pinned by SHA-256 |
-| Updates | Signed with Ed25519, for this board only, never older than the running version, and read back after writing |
+| Updates | Only files whose SHA-256 GitHub lists, over HTTPS, with a release of this project's repository; for this board only, never older than the running version, and read back after writing |
 | Secrets | Generated on the server and stored encrypted (AES-256-GCM). The main key is locked to the board's serial number and a recovery key. The dashboard shows them on request, and each request is logged. The report for bug reports removes addresses and secrets |
 | Terminal | Off by default. Asks for the password every time |
 
@@ -30,7 +30,7 @@
 
 ## Review before release
 
-Checked by automated tests: unsigned, altered, older and wrong-board updates are refused; ZIP and path tricks cannot leave the file area; Caddy configuration cannot be injected; container images cannot write outside their folder through links; a read-only account cannot change or read administrative data; an assistant token cannot use the rest of the API; deleted sessions and tokens stop working at once; camera addresses cannot start programs and never show their passwords.
+Checked by automated tests: unreleased, altered, older and wrong-board updates are refused; ZIP and path tricks cannot leave the file area; Caddy configuration cannot be injected; container images cannot write outside their folder through links; a read-only account cannot change or read administrative data; an assistant token cannot use the rest of the API; deleted sessions and tokens stop working at once; camera addresses cannot start programs and never show their passwords.
 
 Not done: an outside review and a test from the internet side.
 

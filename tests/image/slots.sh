@@ -6,7 +6,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd); HELPER=$(realpath "${1:?helper binary}")
 if [ -z "${INNER:-}" ]; then INNER=1 exec unshare -m -n --propagation private bash "$0" "$HELPER"; fi
 T=$(mktemp -d); export T; L=; H=
-cleanup() { [ -z "$H" ] || kill "$H" 2>/dev/null || true; cd /; umount /boot 2>/dev/null || true; [ -z "$L" ] || losetup -d "$L"; rm -rf "$T"; }
+cleanup() { [ -z "${G:-}" ] || kill "$G" 2>/dev/null || true; [ -z "$H" ] || kill "$H" 2>/dev/null || true; cd /; umount /boot 2>/dev/null || true; [ -z "$L" ] || losetup -d "$L"; rm -rf "$T"; }
 trap cleanup EXIT
 bad=0
 ok() { local n=$1; shift; if "$@" >/dev/null 2>&1; then echo "PASS  $n"; else echo "FAIL  $n"; bad=1; fi; }
@@ -32,10 +32,8 @@ mount "${L}p2" /boot; mkdir -p /boot/a/dtbo /boot/extlinux
 for f in vmlinuz initrd.img board.dtb; do echo one > /boot/a/$f; done; echo quiet > /boot/a/cmdline; : > /boot/a/overlays
 printf 'default=a\ntrial=\ntries=0\ngood=a\n' > /boot/slots; /usr/lib/nuvora/boot-config /boot
 
-# Signed updates, made the same way as build/bundle.sh
-openssl genpkey -algorithm ed25519 -out "$T/key" 2>/dev/null; openssl genpkey -algorithm ed25519 -out "$T/other" 2>/dev/null
-openssl pkey -in "$T/key" -pubout -outform DER | tail -c 32 | od -An -tx1 | tr -d ' \n' > "$T/share/update-key.pub"
-bundle() { # version key
+# Updates, made the same way as build/bundle.sh
+bundle() { # version
   local d=$T/pay/$1; rm -rf "$d"; mkdir -p "$d/b/dtbo"
   head -c 20M /dev/urandom > "$d/root"; echo "$1" | dd of="$d/root" conv=notrunc status=none
   for f in vmlinuz initrd.img board.dtb; do echo "$1" > "$d/b/$f"; done; echo quiet > "$d/b/cmdline"; : > "$d/b/overlays"
@@ -43,18 +41,52 @@ bundle() { # version key
   part() { printf '{"sha256":"%s","size":%s}' "$(sha256sum "$1" | cut -d' ' -f1)" "$(stat -c%s "$1")"; }
   printf '{"format":1,"version":"%s","board":"testboard","kernel":"k","root":%s,"boot":%s}' "$1" "$(part "$d/root")" "$(part "$d/boot")" > "$d/manifest.json"
   zstd -q "$d/root" -o "$d/root.ext4.zst"; zstd -q "$d/boot" -o "$d/boot.tar.zst"
-  openssl pkeyutl -sign -rawin -inkey "$2" -in "$d/manifest.json" -out "$d/manifest.sig"
-  tar -C "$d" -cf "$T/state/state/updates/$1.update" ./boot.tar.zst ./manifest.json ./manifest.sig ./root.ext4.zst
+  tar -C "$d" -cf "$T/state/state/updates/$1.update" ./boot.tar.zst ./manifest.json ./root.ext4.zst
 }
-bundle 2.0.0 "$T/key"; bundle 3.0.0 "$T/key"; bundle 4.0.0 "$T/other"; bundle 1.0.0 "$T/key"
-# Same signed manifest, other contents
-cp "$T/pay/2.0.0/root.ext4.zst" "$T/pay/3.0.0/keep"; ( cd "$T/pay/3.0.0"; mv root.ext4.zst real; mv keep root.ext4.zst; tar -cf "$T/state/state/updates/swapped.update" ./boot.tar.zst ./manifest.json ./manifest.sig ./root.ext4.zst; mv real root.ext4.zst )
+bundle 2.0.0; bundle 3.0.0; bundle 4.0.0; bundle 1.0.0
+# Same manifest, other contents
+cp "$T/pay/2.0.0/root.ext4.zst" "$T/pay/3.0.0/keep"; ( cd "$T/pay/3.0.0"; mv root.ext4.zst real; mv keep root.ext4.zst; tar -cf "$T/state/state/updates/swapped.update" ./boot.tar.zst ./manifest.json ./root.ext4.zst; mv real root.ext4.zst )
+
+# A private repository like GitHub's: it wants a token, sends downloads on to another address that must not see
+# the token, and breaks off every third download. 4.0.0 is not released.
+ip link set lo up; echo test/repo > "$T/share/update-repo"
+python3 - "$T/state/state/updates" "$T/port" 2> "$T/github.log" <<'Y' &
+import hashlib, http.server, json, os, re, sys
+d = sys.argv[1]; n = 0
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s):
+        global n
+        me = f"http://127.0.0.1:{s.server.server_port}"
+        def rel(v, f):
+            b = open(f"{d}/{f}", "rb").read()
+            return {"tag_name": "v" + v, "draft": False, "body": "notes", "published_at": "2026-01-01T00:00:00Z", "assets": [{"name": f"nuvoraos-{v}-testboard.update", "size": len(b), "url": f"{me}/asset/{f}", "digest": "sha256:" + hashlib.sha256(b).hexdigest()}]}
+        def send(code, b=b"{}", h={}):
+            s.send_response(code)
+            for k, v in {"Content-Length": str(len(b)), **h}.items(): s.send_header(k, v)
+            s.end_headers(); s.wfile.write(b)
+        auth = s.headers.get("Authorization")
+        if s.path.startswith("/store/"):
+            if auth: return send(400)
+            n += 1
+            a, e = map(int, re.findall(r"\d+", s.headers["Range"]))
+            b = open(f"{d}/{s.path[7:]}", "rb").read()[a:e + 1]
+            s.send_response(206); s.send_header("Content-Length", str(len(b))); s.end_headers()
+            return s.wfile.write(b[:len(b) // 2] if n % 3 == 1 else b)
+        if auth and auth != "Bearer good_token": return send(401)
+        if not auth: return send(404)
+        if s.path.startswith("/asset/"): return send(302, h={"Location": f"http://localhost:{s.server.server_port}/store/{s.path[7:]}"})
+        if s.path.startswith("/repos/test/repo/releases/latest"): return send(200, json.dumps(rel("3.0.0", "3.0.0.update")).encode())
+        if s.path.startswith("/repos/test/repo/releases"): return send(200, json.dumps([rel(v, f + ".update") for v, f in [("3.0.0", "3.0.0"), ("2.5.0", "swapped"), ("2.0.0", "2.0.0"), ("1.0.0", "1.0.0")]]).encode())
+        send(404)
+w = http.server.ThreadingHTTPServer(("0.0.0.0", 0), H); open(sys.argv[2], "w").write(str(w.server_port)); w.serve_forever()
+Y
+G=$!; for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 
 # Pretend to have started from a slot running a version
 cp /proc/cmdline "$T/cmdline"; mount --bind "$T/cmdline" /proc/cmdline
 export NUVORA_RELEASE=$T/release NUVORA_SHARE=$T/share
 running() { echo "quiet nuvora.slot=$1" > "$T/cmdline"; printf 'NUVORA_VERSION=%s\nNUVORA_BOARD=testboard\nNUVORA_COMMIT=x\n' "$2" > "$T/release"; }
-NUVORA_STATE=$T/state NUVORA_SHARE=$T/share NUVORA_RUN=$T/run NUVORA_APPS=$T/apps "$HELPER" > "$T/helper.log" 2>&1 & H=$!
+NUVORA_STATE=$T/state NUVORA_SHARE=$T/share NUVORA_RUN=$T/run NUVORA_APPS=$T/apps NUVORA_GITHUB=http://127.0.0.1:$(cat "$T/port") "$HELPER" > "$T/helper.log" 2>&1 & H=$!
 for _ in $(seq 50); do [ -S "$T/run/helper.sock" ] && break; sleep 0.1; done
 ask() { python3 - "$T/run/helper.sock" "$1" <<'Y'
 import socket, sys, json
@@ -79,7 +111,12 @@ boot() {
 next() { [ "$(sed -n 's/^default //p' /boot/extlinux/extlinux.conf)" = "$1" ]; }
 
 running a 1.5.0
-ok "unknown key refused" refused 4.0.0
+ok "private repository without a token is explained" sh -c "$(declare -f ask); ask '{\"op\":\"update_check\"}' | grep -q 'access token'"
+ok "wrong token refused" sh -c "$(declare -f ask); ask '{\"op\":\"update_token\",\"token\":\"bad\"}' | grep -q 'does not accept'"
+ok "right token accepted" ask '{"op":"update_token","token":"good_token"}'
+ok "token is stored encrypted" sh -c "grep -q '^sealed:' $T/state/secrets/github/token"
+ok "newest release found" sh -c "$(declare -f ask); ask '{\"op\":\"update_check\"}' | grep -q '3.0.0.*'"
+ok "file that is not a release refused" refused 4.0.0
 ok "older version refused" refused 1.0.0
 ok "changed contents refused" refused swapped
 ok "slot a still starts after refused updates" next a
@@ -93,7 +130,9 @@ PATH=$T/bin:$PATH /usr/lib/nuvora/boot-ok >/dev/null
 ok "healthy slot b becomes the default" has '^good=b$' /boot/slots
 ok "trial over" has '^trial=$' /boot/slots
 running b 2.0.0; boot; ok "slot b starts again" [ "$SLOT" = b ]
-running b 2.0.0; ok "install 3.0.0 while slot b runs" install 3.0.0
+running b 2.0.0; ok "download and install the newest release while slot b runs" ask '{"op":"update_fetch"}'
+ok "broken downloads were continued" test "$(grep -c /store/ "$T/github.log")" -gt 2
+ok "downloaded file is removed" test ! -e "$T/state/state/updates/download.update"
 ok "slot a starts next, on trial" next a
 for i in 1 2 3; do boot; ok "failing start $i is slot a" [ "$SLOT" = a ]; done
 if PATH=$T/bin:$PATH HEALTHY=1 /usr/lib/nuvora/boot-ok >/dev/null 2>&1; then r=1; else r=0; fi; ok "unhealthy slot is not accepted" [ $r = 0 ]
@@ -121,7 +160,7 @@ on() { mount "${L}p2" /boot; ok "$@"; umount /boot; }
 rescue > "$T/list"; ok "rescue: lists the card" has "$D" "$T/list"
 ok "rescue: switch" rescue switch "$D"; on "rescue: slot b is next" next b
 ok "rescue: nothing happens without the typed name" no_ reinstall "$D" "$T/state/state/updates/3.0.0.update"
-ok "rescue: wrongly signed file refused" sh -c "! echo $D | bash $ROOT/rootfs/usr/sbin/nuvora-rescue reinstall $D $T/state/state/updates/4.0.0.update"
+ok "rescue: damaged file refused" sh -c "! echo $D | bash $ROOT/rootfs/usr/sbin/nuvora-rescue reinstall $D $T/state/state/updates/swapped.update"
 dd if=/dev/zero of="${L}p3" bs=1M count=8 status=none
 ok "rescue: reinstall a damaged slot" yes_ reinstall "$D" "$T/state/state/updates/3.0.0.update"
 ok "rescue: system is back" cmp -n "$(stat -c%s "$T/pay/3.0.0/root")" "$T/pay/3.0.0/root" "${L}p3"

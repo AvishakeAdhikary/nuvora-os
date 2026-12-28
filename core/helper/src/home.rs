@@ -85,6 +85,17 @@ pub fn onboard(p: &mut Progress) -> Result<()> {
     let t = exchange("authorization_code", "code", auth)?;
     crate::vault::write(&refresh_file(), t["refresh_token"].as_str().context("no refresh token")?)?;
     let access = t["access_token"].as_str();
+    std::thread::spawn(|| {
+        // The warnings appear some time after the first start.
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_secs(10));
+            if token().and_then(|t| quiet(&t)).unwrap_or(false) {
+                std::thread::sleep(Duration::from_secs(60));
+                let _ = token().and_then(|t| quiet(&t));
+                return;
+            }
+        }
+    });
     // Analytics stay off: finishing this step sends nothing.
     for (step, body) in [("core_config", json!({})), ("analytics", json!({})), ("integration", json!({ "client_id": CLIENT, "redirect_uri": CLIENT }))] {
         let (code, _) = send(access, &format!("/api/onboarding/{step}"), Some(&body))?;
@@ -97,6 +108,23 @@ pub fn onboard(p: &mut Progress) -> Result<()> {
         let _ = Socket::open(access.unwrap_or(""))?.ask(json!({ "type": "config/core/update", "time_zone": zone.trim() }));
     }
     Ok(())
+}
+
+/// Home Assistant shows a warning on every system except its own, although its apps work here. It lets the owner
+/// ignore such a warning, and this does it for them. Any other warning stays visible.
+fn quiet(token: &str) -> Result<bool> {
+    let mut s = Socket::open(token)?;
+    let v = s.ask(json!({ "type": "repairs/list_issues" }))?;
+    let mut seen = false;
+    for i in v["issues"].as_array().into_iter().flatten() {
+        if i["domain"] == "hassio" && matches!(i["issue_id"].as_str(), Some("unsupported_system_os" | "unsupported_system_network_manager")) {
+            seen = true;
+            if i["ignored"] != true {
+                s.ask(json!({ "type": "repairs/ignore_issue", "domain": "hassio", "issue_id": i["issue_id"], "ignore": true }))?;
+            }
+        }
+    }
+    Ok(seen)
 }
 
 struct Socket {
@@ -239,8 +267,8 @@ pub fn link_voice(p: &mut Progress) -> Result<Value> {
     Ok(json!(done))
 }
 
-/// Plugging in a microphone is all the owner has to do: connect the speaker once it is back.
-pub fn link_new_microphone() {
+/// Plugging in a microphone or choosing another language is all the owner has to do: this tells Home Assistant.
+pub fn link_later() {
     // Without our own account Home Assistant is still being installed, which connects them itself.
     if installed(ID).is_none_or(|i| !i.enabled) || !refresh_file().exists() {
         return;
@@ -258,7 +286,9 @@ pub fn link_new_microphone() {
 
 /// State of the Supervisor and its apps, for the dashboard.
 pub fn status() -> Result<Value> {
-    let mut s = Socket::open(&token()?)?;
+    let t = token()?;
+    let _ = quiet(&t);
+    let mut s = Socket::open(&t)?;
     let sup = s.supervisor("get", "/supervisor/info", json!({}))?;
     let res = s.supervisor("get", "/resolution/info", json!({}))?;
     let apps = s.supervisor("get", "/addons", json!({}))?;

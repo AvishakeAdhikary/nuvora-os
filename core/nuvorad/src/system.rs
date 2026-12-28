@@ -215,7 +215,6 @@ async fn settings(State(app): S) -> R {
         "timezones": zones, "tuning": t, "governors": hw::cpu().governors, "governor": hw::cpu().governor,
         "ssh_keys": helper(Request::SshKeys { keys: None }).await.unwrap_or(Value::Null),
         "notify": { "kind": notify["kind"], "url_set": notify["url"].as_str().is_some_and(|u| !u.is_empty()) },
-        "update_url": app.db.get::<String>("update_url"),
         "locale": app.db.get::<Option<String>>("locale"),
     })))
 }
@@ -226,7 +225,6 @@ struct Settings {
     tuning: Option<Tuning>,
     ssh_keys: Option<Vec<String>>,
     notify: Option<Value>,
-    update_url: Option<String>,
     locale: Option<String>,
 }
 async fn set_settings(State(app): S, Json(b): Json<Settings>) -> R {
@@ -248,16 +246,13 @@ async fn set_settings(State(app): S, Json(b): Json<Settings>) -> R {
             n = json!({ "kind": "telegram", "url": format!("https://api.telegram.org/bot{token}/sendMessage"), "chat": chat });
         }
         let url = n["url"].as_str().unwrap_or("");
+        if n["kind"] == "discord" && !crate::jobs::discord_hook(url) {
+            return Err(anyhow::anyhow!("Copy the whole web hook address from Discord. It starts with https://discord.com/api/webhooks/").into());
+        }
         if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
             return Err(anyhow::anyhow!("The address must start with https:// or http://").into());
         }
         app.db.set("notify", &n)?;
-    }
-    if let Some(u) = b.update_url {
-        if !u.is_empty() && !u.starts_with("https://") {
-            return Err(anyhow::anyhow!("Use an https:// address for updates.").into());
-        }
-        app.db.set("update_url", &u)?;
     }
     if let Some(l) = b.locale {
         app.db.set("locale", &l)?;
@@ -277,10 +272,8 @@ async fn power(Path(what): Path<String>) -> R {
 fn update_dir() -> std::path::PathBuf {
     common::state_dir().join("state/updates")
 }
-async fn updates(State(app): S) -> R {
-    let mut v = helper(Request::UpdateStatus).await?;
-    v["update_url"] = json!(app.db.get::<String>("update_url"));
-    Ok(Json(v))
+async fn updates() -> R {
+    Ok(Json(helper(Request::UpdateStatus).await?))
 }
 /// Save a stream to disk without holding it in memory.
 const STALLED: std::time::Duration = std::time::Duration::from_secs(60);
@@ -361,39 +354,19 @@ async fn upload_update(State(app): S, body: Body) -> R {
     let file = f.to_string_lossy().into_owned();
     Ok(Json(json!({ "job": app.clone().helper_job("Install system update", "update", Request::UpdateInstall { file }) })))
 }
-/// The address returns `{"version": "...", "url": "https://..."}`.
-async fn check_update(State(app): S) -> R {
-    let u: String = app.db.get("update_url");
-    if u.is_empty() {
-        return Err(anyhow::anyhow!("Set an update address first, or upload an update file.").into());
-    }
-    let v: Value = app.http.get(&u).send().await?.error_for_status()?.json().await?;
-    let version = v["version"].as_str().unwrap_or("").to_owned();
-    Ok(Json(json!({ "version": version, "newer": Some(&version) != common::release("NUVORA_VERSION").as_ref() })))
+async fn check_update() -> R {
+    Ok(Json(helper(Request::UpdateCheck).await?))
 }
 async fn fetch_update(State(app): S) -> R {
-    let u: String = app.db.get("update_url");
-    let app2 = app.clone();
-    let id = app.jobs.start("Download and install system update", "update", move |job| async move {
-        let v: Value = app2.http.get(&u).send().await?.error_for_status()?.json().await?;
-        let url = v["url"].as_str().filter(|u| u.starts_with("https://")).ok_or(anyhow::anyhow!("The update address gave no download"))?.to_owned();
-        tokio::fs::create_dir_all(update_dir()).await?;
-        let f = update_dir().join("download.update");
-        let j = job.clone();
-        let mut last = 101;
-        fetch_file(&app2.http, &url, &f, move |n, size| {
-            let pc = if size > 0 { (n * 100 / size) as u8 } else { 0 };
-            if pc != last {
-                last = pc;
-                j.say("Downloading", Some(pc));
-            }
-        })
-        .await?;
-        let r = job.helper(Request::UpdateInstall { file: f.to_string_lossy().into_owned() }).await;
-        let _ = tokio::fs::remove_file(&f).await;
-        r
-    });
-    Ok(Json(json!({ "job": id })))
+    Ok(Json(json!({ "job": app.clone().helper_job("Download and install system update", "update", Request::UpdateFetch) })))
+}
+#[derive(Deserialize)]
+struct Token {
+    token: String,
+}
+async fn update_token(Json(b): Json<Token>) -> R {
+    helper(Request::UpdateToken { token: b.token }).await?;
+    ok()
 }
 async fn rollback() -> R {
     helper(Request::UpdateRollback).await?;
@@ -424,6 +397,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/updates", get(updates))
         .route("/updates/upload", post(upload_update).layer(axum::extract::DefaultBodyLimit::disable()))
         .route("/updates/check", post(check_update))
+        .route("/updates/token", post(update_token))
         .route("/updates/install", post(fetch_update))
         .route("/updates/rollback", post(rollback))
         .route("/diagnostics", get(diagnostics))

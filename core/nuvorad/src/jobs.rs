@@ -137,6 +137,18 @@ pub async fn notify(app: &App, kind: &str, title: &str, body: &str) {
         eprintln!("notification failed: {}", e.without_url());
     }
 }
+pub fn discord_hook(url: &str) -> bool {
+    ["https://discord.com", "https://discordapp.com", "https://ptb.discord.com", "https://canary.discord.com"]
+        .iter()
+        .filter_map(|h| url.strip_prefix(h)?.strip_prefix("/api/webhooks/")?.split_once('/'))
+        .any(|(id, key)| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) && key.len() > 20 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)))
+}
+/// A coloured card. Discord refuses longer texts, and mentions in a message must not ring anybody.
+fn discord(kind: &str, title: &str, body: &str) -> Value {
+    let cut = |s: &str, n: usize| s.chars().take(n).collect::<String>();
+    let colour = if matches!(kind, "alert" | "backup") { 0xE5484D } else { 0x3E63DD };
+    json!({ "username": "NuvoraOS", "allowed_mentions": { "parse": [] }, "embeds": [{ "title": cut(title, 250), "description": cut(body, 4000), "color": colour }] })
+}
 /// Sends a message to the owner's phone or chat, if one is set.
 pub async fn push(app: &App, kind: &str, title: &str, body: &str) -> reqwest::Result<()> {
     let n: Value = app.db.get("notify");
@@ -145,6 +157,7 @@ pub async fn push(app: &App, kind: &str, title: &str, body: &str) -> reqwest::Re
     let r = match n["kind"].as_str() {
         Some("ntfy") => req.header("Title", title.replace(|c: char| !c.is_ascii() || c.is_control(), " ")).body(body.to_owned()).send().await,
         Some("telegram") => req.json(&json!({ "chat_id": n["chat"], "text": format!("{title}\n{body}").chars().take(4000).collect::<String>() })).send().await,
+        Some("discord") => req.json(&discord(kind, title, body)).send().await,
         _ => req.json(&json!({ "title": title, "text": body, "content": format!("{title}\n{body}"), "kind": kind })).send().await,
     };
     r?.error_for_status().map(drop)
@@ -183,6 +196,16 @@ pub async fn scheduler(app: Arc<App>) {
         if n % 5 == 1 {
             crate::network::ddns_run(&app).await;
         }
+        // Shortly after the start and then once a day. Every new version is announced once.
+        if n % 1440 == 10 {
+            if let Ok(v) = crate::helper(Request::UpdateCheck).await {
+                let new = v["version"].as_str().unwrap_or("").to_owned();
+                if v["newer"] == true && app.db.get::<String>("update_seen") != new {
+                    let _ = app.db.set("update_seen", &new);
+                    notify(&app, "update", "NuvoraOS update", &format!("Version {new} is available on the Updates page.")).await;
+                }
+            }
+        }
         crate::routines::run_due(&app, now).await;
     }
 }
@@ -209,6 +232,17 @@ pub fn backup_all(app: Arc<App>, b: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discord_messages() {
+        let key = "a-_B".repeat(17);
+        assert!(discord_hook(&format!("https://discord.com/api/webhooks/123/{key}")));
+        for bad in [format!("https://discord.com.evil.net/api/webhooks/123/{key}"), format!("http://discord.com/api/webhooks/123/{key}"), "https://discord.com/api/webhooks/123".into(), format!("https://discord.com/api/webhooks/x/{key}")] {
+            assert!(!discord_hook(&bad), "{bad}");
+        }
+        let m = discord("alert", "t", &"ä".repeat(5000));
+        assert_eq!(m["embeds"][0]["description"].as_str().unwrap().chars().count(), 4000);
+        assert_eq!(m["allowed_mentions"]["parse"], json!([]));
+    }
     #[test]
     fn daily_jobs_run_once_in_their_window() {
         assert!(!due("03:00", 0, (179, 0, 5)));

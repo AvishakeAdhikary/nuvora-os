@@ -60,7 +60,7 @@ GPIO, I2C, SPI, PWM and UART are available through overlays in the reference ima
 |---|---|---|
 | cgroups v2, memory and CPU limits, seccomp, user namespaces | Built in | systemd sandboxing and limits work |
 | Pressure information (PSI) | Built, off by default | Enabled with `psi=1` |
-| AppArmor | Built, not in the default LSM list | Off in v1.0; needs an `lsm=` argument |
+| AppArmor | Built, not in the default LSM list | Switched on by the kernel command line (`security=apparmor`). UNVERIFIED on the board |
 | nftables, WireGuard, TUN, NFS server, CIFS, overlayfs | Modules | Available |
 | exFAT, Btrfs, F2FS | Modules | Available |
 | NTFS | Not built | Use `ntfs-3g` (FUSE) |

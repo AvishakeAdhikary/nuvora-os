@@ -8,11 +8,12 @@ and connect the reader only after it has started: the board tries USB before its
   sudo nuvora-rescue                          show the connected NuvoraOS cards
   sudo nuvora-rescue check DISK               check and repair the file systems
   sudo nuvora-rescue switch DISK              start the other installed version next time
-  sudo nuvora-rescue reinstall DISK FILE      write a signed .update file to the card; keeps all data
+  sudo nuvora-rescue reinstall DISK FILE      write an .update file to the card; keeps all data
   sudo nuvora-rescue reset-login DISK         make a new dashboard setup code at the next start
 
 DISK is a name such as sda. Your apps, files and settings are on the last partition. Only "check"
-touches it. To copy files off the card, open Storage in the dashboard and mount it there.
+touches it. Download FILE from the releases of the GitHub repository.
+To copy files off the card, open Storage in the dashboard and mount it there.
 X
 }
 die() { echo "nuvora-rescue: $*" >&2; exit 1; }
@@ -72,15 +73,13 @@ case ${1:-} in
     # shellcheck source=/dev/null
     . "${NUVORA_RELEASE:-/etc/nuvora-release}"
     W=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"; rm -rf "$W"' EXIT
-    get manifest.json > "$W/m"; get manifest.sig > "$W/s"
-    # The stored key is 32 bytes in hex. openssl wants the standard header in front of it.
-    k=302a300506032b6570032100$(tr -d ' \n' < "${NUVORA_SHARE:-/usr/share/nuvora}/update-key.pub")
-    printf "$(sed 's/../\\x&/g' <<< "$k")" > "$W/k"
-    openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$W/k" -in "$W/m" -sigfile "$W/s" >/dev/null 2>&1 || die "the file is not signed with the NuvoraOS key"
+    get manifest.json > "$W/m"
     [ "$(jq -r .board "$W/m")" = "$NUVORA_BOARD" ] || die "the file is for another board"
     v=$(jq -r .version "$W/m"); a=$(part "$2" a)
     confirm "$2" "Version $v will replace the system in slot a. Slot b, your apps and your data stay."
     size=$(jq -r .root.size "$W/m"); [ "$size" -le "$(blockdev --getsize64 "$a")" ] || die "the system does not fit"
+    # A damaged file must not cost the card its working system.
+    [ "$(get root.ext4.zst | zstd -dcq | sha256sum | cut -d' ' -f1)" = "$(jq -r .root.sha256 "$W/m")" ] || die "the update file is damaged; download it again"
     echo "Writing the system…"; get root.ext4.zst | zstd -dcq | dd of="$a" bs=4M conv=fsync status=none
     [ "$(head -c "$size" "$a" | sha256sum | cut -d' ' -f1)" = "$(jq -r .root.sha256 "$W/m")" ] || die "the card did not store the system correctly; replace the card"
     get boot.tar.zst | zstd -dcq > "$W/boot"

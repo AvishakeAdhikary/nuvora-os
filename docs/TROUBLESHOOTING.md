@@ -42,7 +42,7 @@ Every NuvoraOS image is also the recovery system. Keep a second card with a vers
 |---|---|
 | `check sda` | Checks and repairs the file systems |
 | `switch sda` | Starts the other installed version |
-| `reinstall sda FILE.update` | Replaces the system in slot A with a signed update file |
+| `reinstall sda FILE.update` | Replaces the system in slot A with an update file from the GitHub releases |
 | `reset-login sda` | Makes a new setup code |
 
 To copy files off a damaged card, open Storage in the dashboard, mount its last partition and use Files.
