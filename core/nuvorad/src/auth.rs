@@ -336,7 +336,7 @@ pub fn new_session(app: &Arc<App>, user: i64, h: &HeaderMap, ip: IpAddr) -> Resu
         let c = app.db.lock();
         c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?3,?4,?5)", params![sha(&t), user, now(), agent, ip.to_string()])?;
         crate::second::mark(&c, &sha(&t))?;
-        c.execute("DELETE FROM sessions WHERE user=?1 AND token<>?2 AND token NOT IN (SELECT token FROM sessions WHERE user=?1 ORDER BY seen DESC, created DESC LIMIT ?3)", params![user, sha(&t), SESSIONS])?;
+        c.execute("DELETE FROM sessions WHERE user=?1 AND token<>?2 AND token NOT IN (SELECT token FROM sessions WHERE user=?1 ORDER BY token=?2 DESC, seen DESC, created DESC, rowid DESC LIMIT ?3)", params![user, sha(&t), SESSIONS])?;
         crate::guard::signed_in(app, &c, user, h, ip)?
     };
     let (name, secure) = (cookie_name(h), if h.contains_key(NEAR) { "" } else { "; Secure" });
