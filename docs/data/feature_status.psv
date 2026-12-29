@@ -17,7 +17,7 @@ appauth|CI-TESTED|`api.py app`: Audiobookshelf, n8n, Jellyfin, Immich and Home A
 metrics|CI-TESTED|`api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board
 logs|CI-TESTED|`api.py extras`: log pages, a size limit of 200 MB, and a memory-only choice
 diagnostics|CI-TESTED|`api.py basic`; Rust test for removed secrets
-ssh|PC-TESTED|`api.py people`: own files over SFTP, a command line only with the permission, no way to more rights
+ssh|CI-TESTED|`api.py people`: own files over SFTP, a command line only with the permission, no way to more rights
 terminal|PC-TESTED|`flows.mjs`: asks for the password, runs a command, off by default
 files|CI-TESTED|`api.py basic`, `flows.mjs`
 usbnas|CI-TESTED, partial|`tests/image/drives.sh`: a virtual drive is erased, partitioned, mounted, enlarged and pulled out; the system disk is refused. `tests/image/remote.sh`: SMB, NFS and SFTP. A real USB drive and SMART are UNVERIFIED
@@ -50,7 +50,7 @@ battery|Not applicable|The board has no battery. Nearest: a UPS with NUT, not in
 ir|Not applicable|No infrared emitter
 dock|Not applicable|No screen
 widgets|Not applicable|No phone home screen
-applock|PC-TESTED|`api.py gate`; the dashboard's sign-in and permissions for each app
+applock|CI-TESTED|`api.py gate`; the dashboard's sign-in and permissions for each app
 phoneui|Not applicable|No phone screen
 disclosure|Not applicable|Android permissions do not exist here
 i18n|PC-TESTED|`flows.mjs`, `scripts/i18n-check.mjs`: English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese. Written without a native speaker's review. Less common error messages stay English
@@ -96,6 +96,6 @@ app-brightbean|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, res
 apitokens|CI-TESTED|Rust tests: scopes, end date, never more than the owner, no access to accounts and tokens
 connlimit|CI-TESTED|`api.py slow`, Rust tests
 owncontainers|PC-TESTED|`api.py own`: a `docker run` command and a Compose file; names, ports, secrets, a newer image, going back, backup and restore; no way to more rights
-appgate|PC-TESTED|`api.py gate`: permission for each app, WebSocket connections, no session or made-up name reaches the app, closed without the dashboard
+appgate|CI-TESTED|`api.py gate`: permission for each app, WebSocket connections, no session or made-up name reaches the app, closed without the dashboard
 app-navidrome|CI-TESTED|`all-apps.sh`: install, sign in, backup, off and on
 app-holyarrs|CI-TESTED|`all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off
