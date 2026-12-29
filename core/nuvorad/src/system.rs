@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{Json, Router, routing::*};
 use common::hw;
-use common::proto::{Action, Request, Share, Tuning};
+use common::proto::{Action, DiskMemory, Drive, Places, Request, Share, Tuning};
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -109,15 +109,38 @@ pub fn parse_action(a: &str) -> Result<Action> {
 }
 
 async fn storage() -> R {
-    let o = command("lsblk", &["-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,PARTLABEL,PARTUUID,MOUNTPOINTS,RM,RO,TRAN,MODEL"], 10).await?;
+    let o = command("lsblk", &["-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,PARTLABEL,PARTUUID,PTTYPE,MOUNTPOINTS,RM,RO,TRAN,MODEL"], 10).await?;
     let mut v: Value = serde_json::from_slice(&o.stdout)?;
-    fn add(v: &mut Value) {
+    let (known, places, memory): (Vec<Drive>, Places, DiskMemory) = (saved("drives.json"), saved("places.json"), saved("disk-memory.json"));
+    let library = common::media_dir();
+    let add = |v: &mut Value| marks(v, &known, &places, &memory, None);
+    fn marks(v: &mut Value, known: &[Drive], places: &Places, memory: &DiskMemory, on: Option<&hw::Layout>) {
         for d in v.as_array_mut().into_iter().flatten() {
-            let m = d["mountpoints"][0].as_str().map(str::to_owned);
+            let all: Vec<String> = d["mountpoints"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect();
+            // A moved app is a second place where the same drive is mounted.
+            let m = all.iter().find(|m| m.starts_with("/media/")).or(all.first()).cloned();
+            d["at"] = json!(m);
+            let own = if d["type"] == "disk" { hw::layout(d["name"].as_str().unwrap_or("")) } else { None };
+            if let Some(l) = &own {
+                d["gap"] = json!(l.largest_gap().map(|g| g.1));
+            }
+            if let Some((l, p)) = on.and_then(|l| Some((l, l.parts.iter().find(|p| d["name"] == p.name.as_str())?))) {
+                d["behind"] = json!(l.room_behind(p));
+            }
+            let uuid = d["uuid"].as_str().unwrap_or("").to_owned();
+            let is = |k: &str, id: &str| !id.is_empty() && memory.on && memory.place == format!("{k}:{id}");
+            d["kept"] = json!(known.iter().any(|k| k.uuid == uuid));
+            d["memory"] = json!(is("drive", &uuid) || is("partition", d["partuuid"].as_str().unwrap_or("")));
+            d["holds"] = json!(places.0.iter().filter(|(_, u)| !uuid.is_empty() && **u == uuid).map(|(w, _)| w).collect::<Vec<_>>());
+            // Files for disk memory need ext4. 0 means: not possible here.
+            if let Some(m) = m.as_deref().filter(|m| m.starts_with("/media/") && d["fstype"] == "ext4") {
+                let have = if is("drive", &uuid) { (memory.size_mb as u64) << 20 } else { 0 };
+                d["memory_max_mb"] = json!(common::memory::file_limit(std::path::Path::new(m), false, have));
+            }
             d["space"] = json!(m.and_then(|m| hw::space(m.as_ref())));
             let system = hw::own_partition(d["name"].as_str().unwrap_or(""), d["partuuid"].as_str());
             d["system"] = json!(system);
-            add(&mut d["children"]);
+            marks(&mut d["children"], known, places, memory, own.as_ref());
             if d["children"].as_array().into_iter().flatten().any(|c| c["system"] == true) {
                 d["system"] = json!(true);
             }
@@ -125,7 +148,20 @@ async fn storage() -> R {
     }
     add(&mut v["blockdevices"]);
     let shares: Vec<Share> = saved("shares.json");
-    Ok(Json(json!({ "drives": v["blockdevices"], "shares": shares, "samba": common::proto::installed("samba").is_some(), "nfs": common::proto::installed("nfs").is_some() })))
+    let missing: Vec<&str> = known.iter().filter(|k| !missing_from(k, &places).is_empty()).map(|k| k.dir.as_str()).collect();
+    let card_have = if memory.on && memory.place == "card" { (memory.size_mb as u64) << 20 } else { 0 };
+    Ok(Json(json!({ "drives": v["blockdevices"], "shares": shares, "places": places, "missing": missing, "library": library, "apps": crate::apps::installed_ids(), "card_unused": hw::card_unused(),
+        "memory": { "saved": memory, "now": hw::disk_memory(), "smallest_mb": common::memory::SMALLEST_MB, "card_max_mb": common::memory::file_limit(&common::state_dir(), true, card_have) },
+        "samba": common::proto::installed("samba").is_some(), "nfs": common::proto::installed("nfs").is_some() })))
+}
+/// What lives on a remembered drive that is not there now.
+fn missing_from(k: &Drive, places: &Places) -> Vec<String> {
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+    let at = format!("/media/{}", k.dir);
+    if mounts.lines().any(|l| l.split(' ').nth(4) == Some(&at)) {
+        return vec![];
+    }
+    places.0.iter().filter(|(_, u)| **u == k.uuid).map(|(w, _)| w.clone()).collect()
 }
 /// Settings the helper keeps, which this service may read.
 pub fn saved<T: serde::de::DeserializeOwned + Default>(name: &str) -> T {
@@ -139,17 +175,47 @@ async fn smart(Path(disk): Path<String>) -> R {
 enum DriveOp {
     Mount { device: String },
     Unmount { device: String },
-    Format { device: String, fs: String, label: String, confirm: String },
+    Format { device: String, fs: String, label: String, confirm: String, #[serde(default)] seen: u64 },
+    Create { device: String, size_mb: u64, fs: String, label: String, seen: u64 },
+    Delete { device: String, confirm: String, seen: u64 },
+    Enlarge { device: String, seen: u64 },
+    Keep { device: String, on: bool },
+    Grow,
 }
 async fn drive(Json(op): Json<DriveOp>) -> R {
     Ok(Json(
         helper(match op {
             DriveOp::Mount { device } => Request::Mount { device },
             DriveOp::Unmount { device } => Request::Unmount { device },
-            DriveOp::Format { device, fs, label, confirm } => Request::Format { device, fs, label, confirm },
+            DriveOp::Format { device, fs, label, confirm, seen } => Request::Format { device, fs, label, confirm, seen },
+            DriveOp::Create { device, size_mb, fs, label, seen } => Request::PartitionCreate { device, size_mb, fs, label, seen },
+            DriveOp::Delete { device, confirm, seen } => Request::PartitionDelete { device, confirm, seen },
+            DriveOp::Enlarge { device, seen } => Request::PartitionEnlarge { device, seen },
+            DriveOp::Keep { device, on } => Request::DriveKeep { device, on },
+            DriveOp::Grow => Request::CardGrow,
         })
         .await?,
     ))
+}
+#[derive(Deserialize)]
+struct Move {
+    what: String,
+    #[serde(default)]
+    device: String,
+}
+async fn relocate(State(app): S, Json(m): Json<Move>) -> R {
+    let title = if m.what == "media" { "Move the media library".to_owned() } else { format!("Move {}", m.what) };
+    Ok(Json(json!({ "job": app.helper_job(&title, &m.what, Request::Relocate { what: m.what.clone(), device: m.device }) })))
+}
+#[derive(Deserialize)]
+struct Memory {
+    memory: DiskMemory,
+    #[serde(default)]
+    confirm: String,
+}
+async fn disk_memory(Json(m): Json<Memory>) -> R {
+    helper(Request::DiskMemorySet { memory: m.memory, confirm: m.confirm }).await?;
+    ok()
 }
 #[derive(Deserialize)]
 struct Shares {
@@ -178,6 +244,16 @@ pub async fn alerts(app: &App) -> Vec<Value> {
                 add(if used >= 96 { "bad" } else { "warn" }, format!("{name} is {used}% full."), "storage");
             }
         }
+    }
+    let places: Places = saved("places.json");
+    for k in saved::<Vec<Drive>>("drives.json") {
+        let gone = missing_from(&k, &places);
+        if !gone.is_empty() {
+            add("bad", format!("The drive {} is not connected. It holds: {}.", k.dir, gone.join(", ")), "storage");
+        }
+    }
+    if saved::<DiskMemory>("disk-memory.json").on && hw::disk_memory().is_none() {
+        add("warn", "Disk memory is switched on, but its drive is not connected.".into(), "storage");
     }
     let m = hw::memory();
     if m.total > 0 && m.available * 100 / m.total < 7 {
@@ -391,6 +467,8 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/services/{unit}/{action}", post(service_action))
         .route("/storage", get(storage))
         .route("/storage/drive", post(drive))
+        .route("/storage/move", post(relocate))
+        .route("/storage/memory", put(disk_memory))
         .route("/storage/smart/{disk}", get(smart))
         .route("/storage/shares", put(shares))
         .route("/alerts", get(get_alerts))

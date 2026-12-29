@@ -4,6 +4,7 @@ mod audio;
 mod backup;
 mod config;
 mod deploy;
+mod drives;
 mod home;
 mod mail;
 mod media;
@@ -12,6 +13,7 @@ mod owner;
 mod sites;
 mod sqlite;
 mod storage;
+mod swap;
 mod system;
 mod term;
 mod unit;
@@ -35,7 +37,7 @@ fn subject(r: &Request) -> String {
     use Request::*;
     match r {
         AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. }
-        | AppSettings { id, .. } | AppTweak { id, .. } | AppFileWrite { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
+        | AppSettings { id, .. } | AppTweak { id, .. } | AppFileWrite { id, .. } | Relocate { what: id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
         DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
         Mail { .. } => "app stalwart".into(),
@@ -81,6 +83,8 @@ fn main() -> Result<()> {
     for (what, r) in [
         ("passwords", vault::unlock()),
         ("tuning", system::apply_tuning()),
+        ("drives", drives::at_start()),
+        ("disk memory", swap::apply()),
         ("shares", storage::apply_shares(None)),
         ("apps", apps::apply_all()),
         ("deployments", deploy::apply_all()),
@@ -96,6 +100,7 @@ fn main() -> Result<()> {
     apps::start_enabled();
     std::thread::spawn(audio::watch);
     std::thread::spawn(mail::watch);
+    std::thread::spawn(drives::watch);
     for c in listener.incoming() {
         let c = c?;
         std::thread::spawn(move || {
@@ -182,7 +187,14 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         PowerOff => done(util::run("systemctl", &["--no-block", "poweroff"]).map(drop)),
         Mount { device } => storage::mount(&device),
         Unmount { device } => done(storage::unmount(&device)),
-        Format { device, fs, label, confirm } => done(storage::format(&device, &fs, &label, &confirm)),
+        Format { device, fs, label, confirm, seen } => done(storage::format(&device, &fs, &label, &confirm, seen)),
+        PartitionCreate { device, size_mb, fs, label, seen } => drives::create(&device, size_mb, &fs, &label, seen),
+        PartitionDelete { device, confirm, seen } => done(drives::delete(&device, &confirm, seen)),
+        PartitionEnlarge { device, seen } => done(drives::enlarge(&device, seen)),
+        DriveKeep { device, on } => done(drives::keep(&device, on)),
+        Relocate { what, device } => done(drives::relocate(&what, &device, p)),
+        CardGrow => done(util::run("/usr/lib/nuvora/grow-data", &[] as &[&str]).map(drop)),
+        DiskMemorySet { memory, confirm } => done(swap::set(memory, &confirm)),
         Shares { shares, password } => done(storage::set_shares(shares, password)),
         NetworkSet { network } => done(net::set_network(network)),
         FirewallSet { firewall } => done(net::set_firewall(firewall)),

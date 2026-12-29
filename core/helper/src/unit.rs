@@ -76,6 +76,11 @@ pub fn limits(o: &mut String, t: &Tweak) {
     if t.memory_mb > 0 {
         let _ = writeln!(o, "MemoryHigh={}M\nMemoryMax={}M", t.memory_mb * 9 / 10, t.memory_mb);
     }
+    if t.no_swap {
+        o.push_str("MemorySwapMax=0\n");
+    } else if t.swap_mb > 0 {
+        let _ = writeln!(o, "MemorySwapMax={}M", t.swap_mb);
+    }
     if t.cpu_percent > 0 {
         let _ = writeln!(o, "CPUQuota={}%", t.cpu_percent);
     }

@@ -1,5 +1,5 @@
 //! Drives and network shares.
-use crate::util;
+use crate::{drives, util};
 use anyhow::{Context, Result, bail};
 use common::proto::{Share, installed};
 use serde_json::{Value, json};
@@ -7,7 +7,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 fn lsblk() -> Result<Value> {
-    let t = util::run("lsblk", &["-J", "-b", "-o", "NAME,KNAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,PARTUUID,MOUNTPOINTS,RM,RO,TRAN,MODEL,PKNAME"])?;
+    let t = util::run("lsblk", &["-J", "-b", "-o", "NAME,KNAME,PATH,SIZE,TYPE,FSTYPE,LABEL,UUID,PARTUUID,PARTTYPE,PTTYPE,MOUNTPOINTS,RM,RO,TRAN,MODEL,PKNAME"])?;
     Ok(serde_json::from_str(&t)?)
 }
 fn flatten(v: &Value, out: &mut Vec<Value>) {
@@ -16,17 +16,22 @@ fn flatten(v: &Value, out: &mut Vec<Value>) {
         flatten(&d["children"], out);
     }
 }
-fn device(name: &str) -> Result<(Value, Vec<Value>)> {
+/// Every drive and partition in one list.
+pub fn all() -> Result<Vec<Value>> {
     let mut all = vec![];
     flatten(&lsblk()?["blockdevices"], &mut all);
+    Ok(all)
+}
+pub fn device(name: &str) -> Result<(Value, Vec<Value>)> {
+    let all = all()?;
     let d = all.iter().find(|d| d["name"] == name).cloned().with_context(|| format!("no drive called {name}"))?;
     Ok((d, all))
 }
-fn mounts(d: &Value) -> Vec<String> {
+pub fn mounts(d: &Value) -> Vec<String> {
     d["mountpoints"].as_array().into_iter().flatten().filter_map(|m| m.as_str().map(str::to_owned)).collect()
 }
 /// The disk NuvoraOS runs from. It can never be mounted, unmounted or erased from the dashboard.
-fn system_disk(d: &Value, all: &[Value]) -> bool {
+pub fn system_disk(d: &Value, all: &[Value]) -> bool {
     let disk = d["pkname"].as_str().or(d["name"].as_str()).unwrap_or("");
     all.iter().any(|x| {
         (x["name"] == disk || x["pkname"] == disk)
@@ -36,20 +41,30 @@ fn system_disk(d: &Value, all: &[Value]) -> bool {
 }
 
 pub fn mount(name: &str) -> Result<Value> {
+    let _t = drives::table();
     let (d, all) = device(name)?;
     if system_disk(&d, &all) {
         bail!("{name} belongs to the system disk");
     }
-    if let Some(m) = mounts(&d).first() {
-        return Ok(json!({ "path": m }));
+    if let Some(k) = drives::known().iter().find(|k| d["uuid"] == k.uuid.as_str()) {
+        return mount_at(&d, &Path::new("/media").join(&k.dir));
     }
-    let fs = d["fstype"].as_str().context("this drive has no file system yet")?;
     let label: String = d["label"].as_str().unwrap_or(name).chars().map(|c| if c.is_ascii_alphanumeric() || "-_".contains(c) { c } else { '-' }).collect();
     let mut dir = PathBuf::from("/media").join(if util::name_ok(&label) { &label } else { name });
     if std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some()) {
         dir = PathBuf::from("/media").join(name);
     }
-    std::fs::create_dir_all(&dir)?;
+    mount_at(&d, &dir)
+}
+pub fn mount_at(d: &Value, dir: &Path) -> Result<Value> {
+    if let Some(m) = mounts(d).iter().find(|m| m.starts_with("/media/")) {
+        return Ok(json!({ "path": m }));
+    }
+    if drives::is_mount(dir) {
+        bail!("another drive is mounted at {}", dir.display());
+    }
+    let fs = d["fstype"].as_str().context("this drive has no file system yet")?;
+    std::fs::create_dir_all(dir)?;
     let media = util::gid("media").unwrap_or(0);
     let base = "nosuid,nodev,noatime";
     let (kind, opts) = match fs {
@@ -61,50 +76,68 @@ pub fn mount(name: &str) -> Result<Value> {
     };
     let path = d["path"].as_str().context("no device path")?;
     util::run("mount", &["-t", kind, "-o", &opts, path, &dir.to_string_lossy()])?;
-    if matches!(kind, "ext4" | "btrfs" | "f2fs") && std::fs::read_dir(&dir)?.flatten().all(|e| e.file_name() == "lost+found") {
-        util::chown(&dir, 0, media)?;
-        util::chmod(&dir, 0o2775)?;
+    if matches!(kind, "ext4" | "btrfs" | "f2fs") && std::fs::read_dir(dir)?.flatten().all(|e| e.file_name() == "lost+found") {
+        util::chown(dir, 0, media)?;
+        util::chmod(dir, 0o2775)?;
     }
     Ok(json!({ "path": dir }))
 }
 pub fn unmount(name: &str) -> Result<()> {
+    let _t = drives::table();
     let (d, all) = device(name)?;
     if system_disk(&d, &all) {
         bail!("{name} belongs to the system disk");
     }
+    drives::unused(&d)?;
     for m in mounts(&d) {
         util::run("umount", &[&m]).with_context(|| "the drive is in use; stop the apps that use it first")?;
         let _ = std::fs::remove_dir(&m);
     }
     util::run("sync", &[] as &[&str]).map(drop)
 }
-pub fn format(name: &str, fs: &str, label: &str, confirm: &str) -> Result<()> {
+pub fn label_ok(label: &str) -> Result<()> {
+    if util::name_ok(label) && label.len() <= 11 { Ok(()) } else { bail!("a label has up to 11 letters, digits, - or _") }
+}
+pub fn fs_ok(fs: &str) -> Result<()> {
+    if matches!(fs, "ext4" | "exfat" | "btrfs") { Ok(()) } else { bail!("cannot create {fs}; choose ext4, exfat or btrfs") }
+}
+pub fn make_fs(fs: &str, label: &str, path: &str) -> Result<()> {
+    match fs {
+        "ext4" => util::run("mkfs.ext4", &["-q", "-F", "-L", label, path])?,
+        "exfat" => util::run("mkfs.exfat", &["-L", label, path])?,
+        "btrfs" => util::run("mkfs.btrfs", &["-q", "-f", "-L", label, path])?,
+        _ => return fs_ok(fs),
+    };
+    Ok(())
+}
+pub fn format(name: &str, fs: &str, label: &str, confirm: &str, seen: u64) -> Result<()> {
     if confirm != format!("erase {name}") {
         bail!("type \"erase {name}\" to confirm");
     }
+    let _t = drives::table();
     let (d, all) = device(name)?;
     if system_disk(&d, &all) {
         bail!("{name} belongs to the system disk and will not be erased");
     }
+    if seen != 0 && d["size"].as_u64() != Some(seen) {
+        bail!("{name} is not the drive that was shown any more; look at the list again");
+    }
+    drives::unused(&d)?;
     if !matches!(d["type"].as_str(), Some("disk" | "part")) || d["ro"] == true {
         bail!("{name} is not a drive that can be erased");
     }
     if !mounts(&d).is_empty() || d["children"].as_array().into_iter().flatten().any(|c| !mounts(c).is_empty()) {
         bail!("unmount the drive first");
     }
-    let label = if util::name_ok(label) && label.len() <= 11 { label } else { bail!("a label has up to 11 letters, digits, - or _") };
+    label_ok(label)?;
+    fs_ok(fs)?;
     let mut path = d["path"].as_str().context("no device path")?.to_owned();
     if d["type"] == "disk" {
         util::run_in("sfdisk", &["--wipe", "always", "-q", &path], Some("label: gpt\n,\n"))?;
         util::run("udevadm", &["settle", "-t", "10"])?;
         path = if path.ends_with(|c: char| c.is_ascii_digit()) { format!("{path}p1") } else { format!("{path}1") };
     }
-    match fs {
-        "ext4" => util::run("mkfs.ext4", &["-q", "-F", "-L", label, &path])?,
-        "exfat" => util::run("mkfs.exfat", &["-L", label, &path])?,
-        "btrfs" => util::run("mkfs.btrfs", &["-q", "-f", "-L", label, &path])?,
-        f => bail!("cannot create {f}; choose ext4, exfat or btrfs"),
-    };
+    make_fs(fs, label, &path)?;
     util::run("udevadm", &["settle", "-t", "10"]).map(drop)
 }
 pub fn smart(disk: &str) -> Result<Value> {
@@ -213,7 +246,7 @@ mod tests {
     }
     #[test]
     fn erase_needs_the_typed_name() {
-        let e = format("sda", "ext4", "x", "yes").unwrap_err().to_string();
+        let e = format("sda", "ext4", "x", "yes", 0).unwrap_err().to_string();
         assert!(e.contains("erase sda"));
     }
     #[test]

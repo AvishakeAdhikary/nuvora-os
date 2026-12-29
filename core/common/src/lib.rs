@@ -2,6 +2,7 @@
 pub mod dl;
 pub mod hw;
 pub mod manifest;
+pub mod memory;
 pub mod npu;
 pub mod proto;
 pub mod seal;

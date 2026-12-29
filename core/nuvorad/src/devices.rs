@@ -119,7 +119,8 @@ async fn limits(Path(id): Path<String>) -> R {
         }
         json!({ "name": name, "memory_mb": memory, "tweak": t, "hidden": hidden })
     }).collect();
-    Ok(Json(json!({ "services": list })))
+    let place = crate::system::saved::<common::proto::Places>("places.json").of(&id).cloned();
+    Ok(Json(json!({ "services": list, "place": place, "max": { "memory_mb": common::memory::total_mb(), "swap_mb": common::memory::swap_mb(), "cpu_percent": common::memory::cpu_percent() } })))
 }
 #[derive(Deserialize)]
 struct Limit {

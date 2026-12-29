@@ -56,7 +56,7 @@ async fn deployments(State(app): S) -> R {
     let runtimes = std::fs::read_to_string(common::share_dir().join("applications/runtimes.toml")).unwrap_or_default();
     let names: Vec<&str> = runtimes.lines().filter_map(|l| Some(l.strip_prefix("name = \"")?.trim_end_matches('"'))).collect();
     let all = [vec!["static"], names].concat();
-    Ok(Json(json!({ "deployments": v, "runtimes": all })))
+    Ok(Json(json!({ "deployments": v, "runtimes": all, "memory_max_mb": common::memory::total_mb() })))
 }
 fn deploy(app: Arc<App>, mut d: Deployment, zip: Option<String>) -> Result<u64, E> {
     if app.jobs.busy(&format!("deploy-{}", d.name)) {

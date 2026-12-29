@@ -51,6 +51,8 @@ pub fn list(dest: &str) -> Result<Value> {
 
 pub fn run(id: &str, dest: &str, keep: u32, p: &mut Progress) -> Result<Value> {
     let (app, _) = apps::get(id)?;
+    // An empty folder in place of the data would push good backups out.
+    crate::drives::ready(id)?;
     let dir = folder(dest)?;
     let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let name = format!("{id}.{now}.tar.zst");
@@ -176,6 +178,7 @@ pub fn restore(id: &str, dest: &str, file: &str, p: &mut Progress) -> Result<()>
         install_saved(id, &src, p)?;
     }
     let (app, _) = apps::get(id)?;
+    crate::drives::ready(id)?;
     let home = apps::home(id);
     let stage = home.join("restore");
     let _ = std::fs::remove_dir_all(&stage);

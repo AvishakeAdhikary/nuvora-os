@@ -353,6 +353,10 @@ pub struct Installed {
 #[serde(default)]
 pub struct Tweak {
     pub memory_mb: u32,
+    /// Largest part that may lie in compressed or disk memory.
+    pub swap_mb: u32,
+    /// Always stay in real memory.
+    pub no_swap: bool,
     /// 100 is one full core.
     pub cpu_percent: u32,
     /// Share of the processor when it is busy. Normal is 100.

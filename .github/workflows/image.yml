@@ -66,10 +66,12 @@ jobs:
             core/target
           key: build-${{ hashFiles('core/Cargo.lock', 'board/**/vendor.lock') }}-${{ github.run_id }}
       - name: Update, rollback and forced failure on a loop disk
-        run: sudo bash tests/image/slots.sh out/bin/nuvora-helper
-      - name: Erase, mount and unmount a virtual drive
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq exfatprogs btrfs-progs >/dev/null
+          sudo bash tests/image/slots.sh out/bin/nuvora-helper
+          sudo bash tests/image/grow.sh
+      - name: Partitions, moving data and disk memory on a virtual drive
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq exfatprogs btrfs-progs cryptsetup-bin dmsetup >/dev/null
           sudo bash tests/image/drives.sh out/bin/nuvora-helper || [ $? = 3 ]
       - name: Boot the system in a container and test the API
         run: |

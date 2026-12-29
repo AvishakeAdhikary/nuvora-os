@@ -32,6 +32,8 @@ dosfstools
 exfatprogs
 ntfs-3g
 btrfs-progs
+# Encrypts disk memory
+cryptsetup-bin
 smartmontools
 xz-utils
 zstd

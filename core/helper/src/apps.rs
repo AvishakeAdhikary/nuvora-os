@@ -89,6 +89,7 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     if app.method == Method::System {
         return write_dropins(app, inst);
     }
+    crate::drives::ready(&app.id)?;
     let p = place(app, &inst.version);
     let uid = app.uid.context("no uid")?;
     std::fs::create_dir_all(&p.run)?;
@@ -113,6 +114,7 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
                 continue;
             }
             if from.starts_with("@media") {
+                crate::drives::ready("media")?;
                 if !src.exists() {
                     std::fs::create_dir_all(&src)?;
                     util::chown(&src, 0, util::gid("media").unwrap_or(0))?;
@@ -130,9 +132,22 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
             util::write(&f, text, 0o440)?;
             util::chown(&f, 0, uid)?;
         }
-        util::write(&Path::new(UNITS).join(app.unit(&s.name)), r.unit, 0o644)?;
+        util::write(&Path::new(UNITS).join(app.unit(&s.name)), r.unit.replacen("[Unit]\n", &format!("[Unit]\n{}", must_be_there(&app.id, s)), 1), 0o644)?;
     }
     util::write(&Path::new(UNITS).join(app.target()), unit::target(app), 0o644)
+}
+
+/// Without its drive an app would start with empty folders and take that for a new installation.
+fn must_be_there(id: &str, s: &common::manifest::Service) -> String {
+    let places = crate::drives::places();
+    let mut o = String::new();
+    if places.of(id).is_some() {
+        o += &format!("AssertPathIsMountPoint={}\n", home(id).display());
+    }
+    if places.of("media").is_some() && s.binds.iter().any(|b| b[0].starts_with("@media")) {
+        o += &format!("AssertPathIsMountPoint={}\n", common::media_dir().display());
+    }
+    o
 }
 
 fn image_env(dir: &Path) -> BTreeMap<String, String> {
@@ -189,7 +204,28 @@ fn stop(app: &App) -> Result<()> {
     let _ = util::run("systemctl", &a);
     Ok(())
 }
+/// Start it again after its drive came back, if the owner wants it to run.
+pub fn revive(id: &str) {
+    let r = get(id).and_then(|(app, inst)| {
+        if !inst.enabled {
+            return Ok(());
+        }
+        write_units(&app, &inst)?;
+        util::run("systemctl", &["daemon-reload"])?;
+        start(&app)
+    });
+    if let Err(e) = r {
+        eprintln!("{id}: {e:#}");
+    }
+}
+pub fn runs(id: &str) -> bool {
+    get(id).is_ok_and(|(a, _)| is_active(&a))
+}
+pub fn healthy(id: &str) -> Result<()> {
+    wait_healthy(&get(id)?.0)
+}
 fn start(app: &App) -> Result<()> {
+    crate::drives::ready(&app.id)?;
     let mut a = vec!["reset-failed".to_owned()];
     a.extend(app.unit_names());
     let _ = util::run("systemctl", &a);
@@ -550,6 +586,9 @@ pub fn answers(port: u16, path: &str) -> bool {
 
 pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
     let (app, _) = get(id)?;
+    if delete_data {
+        crate::drives::ready(id)?;
+    }
     p.say("Stopping", None);
     stop(&app)?;
     drop_units(&app);
@@ -562,6 +601,7 @@ pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
     let _ = std::fs::remove_dir_all(home(id).join("releases"));
     if delete_data {
         let _ = std::fs::remove_dir_all(home(id));
+        crate::drives::drop_place(id)?;
         let _ = std::fs::remove_dir_all(common::state_dir().join("secrets").join(id));
     }
     util::run("systemctl", &["daemon-reload"])?;
@@ -579,6 +619,7 @@ fn unmount_below(dir: &Path) {
 
 pub fn update(id: &str, p: &mut Progress) -> Result<Value> {
     let (was, mut inst) = get(id)?;
+    crate::drives::ready(id)?;
     let app = App::load(id)?;
     if inst.version == app.version {
         return Ok(json!({ "version": inst.version, "changed": false }));
@@ -718,7 +759,17 @@ pub fn settings(id: &str, s: BTreeMap<String, String>, auto: Option<bool>) -> Re
 /// Check the owner's limits against what this board and systemd accept.
 fn check_tweak(t: &common::manifest::Tweak) -> Result<()> {
     let within = |v: u32, lo: u32, hi: u32| v == 0 || (lo..=hi).contains(&v);
-    if !within(t.memory_mb, 32, 32_768) || !within(t.cpu_percent, 5, 1600) || !within(t.cpu_weight, 1, 10_000) || !within(t.io_weight, 1, 10_000) || !(-10..=19).contains(&t.nice) {
+    let memory = common::memory::total_mb();
+    if t.memory_mb > memory {
+        bail!("This machine has {memory} MB of memory, so a limit cannot be higher.");
+    }
+    if t.swap_mb > common::memory::swap_mb() {
+        bail!("There are {} MB of compressed and disk memory, so a limit cannot be higher.", common::memory::swap_mb());
+    }
+    if t.cpu_percent > common::memory::cpu_percent() {
+        bail!("All cores together are {} %.", common::memory::cpu_percent());
+    }
+    if !within(t.memory_mb, 32, memory) || !within(t.cpu_percent, 5, common::memory::cpu_percent()) || !within(t.cpu_weight, 1, 10_000) || !within(t.io_weight, 1, 10_000) || !(-10..=19).contains(&t.nice) {
         bail!("A number is outside its limits.");
     }
     let count = std::thread::available_parallelism().map_or(1, |n| n.get());

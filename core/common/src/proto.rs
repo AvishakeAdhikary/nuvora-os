@@ -74,6 +74,34 @@ pub struct Share {
     pub nfs: String,
 }
 
+/// A drive that is mounted again at every start, always in the same place.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Drive {
+    /// Of its file system.
+    pub uuid: String,
+    /// Name of the folder under `/media`.
+    pub dir: String,
+    #[serde(default)]
+    pub label: String,
+}
+/// Apps, and `media` for the library, that live on a remembered drive, with its uuid.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Places(pub BTreeMap<String, String>);
+impl Places {
+    pub fn of(&self, what: &str) -> Option<&String> {
+        self.0.get(what)
+    }
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DiskMemory {
+    pub on: bool,
+    /// `card`, `drive:<uuid>` for a file on a remembered drive, or `partition:<partuuid>` for a whole partition.
+    pub place: String,
+    /// Size of the file. A partition is always used as a whole.
+    pub size_mb: u32,
+}
+
 /// A host name or path served by Caddy.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Site {
@@ -209,7 +237,19 @@ pub enum Request {
     Mount { device: String },
     Unmount { device: String },
     /// Erases a drive. `confirm` must be `erase <device name>`.
-    Format { device: String, fs: String, label: String, confirm: String },
+    Format { device: String, fs: String, label: String, confirm: String, #[serde(default)] seen: u64 },
+    /// `seen` is the size in bytes that the owner saw, so that a swapped drive is noticed. 0 skips the check.
+    PartitionCreate { device: String, size_mb: u64, fs: String, label: String, seen: u64 },
+    /// `confirm` must be `erase <partition name>`.
+    PartitionDelete { device: String, confirm: String, seen: u64 },
+    PartitionEnlarge { device: String, seen: u64 },
+    /// Mount this drive again at every start.
+    DriveKeep { device: String, on: bool },
+    /// Move an app, or `media`, to a mounted drive; an empty `device` means back to the card.
+    Relocate { what: String, device: String },
+    /// Make the data partition fill the card.
+    CardGrow,
+    DiskMemorySet { memory: DiskMemory, #[serde(default)] confirm: String },
     Shares { shares: Vec<Share>, password: Option<String> },
 
     /// Applies at once and reverts after 90 seconds unless `NetworkKeep` arrives.

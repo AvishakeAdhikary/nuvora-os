@@ -315,6 +315,83 @@ pub fn disk_io() -> Vec<(String, u64, u64, u64)> {
         .collect()
 }
 
+/// One partition. Places and sizes in bytes.
+#[derive(Debug, Clone, Serialize)]
+pub struct Part {
+    pub name: String,
+    pub number: u32,
+    pub start: u64,
+    pub size: u64,
+}
+#[derive(Debug, Clone, Serialize)]
+pub struct Layout {
+    pub disk: String,
+    pub size: u64,
+    /// In the order they lie on the drive.
+    pub parts: Vec<Part>,
+}
+/// Where the partitions of a drive lie, as the kernel sees them.
+pub fn layout(disk: &str) -> Option<Layout> {
+    let base = format!("/sys/class/block/{disk}");
+    // The kernel counts in blocks of 512 bytes, whatever the drive uses.
+    let mut parts: Vec<Part> = list(&base).into_iter().filter(|n| n.starts_with(disk)).filter_map(|name| {
+        let g = |f: &str| num::<u64>(&format!("{base}/{name}/{f}"));
+        Some(Part { number: g("partition")? as u32, start: g("start")? * 512, size: g("size")? * 512, name })
+    }).collect();
+    parts.sort_by_key(|p| p.start);
+    Some(Layout { disk: disk.into(), size: num::<u64>(&format!("{base}/size"))? * 512, parts })
+}
+const MIB: u64 = 1 << 20;
+impl Layout {
+    /// The partition table takes the first and, with its copy, the last megabyte.
+    fn end(&self) -> u64 {
+        self.size.saturating_sub(MIB) / MIB * MIB
+    }
+    /// Start and size of the largest free area, in whole megabytes.
+    pub fn largest_gap(&self) -> Option<(u64, u64)> {
+        let mut at = MIB;
+        let mut best = (0, 0);
+        for (start, end) in self.parts.iter().map(|p| (p.start, p.start + p.size)).chain([(self.end(), 0)]) {
+            let size = start.saturating_sub(at) / MIB * MIB;
+            if size > best.1 {
+                best = (at, size);
+            }
+            at = at.max(end.div_ceil(MIB) * MIB);
+        }
+        (best.1 >= 16 * MIB).then_some(best)
+    }
+    /// Free bytes directly behind a partition.
+    pub fn room_behind(&self, p: &Part) -> u64 {
+        let end = p.start + p.size;
+        let next = self.parts.iter().map(|x| x.start).filter(|s| *s >= end).min().unwrap_or(self.end());
+        next.saturating_sub(end) / MIB * MIB
+    }
+}
+/// What the card still has behind the data partition. Normally nothing, because the partition grows at every start.
+pub fn card_unused() -> Option<u64> {
+    let dev = fs::canonicalize("/dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000d").ok()?;
+    let name = dev.file_name()?.to_str()?.to_owned();
+    let disk = fs::canonicalize(format!("/sys/class/block/{name}")).ok()?.parent()?.file_name()?.to_str()?.to_owned();
+    let l = layout(&disk)?;
+    let p = l.parts.iter().find(|p| p.name == name)?;
+    Some(l.room_behind(p))
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct Swap {
+    pub size: u64,
+    pub used: u64,
+}
+/// Disk memory that is in use now, not counting compressed memory.
+pub fn disk_memory() -> Option<Swap> {
+    let dm = list("/sys/class/block").into_iter().find(|d| d.starts_with("dm-") && read(&format!("/sys/class/block/{d}/dm/name")).as_deref() == Some("nuvora-memory"))?;
+    read("/proc/swaps")?.lines().find_map(|l| {
+        let v: Vec<&str> = l.split_whitespace().collect();
+        (v.first()?.rsplit('/').next()? == dm).then_some(())?;
+        Some(Swap { size: v.get(2)?.parse::<u64>().ok()? * 1024, used: v.get(3)?.parse::<u64>().ok()? * 1024 })
+    })
+}
+
 #[derive(Debug, Clone, Copy, Serialize)]
 pub struct Space {
     pub total: u64,
@@ -366,5 +443,24 @@ mod tests {
         let b = parse_stat("cpu  150 0 150 900 0 0 0 0 0 0\ncpu0 150 0 150 900 0 0 0 0 0 0\nintr 1");
         assert_eq!(cpu_percent(&a, &b), vec![50.0, 50.0]);
         assert_eq!(cpu_percent(&a, &a), vec![0.0, 0.0]);
+    }
+}
+
+#[cfg(test)]
+mod layout_tests {
+    use super::*;
+    #[test]
+    fn free_areas_of_a_drive() {
+        let g = 1u64 << 30;
+        let p = |n: u32, start: u64, size: u64| Part { name: format!("sda{n}"), number: n, start, size };
+        let l = |parts| Layout { disk: "sda".into(), size: 100 * g, parts };
+        assert_eq!(l(vec![]).largest_gap(), Some((MIB, 100 * g - 2 * MIB)));
+        let two = l(vec![p(1, MIB, 10 * g), p(2, 50 * g, 20 * g)]);
+        assert_eq!(two.largest_gap(), Some((10 * g + MIB, 40 * g - MIB)));
+        assert_eq!(two.room_behind(&two.parts[0]), 40 * g - MIB);
+        assert_eq!(two.room_behind(&two.parts[1]), 30 * g - MIB);
+        assert_eq!(l(vec![p(1, MIB, 100 * g - 2 * MIB)]).largest_gap(), None);
+        // A start that is not on a whole megabyte must not lead into the partition before it.
+        assert_eq!(l(vec![p(1, 512 * 63, g)]).largest_gap().unwrap().0, g + MIB);
     }
 }
