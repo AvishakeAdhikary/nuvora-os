@@ -44,7 +44,7 @@ find "$ROOT/rootfs" -type f -printf '%P\0' | while IFS= read -r -d '' f; do
   chmod "$m" "$R/$f"; chown 0:0 "$R/$f"
 done
 find "$ROOT/rootfs" -mindepth 1 -type d -printf '%P\0' | while IFS= read -r -d '' d; do chown 0:0 "$R/$d"; chmod 755 "$R/$d"; done
-install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper" "$BIN/nuvora-voice"
+install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper" "$BIN/nuvora-voice" "$BIN/nuvora-panel" "$BIN/nuvora-console"
 install -Dm755 -t "$R/usr/bin" "$BIN/nuvora-diag"
 mkdir -p "$R/usr/share/nuvora"
 cp -r "$WEB" "$R/usr/share/nuvora/dashboard"

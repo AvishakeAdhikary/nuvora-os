@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["common", "helper", "nuvorad", "diag", "voice"]
+members = ["common", "helper", "nuvorad", "diag", "voice", "panel", "console"]
 
 [workspace.package]
 version = "0.3.0"

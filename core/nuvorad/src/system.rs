@@ -6,7 +6,7 @@ use axum::extract::{Path, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::{Json, Router, routing::*};
 use common::hw;
-use common::proto::{Action, DiskMemory, Drive, Places, Request, Share, Tuning};
+use common::proto::{Action, DiskMemory, Drive, Panel, Places, Request, Share, Tuning};
 use futures_util::{Stream, StreamExt};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -277,6 +277,24 @@ pub async fn alerts(app: &App) -> Vec<Value> {
     }
     a
 }
+/// What the display and the text console may show without a sign-in. Kept in memory, not on the card.
+pub async fn share(app: Arc<App>) {
+    loop {
+        let mut a: Vec<(String, String)> = alerts(&app).await.iter().map(|a| (a["level"].as_str().unwrap_or("").to_owned(), a["title"].as_str().unwrap_or("").to_owned())).collect();
+        a.sort_by_key(|(l, _)| match l.as_str() { "bad" => 0, "warn" => 1, _ => 2 });
+        let targets = units("nuvora-app-*.service").await.unwrap_or_default();
+        let on = |id: &str| targets.iter().any(|u| u["ActiveState"] == "active" && u["Id"].strip_prefix("nuvora-app-").is_some_and(|r| r.starts_with(id)));
+        let ids = crate::apps::installed_ids();
+        let s = common::screen::Shared { setup: crate::auth::needs_setup(), running: ids.iter().filter(|i| on(i)).count() as u32, installed: ids.len() as u32, alerts: a };
+        let f = common::screen::shared_file();
+        let tmp = f.with_extension("new");
+        if std::fs::write(&tmp, serde_json::to_vec(&s).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(&tmp, &f);
+        }
+        // The setup page has to go away soon after the account was made.
+        tokio::time::sleep(std::time::Duration::from_secs(if s.setup { 5 } else { 60 })).await;
+    }
+}
 async fn get_alerts(State(app): S) -> R {
     Ok(Json(json!(alerts(&app).await)))
 }
@@ -336,6 +354,15 @@ async fn set_settings(State(app): S, Json(b): Json<Settings>) -> R {
         app.db.set("locale", &l)?;
     }
     ok()
+}
+/// The display's settings, and the picture it shows now.
+async fn panel() -> R {
+    let live: Value = std::fs::read("/run/nuvora-panel/frame.json").ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
+    let ready = std::path::Path::new("/run/nuvora/panel.json").exists();
+    Ok(Json(json!({ "saved": saved::<Panel>("panel.json"), "running": ready && live["frame"].as_str().is_some_and(|f| !f.is_empty()), "frame": live["frame"], "error": live["error"] })))
+}
+async fn set_panel(Json(panel): Json<Panel>) -> R {
+    Ok(Json(helper(Request::PanelSet { panel }).await?))
 }
 async fn power(Path(what): Path<String>) -> R {
     helper(match what.as_str() {
@@ -473,6 +500,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/storage/shares", put(shares))
         .route("/alerts", get(get_alerts))
         .route("/settings", get(settings).post(set_settings))
+        .route("/panel", get(panel).put(set_panel))
         .route("/power/{what}", post(power))
         .route("/updates", get(updates))
         .route("/updates/upload", post(upload_update).layer(axum::extract::DefaultBodyLimit::disable()))

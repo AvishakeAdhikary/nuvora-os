@@ -1,4 +1,6 @@
 # Only what the appliance needs starts by default. Everything else is off until enabled.
+# Started by the helper when the owner switched the display on.
+disable nuvora-panel.service
 enable nuvora-*.service
 enable nuvorad.service
 enable nuvorad.socket
@@ -10,7 +12,6 @@ enable systemd-networkd-wait-online.service
 enable systemd-resolved.service
 enable systemd-timesyncd.service
 enable systemd-pstore.service
-enable getty@.service
 enable remote-fs.target
 enable reboot.target
 enable fstrim.timer

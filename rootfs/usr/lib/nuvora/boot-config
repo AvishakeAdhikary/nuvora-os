@@ -19,7 +19,8 @@ entry() { # slot
   case $1 in a) root=4e55564f-5241-4f53-8000-00000000000a ;; b) root=4e55564f-5241-4f53-8000-00000000000b ;; esac
   printf '\nlabel %s\n\tmenu label NuvoraOS (slot %s)\n\tlinux /%s/vmlinuz\n\tinitrd /%s/initrd.img\n\tfdt /%s/board.dtb\n' "$1" "$1" "$1" "$1" "$1"
   o=''
-  for n in $(cat "$D/$1/overlays"); do [ -f "$D/$1/dtbo/$n.dtbo" ] && o="$o /$1/dtbo/$n.dtbo"; done
+  # The slot brings its own list with every update; the owner's choices are kept next to it.
+  for n in $(cat "$D/$1/overlays" "$D/overlays-owner" 2>/dev/null); do [ -f "$D/$1/dtbo/$n.dtbo" ] && o="$o /$1/dtbo/$n.dtbo"; done
   [ -z "$o" ] || printf '\tfdtoverlays%s\n' "$o"
   printf '\tappend root=/dev/disk/by-partuuid/%s nuvora.slot=%s %s\n' "$root" "$1" "$(cat "$D/$1/cmdline")"
 }

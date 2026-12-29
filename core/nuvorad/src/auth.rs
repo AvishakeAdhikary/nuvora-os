@@ -194,6 +194,9 @@ type Ip = Extension<IpAddr>;
 fn code_file() -> std::path::PathBuf {
     common::state_dir().join("state/setup-code")
 }
+pub fn needs_setup() -> bool {
+    code_file().exists()
+}
 fn check_password(p: &str) -> Result<()> {
     if p.chars().count() < 10 {
         bail!("Use at least 10 characters for the password.");

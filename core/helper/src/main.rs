@@ -10,6 +10,7 @@ mod mail;
 mod media;
 mod net;
 mod owner;
+mod panel;
 mod sites;
 mod sqlite;
 mod storage;
@@ -85,6 +86,7 @@ fn main() -> Result<()> {
         ("tuning", system::apply_tuning()),
         ("drives", drives::at_start()),
         ("disk memory", swap::apply()),
+        ("display", panel::apply().map(drop)),
         ("shares", storage::apply_shares(None)),
         ("apps", apps::apply_all()),
         ("deployments", deploy::apply_all()),
@@ -194,6 +196,7 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         DriveKeep { device, on } => done(drives::keep(&device, on)),
         Relocate { what, device } => done(drives::relocate(&what, &device, p)),
         CardGrow => done(util::run("/usr/lib/nuvora/grow-data", &[] as &[&str]).map(drop)),
+        PanelSet { panel } => panel::set(panel),
         DiskMemorySet { memory, confirm } => done(swap::set(memory, &confirm)),
         Shares { shares, password } => done(storage::set_shares(shares, password)),
         NetworkSet { network } => done(net::set_network(network)),

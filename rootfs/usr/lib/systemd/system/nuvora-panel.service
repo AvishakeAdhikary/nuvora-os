@@ -1,0 +1,39 @@
+[Unit]
+Description=Small display on pins 3 and 5
+After=nuvora-helper.service
+
+[Service]
+User=nuvora-screen
+Group=nuvora-screen
+SupplementaryGroups=i2c
+# Controller of the bus on the pins. Other buses of this board carry the power chip and are never opened.
+Environment=NUVORA_PANEL_BUS=fe5c0000
+ExecStart=/usr/lib/nuvora/nuvora-panel
+RuntimeDirectory=nuvora-panel
+Restart=on-failure
+RestartSec=5
+MemoryMax=32M
+Nice=10
+DevicePolicy=closed
+DeviceAllow=char-i2c rw
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=no
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

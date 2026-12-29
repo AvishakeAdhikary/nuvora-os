@@ -102,6 +102,30 @@ pub struct DiskMemory {
     pub size_mb: u32,
 }
 
+/// The small OLED on pins 3 and 5.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Panel {
+    pub on: bool,
+    /// `address`, `load`, `storage` and `apps`; empty means all.
+    pub pages: Vec<String>,
+    /// How long each page stays.
+    pub seconds: u32,
+    /// Percent.
+    pub brightness: u8,
+    /// Dark between these hours. The same number twice means never.
+    pub night_from: u8,
+    pub night_to: u8,
+    /// `auto`, `ssd1306` or `sh1106`.
+    pub chip: String,
+    pub flip: bool,
+}
+impl Default for Panel {
+    fn default() -> Self {
+        Panel { on: false, pages: vec![], seconds: 6, brightness: 60, night_from: 0, night_to: 0, chip: "auto".into(), flip: false }
+    }
+}
+
 /// A host name or path served by Caddy.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Site {
@@ -249,6 +273,7 @@ pub enum Request {
     Relocate { what: String, device: String },
     /// Make the data partition fill the card.
     CardGrow,
+    PanelSet { panel: Panel },
     DiskMemorySet { memory: DiskMemory, #[serde(default)] confirm: String },
     Shares { shares: Vec<Share>, password: Option<String> },
 

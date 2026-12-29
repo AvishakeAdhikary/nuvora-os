@@ -1,0 +1,2 @@
+# The small display runs without rights and gets its bus through this group.
+SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"

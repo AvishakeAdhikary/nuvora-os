@@ -63,8 +63,7 @@ h=$(cat "$S/system/hostname"); echo "$h" > /etc/hostname; hostname "$h"
 sed -i "s/^127\.0\.1\.1 .*/127.0.1.1 $h/" /etc/hosts
 ln -sfn "/usr/share/zoneinfo/$(cat "$S/system/timezone")" /etc/localtime
 if [ -s "$S/system/network" ]; then install -Dm644 "$S/system/network" /run/systemd/network/10-nuvora.network; fi
-mkdir -p /run/issue.d
-if [ -s "$S/state/setup-code" ]; then
-  printf '\nNuvoraOS setup code: %s\nOpen http://%s.local/ to finish setup.\n\n' "$(cat "$S/state/setup-code")" "$h" > /run/issue.d/nuvora.issue
-fi
+# Only for what is plugged into the board: the screen, the serial cable and the small display.
+install -d -m 750 -g nuvora-screen /run/nuvora-screen
+if [ -s "$S/state/setup-code" ]; then ( umask 027; cat "$S/state/setup-code" > /run/nuvora-screen/code ); chgrp nuvora-screen /run/nuvora-screen/code; fi
 exit 0

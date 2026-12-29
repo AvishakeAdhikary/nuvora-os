@@ -5,6 +5,7 @@ pub mod manifest;
 pub mod memory;
 pub mod npu;
 pub mod proto;
+pub mod screen;
 pub mod seal;
 
 use std::path::PathBuf;

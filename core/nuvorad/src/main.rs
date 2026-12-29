@@ -183,6 +183,7 @@ async fn run() -> Result<()> {
     tokio::spawn(metrics::sampler(app.clone()));
     tokio::spawn(jobs::scheduler(app.clone()));
     tokio::spawn(watch::run(app.clone()));
+    tokio::spawn(system::share(app.clone()));
     tokio::spawn(agent::listen(app.clone()));
     let l = listener()?;
     l.set_nonblocking(true)?;

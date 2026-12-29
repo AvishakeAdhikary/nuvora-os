@@ -1,5 +1,5 @@
 // Draws every version of the logo from one set of shapes: node scripts/logo.mjs
-// Only absolute M, L, V, C and Z are used, because the start screen (core/diag/src/splash.rs) reads branding/logo-dark.svg.
+// Only absolute M, L, V, C and Z are used, because the console animation (scripts/bake-console.mjs) reads branding/logo-dark.svg.
 import fs from "node:fs";
 const root = new URL("../", import.meta.url), n = (v) => +v.toFixed(2);
 const write = (f, s) => fs.writeFileSync(new URL(f, root), s + "\n");
