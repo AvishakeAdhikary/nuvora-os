@@ -37,7 +37,7 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 | `board/radxa-zero-3e/` | Package lock, partition table, boot configuration |
 | `build/` | Image build, run as root on ARM64 Debian or Ubuntu |
 | `rootfs/` | Files copied into the image |
-| `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag`, `nuvora-voice` |
+| `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag`, `nuvora-voice`, `nuvora-console` (text screen), `nuvora-panel` (OLED) |
 | `dashboard/` | Vue dashboard |
 | `applications/` | One manifest per app |
 | `tests/` | Host, image, container and hardware tests |
@@ -53,6 +53,10 @@ sudo build/build.sh                                 # full image, ARM64 only
 sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
 sudo tests/image/slots.sh out/bin/nuvora-helper     # update, rollback and rescue on a loop disk
 sudo tests/image/grow.sh                            # growing the data partition on loop disks
+sudo tests/image/drives.sh out/bin/nuvora-helper    # partitions, moving data, disk memory on a virtual drive
+sudo tests/image/remote.sh out/bin/nuvora-helper    # remote drives against real SMB, NFS and SFTP servers
+python3 tests/console/run.py out/bin/nuvora-console # the text screen on a pseudo terminal
+PICTURES=1 cargo test -p nuvora-panel               # new reference pictures of the OLED; look at them
 sudo tests/container/boot.sh up                     # start the image in a container, then tests/container/api.py
 scripts/clean-images.sh                             # after a good build: keep only the newest checked image
 node scripts/i18n-check.mjs                         # every text in every language
@@ -65,5 +69,6 @@ tests/hardware/run.sh admin@nuvora.local            # on-board checks
 - Shell scripts: `set -euo pipefail`, and they must pass `shellcheck`.
 - Root operations go through `nuvora-helper` as a typed request, never as a command string.
 - Missing sensors return `null` in the API and "not available" in the dashboard.
+- Whatever comes from another computer can hang. Give it a time limit and a thread of its own, and never let a request wait for it.
 - The dashboard follows the owner's design language: dark by default, one signal colour, self-hosted fonts.
 - Dashboard texts are written in English and need a translation in every file of `dashboard/src/lang`. Mark names, paths and logs with `translate="no"`.

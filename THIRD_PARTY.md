@@ -51,6 +51,8 @@ The release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases
 | Vue, Vue Router, Vite, xterm.js | MIT | Dashboard |
 | Lucide icons | ISC | Dashboard |
 | Inter, JetBrains Mono | OFL-1.1 | Dashboard fonts, served from the board |
+| embedded-graphics, embedded-graphics' built-in fonts | MIT or Apache-2.0; fonts public domain | Small display |
+| ratatui, crossterm, tungstenite | MIT; MIT; MIT or Apache-2.0 | Text console |
 | Rust crates | See `core/Cargo.lock`; mostly MIT or Apache-2.0 | Core |
 
 ## Downloaded only when you install the app

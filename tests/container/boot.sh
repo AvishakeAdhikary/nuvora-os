@@ -17,11 +17,13 @@ start() {
     networkctl reload 2>/dev/null || true
   fi
   systemctl start systemd-networkd
+  # Remote drives over SFTP need it.
+  modprobe fuse 2>/dev/null || true; fuse=(); [ ! -e /dev/fuse ] || fuse=("--property=DeviceAllow=/dev/fuse rwm" --bind=/dev/fuse)
   systemctl reset-failed "$U" 2>/dev/null || true
   rmdir "/run/systemd/nspawn/unix-export/$M" 2>/dev/null || true
   systemd-run --quiet --unit="$U" --property=Delegate=yes --property=KillMode=mixed --property=DevicePolicy=auto --setenv=SYSTEMD_NSPAWN_UNIFIED_HIERARCHY=1 \
     systemd-nspawn --quiet --keep-unit --boot --machine="$M" --directory="$T/merged" --network-veth --capability=all \
-    --system-call-filter='@keyring bpf @module' --property=DeviceAllow='/dev/net/tun rwm' --bind=/dev/net/tun \
+    --system-call-filter='@keyring bpf @module' --property=DeviceAllow='/dev/net/tun rwm' --bind=/dev/net/tun "${fuse[@]}" \
     --bind="$T/data:/data" --bind="$T/boot:/boot" --bind="$T/config:/config" --bind-ro="$T/fstab:/etc/fstab"
 }
 case ${1:-up} in

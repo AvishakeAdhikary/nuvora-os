@@ -54,6 +54,10 @@ The ZERO 3E has no Bluetooth, no microphone and no headphone socket. Everything 
 
 GPIO, I2C, SPI, PWM and UART are available through overlays in the reference image. NuvoraOS ships the same set.
 
+## Small display (UNVERIFIED)
+
+An OLED with 128 by 64 points and an SSD1306 or SH1106 chip, over I2C. Connect it with the power off: VCC to pin 1 (3.3 V, never 5 V), SDA to pin 3, SCL to pin 5, GND to pin 9. Switch it on under Performance, Small display. The first time needs a restart, because `rk3568-i2c3-m0` has to enable the bus.
+
 ## Kernel features that matter to a server
 
 | Feature | State | Consequence |
@@ -61,7 +65,7 @@ GPIO, I2C, SPI, PWM and UART are available through overlays in the reference ima
 | cgroups v2, memory and CPU limits, seccomp, user namespaces | Built in | systemd sandboxing and limits work |
 | Pressure information (PSI) | Built, off by default | Enabled with `psi=1` |
 | AppArmor | Built, not in the default LSM list | Switched on by the kernel command line (`security=apparmor`). UNVERIFIED on the board |
-| nftables, WireGuard, TUN, NFS server, CIFS, overlayfs | Modules | Available |
+| nftables, WireGuard, TUN, NFS server, CIFS, FUSE, dm-crypt, overlayfs | Modules | Available |
 | exFAT, Btrfs, F2FS | Modules | Available |
 | NTFS | Not built | Use `ntfs-3g` (FUSE) |
 | nftables `fib` | Not built (`NFT_FIB_IPV4`) | Do not use `fib` in firewall rules |

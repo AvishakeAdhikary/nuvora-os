@@ -73,6 +73,19 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq exfatprogs btrfs-progs cryptsetup-bin dmsetup >/dev/null
           sudo bash tests/image/drives.sh out/bin/nuvora-helper || [ $? = 3 ]
+      - name: Remote drives against real SMB, NFS and SFTP servers
+        run: |
+          # Nothing here may start as a service of the runner itself.
+          printf '#!/bin/sh\nexit 101\n' | sudo tee /usr/sbin/policy-rc.d >/dev/null; sudo chmod +x /usr/sbin/policy-rc.d
+          sudo apt-get install -y -qq samba cifs-utils nfs-kernel-server sshfs openssh-server >/dev/null; sudo rm /usr/sbin/policy-rc.d
+          sudo apt-get install -y -qq "linux-modules-extra-$(uname -r)" >/dev/null || true
+          sudo bash tests/image/remote.sh out/bin/nuvora-helper
+      - name: The text console on a pseudo terminal
+        run: |
+          sudo apt-get install -y -qq python3-pyte >/dev/null
+          python3 tests/console/run.py out/bin/nuvora-console --part use & A=$!
+          python3 tests/console/run.py out/bin/nuvora-console --part faults & B=$!
+          wait $A; wait $B
       - name: Boot the system in a container and test the API
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq systemd-container mtools >/dev/null
@@ -83,6 +96,7 @@ jobs:
           sleep 3
           CODE=$(sudo cat /var/tmp/nuvora-container/data/nuvora/state/setup-code)
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --code "$CODE" basic
+          python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" machine
       - name: Install and test every app
         if: inputs.apps
         run: bash tests/container/all-apps.sh "http://$IP" /tmp/session

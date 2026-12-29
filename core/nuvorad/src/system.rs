@@ -282,7 +282,7 @@ pub async fn alerts(app: &App) -> Vec<Value> {
         }
     }
     for (dir, r) in remotes().into_iter().filter(|(_, r)| r.error.is_some()) {
-        add("warn", format!("The remote drive {dir} is not connected: {}.", r.error.unwrap_or_default()), "storage");
+        add("warn", format!("The remote drive {} is not connected: {}.", dir, r.error.unwrap_or_default()), "storage");
     }
     if saved::<DiskMemory>("disk-memory.json").on && hw::disk_memory().is_none() {
         add("warn", "Disk memory is switched on, but its drive is not connected.".into(), "storage");

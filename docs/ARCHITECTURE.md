@@ -44,6 +44,19 @@ The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fai
 - State is one SQLite database in `/data/nuvora`.
 - Stored passwords are sealed with a main key in `/data/nuvora/vault.json`. That key is kept twice: locked with the board's serial number and with the recovery key. The helper unlocks it at start and hands `nuvorad` a copy in memory (`/run/nuvora/key`).
 
+## Drives and memory
+
+- The helper remembers drives by the identity of their file system and mounts them under `/media` before any app starts. A drive that is pulled out stops only what lives on it. An app whose drive is missing does not start, so an empty folder is never taken for its data.
+- Moving an app or the media library copies, compares every file, and then mounts the new folder over the old place. The original is deleted last. A move that was cut off is undone at the next start.
+- **Disk memory** is swap on a partition or in a file, encrypted by dm-crypt with a random key that is lost at power-off. It has a lower priority than compressed memory. The NPU and GPU have no memory of their own on this chip and cannot use it directly.
+- **Remote drives** (SMB, NFS, SFTP) can vanish at any time, and a program that touches one then waits. Each has its own thread in the helper with time limits. The dashboard reads the state from `/run/nuvora/remotes.json` and never asks the folder. After two failed checks the drive is let go and connected again later. App data is not allowed there.
+
+## Screens
+
+- `nuvora-console` runs on HDMI and in place of the login prompt on the serial line. It starts early, plays a character animation that `scripts/bake-console.mjs` made beforehand, then shows the setup, the state or the menu. It has no rights: it uses the same API as the dashboard with the session of whoever signs in. `nuvora.console=0` on the kernel command line turns it off.
+- `nuvora-panel` draws the OLED over I2C and writes a copy for the dashboard. It has access to that bus only.
+- Both read `/run/nuvorad/status.json`, which holds nothing secret, and the setup code from `/run/nuvora-screen/code`, which only they can read.
+
 ## Sound and voice
 
 One PipeWire service runs as `nuvora-audio` and stays off until it is switched on. Bluetooth comes from BlueZ and a USB adapter. A speaker group is one combined output with a delay per speaker. Apps reach it through one socket.

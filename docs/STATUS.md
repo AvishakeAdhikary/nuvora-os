@@ -1,6 +1,6 @@
 # Status
 
-Version 0.3.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
+Version 0.4.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
@@ -66,7 +66,18 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 | Language models on the GPU | UNVERIFIED | May not work at all: Mesa's Vulkan driver for this GPU generation is unfinished |
 | App limits, environment, configuration editor, kernel values | CI-TESTED | `api.py advanced` |
 | Clock speeds | UNVERIFIED | Need the board |
-| Start screen on HDMI | UNVERIFIED | Its pictures were checked as files. It has not been on a screen |
+
+## Drives, memory and screens
+
+| Part | State | Notes |
+|---|---|---|
+| Growing to the whole card | CI-TESTED | `tests/image/grow.sh` on loop disks. UNVERIFIED on a real card |
+| Partitions, drives after a restart, moving apps and media | CI-TESTED | `tests/image/drives.sh` on a virtual removable drive, also with the drive pulled out and moves cut off in the middle |
+| Disk memory | PC-TESTED | Set up, used and taken away in `drives.sh`. Its behaviour under real memory pressure has not been measured |
+| Memory and processor limits | CI-TESTED | `api.py advanced`: more than the machine has is refused by the server, not only by the slider |
+| Remote drives: SMB, NFS, SFTP | CI-TESTED | `tests/image/remote.sh` against real servers that vanish and change their identity; SFTP also inside the system (`api.py machine`). No NAS product was used |
+| Text console and guided setup | CI-TESTED | `tests/console/run.py` on a pseudo terminal, and a complete setup of a real system on a PC. UNVERIFIED on HDMI and on the board's serial line |
+| Small display | UNVERIFIED | Its pages are compared with stored pictures. No display has been connected |
 
 ## Known limits
 

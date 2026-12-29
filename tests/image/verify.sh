@@ -32,6 +32,13 @@ check "device tree is for the ZERO 3E" bash -c "fdtget '$T/dtb' / compatible | g
 if fdtoverlay -i "$T/dtb" -o "$T/merged" "$T/npu.dtbo" 2>/dev/null; then
   check "NPU node is enabled after the overlay" test "$(fdtget "$T/merged" /npu@fde40000 status)" = okay
 else bad "NPU overlay applies to the device tree"; fi
+# The small display: its unit names the bus by address, and the overlay has to switch on that very bus.
+debugfs -R "dump /a/dtbo/rk3568-i2c3-m0.dtbo $T/i2c.dtbo" "$T/boot" 2>/dev/null
+bus=$(debugfs -R "cat /usr/lib/systemd/system/nuvora-panel.service" "$T/root" 2>/dev/null | sed -n 's/^Environment=NUVORA_PANEL_BUS=//p')
+check "display: the bus on pins 3 and 5 is i2c@$bus" test "$(fdtget "$T/dtb" /__symbols__ i2c3)" = "/i2c@$bus"
+if fdtoverlay -i "$T/dtb" -o "$T/merged-i2c" "$T/i2c.dtbo" 2>/dev/null; then
+  check "display: the overlay switches the bus on" test "$(fdtget "$T/merged-i2c" "/i2c@$bus" status)" = okay
+else bad "display: the overlay applies to the device tree"; fi
 ( mkdir "$T/ird"; cd "$T/ird" || exit; gzip -dc "$T/initrd" 2>/dev/null | cpio -idm --quiet 2>/dev/null )
 check "initramfs has the slot script" test -f "$T/ird/scripts/local-premount/nuvora-slot"
 check "initramfs tells a card in a USB reader apart" test -f "$T/ird/etc/udev/rules.d/90-nuvora-other-card.rules"
@@ -70,6 +77,8 @@ PY
 )
 if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
 for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/lib/nuvora/nuvora-voice usr/lib/nuvora/nuvora-panel usr/lib/nuvora/nuvora-console usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
+for f in usr/sbin/cryptsetup usr/sbin/mount.cifs usr/sbin/mount.nfs usr/bin/sshfs etc/fuse.conf; do check "has /$f" test -e "$R/$f"; done
+for m in dm-crypt cifs fuse exfat btrfs; do check "kernel module $m" bash -c "find '$R/usr/lib/modules' -name '$m.ko*' | grep -q ."; done
 check "Rockchip's closed NPU runtime is not in the image" bash -c "! find '$R' -xdev -iname '*rknn*.so*' -o -xdev -name 'rknn_server*' | grep -q ."
 w=$R/etc/systemd/system
 for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service sysinit.target.wants/nuvora-console.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done

@@ -16,6 +16,8 @@ Your apps, files and settings are on their own partition. Nothing on this page e
 | Up to stage 2 | Services did not finish starting | The same, or [repair the card](#repair-the-card-with-a-second-card) |
 | Stage 3 | It is running | The log lists its address, failed services and kernel warnings |
 
+With a monitor or the serial cable you see the address and problems at once. To see the kernel's own messages instead, add `nuvora.console=0` to the `append` line in `extlinux.conf`.
+
 `boot-log-previous.txt` is the log of the start before. A serial adapter shows more: 1,500,000 baud, 8N1, 3.3 V.
 
 ## An update did not work
@@ -54,6 +56,18 @@ Put an empty file called `reset-dashboard.txt` on the NUVORA drive and start the
 ## I cannot connect over SSH
 
 SSH accepts keys only, as user `admin`. Add your public key on the Security page, or paste it into `authorized_keys.txt` on the NUVORA drive and restart.
+
+## A drive or a remote drive is missing
+
+- **A drive that holds an app or the library:** connect it again. The apps start by themselves. Until then they stay off, so that nothing is written to the wrong place.
+- **A remote drive** shows its reason on the Storage page. It is tried again at least every two minutes. "Older devices cannot encrypt SMB": edit it and switch off "Only encrypted", but only in a network you trust.
+- **"Another identity than before":** the other computer was set up again, or something pretends to be it. If you set it up again, open Edit and confirm the new fingerprint.
+
+## The small display stays dark
+
+1. Restart once after switching it on. The Performance page shows what is wrong.
+2. Check the wires against the names printed on the display. VCC and GND are swapped on some.
+3. A picture that is shifted by two points needs the chip SH1106.
 
 ## An app does not work
 

@@ -8,6 +8,7 @@
   api.py … platform            sites, documents, routines, cameras, MCP, accounts
   api.py … deploy RUNTIME…     deploy a small app from a ZIP file, redeploy it by hook, go back after a bad build
   api.py … --shell CMD agent    the agent with stand-in models; advanced: devices, limits, kernel values, files
+  api.py … --shell CMD machine  drives, remote drives, disk memory, small display
   api.py … --shell CMD app-update ID   update, failed update and rollback (CMD runs its argument as root there)
 Uses only the standard library, so it also runs against the board from any computer."""
 import argparse, hashlib, io, json, pathlib, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
@@ -705,6 +706,43 @@ def agent():
     ok("agent: every request was as the services want it", not [x for x in fake.bad if "max_completion_tokens" not in x], fake.bad)
     call("PUT", "/api/ai/providers", []); put(provider="")
 
+def machine():
+    """Drives, remote drives, memory and the small display. Needs --shell."""
+    s = call("GET", "/api/storage")[1]
+    ok("storage: says what is used and what is possible", isinstance(s.get("drives"), list) and s["memory"]["smallest_mb"] > 0 and "places" in s, s)
+    for what, op in {"another system drive": {"do": "format", "device": "sda", "fs": "ext4", "label": "x", "confirm": "erase", "seen": 0}, "a path": {"do": "mount", "device": "../sda"}}.items():
+        ok(f"storage: {what} is refused", call("POST", "/api/storage/drive", op)[0] == 400)
+    ok("disk memory: an unknown place is refused", call("PUT", "/api/storage/memory", {"memory": {"on": True, "place": "drive:none", "size_mb": 512}})[0] == 400)
+    ok("disk memory: more than the card allows is refused", call("PUT", "/api/storage/memory", {"memory": {"on": True, "place": "card", "size_mb": 900000}})[0] == 400)
+    ok("moving an app that is not installed is refused", (lambda r: r[0] >= 400 or wait_job(r)["state"] == "failed")(call("POST", "/api/storage/move", {"what": "nothing", "device": "sda1"})))
+    p = call("GET", "/api/panel")[1]
+    ok("display: off at first, with settings", p["saved"]["on"] is False and p["saved"]["seconds"] >= 2, p)
+    ok("display: brightness has limits", call("PUT", "/api/panel", {**p["saved"], "brightness": 101})[0] == 400)
+    ok("display: only known pages", call("PUT", "/api/panel", {**p["saved"], "pages": ["../x"]})[0] == 400)
+    ok("display: without its bus it waits for a restart", call("PUT", "/api/panel", {**p["saved"], "on": True, "brightness": 30})[1].get("restart") is True)
+    ok("display: remembered", call("GET", "/api/panel")[1]["saved"]["brightness"] == 30)
+    call("PUT", "/api/panel", {**p["saved"], "on": False})
+    far = lambda **r: {"dir": "self", "kind": "sftp", "host": "127.0.0.1", "folder": "/data/home/admin", "user": "admin", **r}
+    put = lambda r, pw="": call("PUT", "/api/storage/remote", {"remote": r, "password": pw}, timeout=120)
+    for what, r in {"options in the address": far(host="-oProxyCommand=x"), "a path as the name": far(dir="../etc"), "a server that was not confirmed": far(), "options in the user": far(kind="smb", folder="x", user="a,sec=none")}.items():
+        ok(f"remote drives: {what} is refused", put(r)[0] == 400)
+    i = call("POST", "/api/storage/remote-identity", {"host": "127.0.0.1"})[1]
+    if ok("remote drives: the identity of the server", i.get("fingerprint", "").startswith("SHA256:"), i):
+        ok("remote drives: not without its key", put(far(host_key=i["host_key"]))[0] == 400)
+        old = call("GET", "/api/settings")[1]["ssh_keys"]; call("POST", "/api/settings", {"ssh_keys": old + [i["own_key"]]})
+        sh("mkdir -p /data/home/admin && echo from-afar > /data/home/admin/far.txt && chown -R admin: /data/home/admin")
+        r = put(far(host_key=i["host_key"], library=True)); ok("remote drives: connect", r[0] == 200, r[1])
+        ok("remote drives: files in the file manager", call("GET", "/api/files/content?path=drives/self/far.txt")[1] == b"from-afar\n")
+        ok("remote drives: and in the media library", call("GET", "/api/files/content?path=library/self/far.txt")[1] == b"from-afar\n")
+        ok("remote drives: writing", call("PUT", "/api/files/content?path=drives/self/back.txt", raw=b"hello")[0] == 200 and sh("cat /data/home/admin/back.txt") == "hello")
+        ok("remote drives: the program has no rights", sh("ps -eo user:20,comm | grep sshfs").startswith("nuvora-remote"))
+        l = call("GET", "/api/storage/remote")[1]; ok("remote drives: listed with room and without secrets", l and l[0]["state"]["space"]["total"] > 0 and "password" not in json.dumps(l), l)
+        sh("systemctl restart nuvora-helper"); time.sleep(3)
+        ok("remote drives: stay when the service restarts", "far.txt" in sh("ls /media/self"))
+        ok("remote drives: disconnect", call("DELETE", "/api/storage/remote/self", timeout=60)[0] == 200 and "far.txt" in sh("ls /data/home/admin") and "self" not in sh("ls /media /data/media"))
+        call("POST", "/api/settings", {"ssh_keys": old})
+    ok("the text console and display programs are there", sh("ls /usr/lib/nuvora/nuvora-console /usr/lib/nuvora/nuvora-panel").count("nuvora-") == 2)
+
 def advanced():
     """What runs where, limits, kernel values and configuration files, on whichever apps are installed."""
     d = lambda: call("GET", "/api/devices")[1]
@@ -740,6 +778,9 @@ def advanced():
         ok("limits: extra environment", "MY_WORD=a b" in env and "MY_API_KEY=hidden-word" in env, [l.split("=")[0] for l in env.split("\n")])
         ok("limits: a secret value is not shown again", "hidden-word" not in json.dumps(call("GET", f"/api/apps/{i}/advanced")[1]) and "hidden-word" not in sh("cat /data/nuvora/apps/*.json 2>/dev/null"))
         ok("limits: nonsense is refused", call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {"cores": "0; reboot"}})[0] == 400)
+        most = call("GET", f"/api/apps/{i}/advanced")[1]["max"]
+        ok("limits: never more memory than the machine has", call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {"memory_mb": most["memory_mb"] + 1}})[0] == 400)
+        ok("limits: never more processor than the machine has", call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {"cpu_percent": most["cpu_percent"] + 1}})[0] == 400)
         ok("limits: taken away", call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {}})[0] == 200); wait_running(i, "without them")
         ok("limits: as before", show(*first) == first, (first, show(*first)))
     if app("searxng")["installed"]:
@@ -1002,8 +1043,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
-elif a.what in ("agent", "advanced", "wake-words", "chinese", "npu-stand-in"):
-    {"agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in}[a.what]()
+elif a.what in ("machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in"):
+    {"machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

@@ -10,7 +10,8 @@ const kinds = { smb: "SMB: Windows and most NAS", nfs: "NFS: Linux and NAS", sft
 const places = { smb: "Films/New", nfs: "/volume1/films", sftp: "/home/me/films" }, ports = { smb: 445, nfs: 2049, sftp: 22 };
 const f = ref(null), seen = ref(null), busy = ref(false);
 const empty = { dir: "", kind: "smb", host: "", port: 0, folder: "", user: "", domain: "", host_key: "", read_only: false, encrypt: true, library: false };
-function open(r) { seen.value = null; f.value = { ...empty, ...r, isNew: !r, password: "", more: !!(r?.port || r?.domain) }; }
+// A server with another identity has to be confirmed again before anything is sent to it.
+function open(r, other) { seen.value = null; f.value = { ...empty, ...r, isNew: !r, password: "", more: !!(r?.port || r?.domain) }; if (other) f.value.host_key = ""; }
 const known = computed(() => f.value.kind !== "sftp" || !!f.value.host_key);
 function changed() { f.value.host_key = ""; seen.value = null; }
 async function look() { busy.value = true; seen.value = await act(() => post("storage/remote-identity", { host: f.value.host, port: +f.value.port || 0 })); busy.value = false; }
@@ -34,7 +35,7 @@ async function remove(r) {
     <ul class="list"><li v-for="{ remote: r, state: s } in list" :key="r.dir"><div class="grow" style="min-width: 12rem"><strong class="mono" translate="no">{{ r.dir }}</strong><div class="small dim break" translate="no">{{ r.kind.toUpperCase() }} · {{ r.host }} · {{ r.folder || "~" }}</div><p v-if="s?.error" class="small note">{{ s.error }}</p></div>
       <div v-if="s?.space?.total" style="flex: 1 1 12rem"><Meter label="Used" :value="s.space.total - s.space.available" :max="s.space.total" :text="`${bytes(s.space.total - s.space.available)} of ${bytes(s.space.total)}`" /></div>
       <span v-if="r.library" class="pill plain">in the media library</span><span v-if="r.read_only" class="pill plain">read only</span><span class="pill" :class="s?.on ? 'good' : 'warn'">{{ s?.on ? "connected" : s?.error ? "not connected" : "connecting" }}</span>
-      <button class="btn" @click="open(r)">Edit</button><button class="btn danger" @click="remove(r)">Disconnect</button></li></ul>
+      <button class="btn" @click="open(r, s?.error?.includes('another identity'))">Edit</button><button class="btn danger" @click="remove(r)">Disconnect</button></li></ul>
     <Modal v-if="f" :title="f.isNew ? 'Add a remote drive' : 'Edit the remote drive'" wide @close="f = null"><form class="stack" @submit.prevent="save"><div class="grid" style="--min: 14rem">
         <label class="field"><span>Kind</span><select v-model="f.kind" @change="changed"><option v-for="(n, k) in kinds" :key="k" :value="k">{{ n }}</option></select></label>
         <label class="field"><span>Name here</span><input v-model="f.dir" required maxlength="40" pattern="[A-Za-z0-9_][A-Za-z0-9_\-]*" :disabled="!f.isNew" placeholder="films" /></label>
