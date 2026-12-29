@@ -3,8 +3,8 @@
 # Also leaves a marker on the FAT drive, because this board is often used without a console.
 PREREQ=""
 case "$1" in prereqs) echo "$PREREQ"; exit 0 ;; esac
-slot=a
-for w in $(cat /proc/cmdline); do case $w in nuvora.slot=?) slot=${w#nuvora.slot=} ;; esac; done
+slot=a id=8000
+for w in $(cat /proc/cmdline); do case $w in nuvora.slot=?) slot=${w#nuvora.slot=} ;; nuvora.disk=????) id=${w#nuvora.disk=} ;; esac; done
 part() { # partuuid -> device
   i=0
   while [ $i -lt 100 ]; do
@@ -21,11 +21,11 @@ part() { # partuuid -> device
 }
 mkdir -p /nvb /nvc
 modprobe -q vfat; modprobe -q nls_cp437; modprobe -q nls_ascii; modprobe -q nls_iso8859-1
-if c=$(part 4e55564f-5241-4f53-8000-000000000001) && mount -t vfat -o rw "$c" /nvc 2>/dev/null; then
+if c=$(part 4e55564f-5241-4f53-$id-000000000001) && mount -t vfat -o rw "$c" /nvc 2>/dev/null; then
   [ ! -f /nvc/boot-log.txt ] || mv -f /nvc/boot-log.txt /nvc/boot-log-previous.txt
   printf 'Stage 1 of 3: kernel and initramfs started, slot %s\r\n' "$slot" > /nvc/boot-log.txt
 fi
-if b=$(part 4e55564f-5241-4f53-8000-000000000002) && mount -t ext4 -o rw "$b" /nvb; then
+if b=$(part 4e55564f-5241-4f53-$id-000000000002) && mount -t ext4 -o rw "$b" /nvb; then
   trial='' tries=0 good=a
   . /nvb/slots
   # Lets the owner switch versions from any PC: put use-other-version.txt on the NUVORA drive.
@@ -51,6 +51,12 @@ if b=$(part 4e55564f-5241-4f53-8000-000000000002) && mount -t ext4 -o rw "$b" /n
       echo "$slot" > /nvb/failed-slot
       umount /nvb; umount /nvc 2>/dev/null; sync; reboot -f
     fi
+  fi
+  if [ -n "$trial" ] && [ "$slot" = "$good" ] && [ "$slot" != "$trial" ] && grep -q '^tried=xxxx' /nvb/grub/tried 2>/dev/null; then
+    echo "nuvora: the kernel of slot $trial never came this far, staying with slot $good"
+    /usr/lib/nuvora/boot-config /nvb "default=$good" trial= tries=0
+    [ ! -f /nvc/boot-log.txt ] || printf 'Slot %s did not start; staying with slot %s\r\n' "$trial" "$good" >> /nvc/boot-log.txt
+    echo "$trial" > /nvb/failed-slot
   fi
   umount /nvb
 fi

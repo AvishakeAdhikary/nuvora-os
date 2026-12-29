@@ -1,0 +1,2 @@
+# Any drive may be the one this system starts from. `nuvora.disk` on the command line tells them apart.
+export NUVORA_DISKS='*'

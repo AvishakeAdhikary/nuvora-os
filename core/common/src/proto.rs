@@ -342,6 +342,10 @@ pub enum Request {
     Relocate { what: String, device: String },
     /// Make the data partition fill the card.
     CardGrow,
+    /// Drives that this system can be put on.
+    InstallTargets,
+    /// Erases a drive and puts this system on it. `confirm` must be `erase <device name>`. `data_mb` 0: all that is left.
+    Install { device: String, confirm: String, seen: u64, #[serde(default)] data_mb: u64 },
     /// Without a password the saved one stays.
     RemoteSet { remote: Remote, password: Option<String> },
     RemoteRemove { dir: String },

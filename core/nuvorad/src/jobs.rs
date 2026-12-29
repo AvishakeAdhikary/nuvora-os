@@ -114,6 +114,7 @@ impl Job {
             "sound" | "sound-test" | "voice-link" | "announce" | "routine" => r.level("home"),
             "media" => r.level("apps").max(r.level("storage")),
             "hardware" => r.level("system"),
+            "install" => r.level("storage"),
             s if s.starts_with("deploy-") => r.level("sites"),
             s if s.starts_with("move-") => r.level("system"),
             s => r.app(s),

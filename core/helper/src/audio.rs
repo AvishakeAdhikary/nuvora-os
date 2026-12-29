@@ -136,7 +136,7 @@ fn scan(p: &mut Progress) -> Result<()> {
     let all = bluez();
     let list = adapters(&all);
     if list.is_empty() {
-        bail!("No Bluetooth adapter was found. The ZERO 3E has no Bluetooth of its own, so it needs a USB adapter");
+        bail!("No Bluetooth adapter was found. If this device has none of its own, connect a USB adapter");
     }
     power(&all);
     let mut c = Command::new("bluetoothctl").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;

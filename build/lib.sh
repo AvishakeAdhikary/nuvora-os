@@ -2,8 +2,10 @@
 # Shared by the build scripts. Source it; do not run it.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# Which machine to build for: a folder in board/.
+BOARD_DIR=$ROOT/board/${BOARD:-radxa-zero-3e}
 # shellcheck source=../board/radxa-zero-3e/board.env
-. "$ROOT/board/radxa-zero-3e/board.env"
+. "$BOARD_DIR/board.env"
 export SOURCE_DATE_EPOCH LC_ALL=C TZ=UTC
 CACHE=${CACHE:-$ROOT/cache}
 WORK=${WORK:-$ROOT/work}

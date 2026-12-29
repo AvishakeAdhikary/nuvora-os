@@ -6,6 +6,7 @@ mod config;
 mod deploy;
 mod drives;
 mod home;
+mod install;
 mod mail;
 mod media;
 mod net;
@@ -179,6 +180,7 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
     match &req {
         Probe => return Ok(system::probe()),
         Smart { disk } => return storage::smart(disk),
+        InstallTargets => return install::targets(),
         AppLogin { id } => return apps::login(id),
         AppFiles { id } => return config::list(id),
         AppFileRead { id, path } => return config::read(id, path),
@@ -231,7 +233,8 @@ fn change(req: Request, p: &mut Progress) -> Result<Value> {
         RemoteIdentity { host, port } => remote::identity(&host, port),
         DriveKeep { device, on } => done(drives::keep(&device, on)),
         Relocate { what, device } => done(drives::relocate(&what, &device, p)),
-        CardGrow => done(util::run("/usr/lib/nuvora/grow-data", &[] as &[&str]).map(drop)),
+        CardGrow => done(install::grow()),
+        Install { device, confirm, seen, data_mb } => install::run(&device, &confirm, seen, data_mb, p),
         PanelSet { panel } => panel::set(panel),
         DiskMemorySet { memory, confirm } => done(swap::set(memory, &confirm)),
         Shares { shares, password } => done(storage::set_shares(shares, password)),

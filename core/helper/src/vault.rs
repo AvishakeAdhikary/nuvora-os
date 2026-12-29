@@ -19,8 +19,9 @@ fn file() -> PathBuf {
     common::state_dir().join("vault.json")
 }
 fn board() -> String {
-    let f = std::env::var("NUVORA_BOARD_SERIAL").unwrap_or_else(|_| "/proc/device-tree/serial-number".into());
-    std::fs::read_to_string(f).unwrap_or_default().trim_matches(['\0', '\n', ' ']).to_owned()
+    // PCs have no serial number in a device tree, but a number in their firmware that only root can read.
+    let files = std::env::var("NUVORA_BOARD_SERIAL").map_or_else(|_| vec!["/proc/device-tree/serial-number".into(), "/sys/class/dmi/id/product_uuid".into()], |f| vec![f]);
+    files.iter().map(|f| std::fs::read_to_string(f).unwrap_or_default().trim_matches(['\0', '\n', ' ']).to_owned()).find(|s| !s.is_empty()).unwrap_or_default()
 }
 fn wrap_key(salt: &str) -> [u8; 32] {
     seal::derive(salt.as_bytes(), &format!("nuvora board {}", board()))

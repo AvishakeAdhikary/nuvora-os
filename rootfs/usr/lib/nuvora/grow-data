@@ -2,7 +2,10 @@
 # Make the data partition fill the card. Safe to run at any time: it only ever grows the last partition of our
 # own card, and does nothing when there is nothing to gain. Used at every start and by "Grow now".
 set -euo pipefail
-dev=$(readlink -e /dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000d)
+# A size that was chosen when the system was installed. "Grow now" takes this file away first.
+[ ! -f /boot/data-fixed ] || { echo "the size was chosen at installation"; exit 0; }
+id=$(grep -oP 'nuvora\.disk=\K[0-9a-f]{4}' /proc/cmdline) || id=8000
+dev=$(readlink -e "/dev/disk/by-partuuid/4e55564f-5241-4f53-$id-00000000000d")
 part=${dev##*/}; name=$(basename "$(readlink -f "/sys/class/block/$part/..")"); disk=/dev/$name
 num=$(cat "/sys/class/block/$part/partition")
 at() { echo $(($(cat "/sys/class/block/$part/start") + $(cat "/sys/class/block/$part/size"))); }
@@ -12,9 +15,13 @@ for p in "/sys/class/block/$name/$name"*; do
 done
 # In sectors of 512 bytes. The end of the card holds a copy of the partition table, and a little is always left over.
 if [ $(($(cat "/sys/class/block/$name/size") - $(at))) -gt $((16 * 2048)) ]; then
+  # Between the two steps the table and the kernel do not agree on the size. Seeing that, udev takes the partition for
+  # gone, and systemd unmounts it. udev leaves a drive alone while somebody holds this lock.
+  exec 9< "$disk"; flock 9
   sfdisk --no-reread --relocate gpt-bak-std "$disk" >/dev/null
   echo ', +' | sfdisk --no-reread --force -N "$num" "$disk" >/dev/null
   partx -u -n "$num" "$disk"
+  exec 9<&-
 fi
 # Also after an earlier start was cut off between the two steps.
 resize2fs "$dev" 2>&1 | grep -v '^resize2fs [0-9]' || true

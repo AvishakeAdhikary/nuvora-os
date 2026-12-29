@@ -65,6 +65,7 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     // Storage
     (R, "/storage", See("storage")), (R, "/storage/smart/{disk}", See("storage")), (R, "/storage/remote", See("storage")),
     (W, "/storage/drive", Do("storage")), (W, "/storage/remote", Do("storage")), (W, "/storage/remote/{dir}", Do("storage")), (W, "/storage/remote-identity", Do("storage")),
+    (R, "/storage/install", See("storage")), (W, "/storage/install", Owner),
     (W, "/storage/move", Do("storage")), (W, "/storage/memory", Do("storage")), (W, "/storage/shares", Do("storage")),
     // Network
     (R, "/network", See("network")), (W, "/network", Do("network")), (W, "/network/keep", Do("network")), (W, "/firewall", Do("network")), (W, "/nettools", Do("network")),
@@ -108,7 +109,7 @@ const CAREFUL: &[(&[Method], &str)] = &[
     (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"), (W, "/mine/access"),
     (W, "/second/start"), (W, "/second"), (W, "/second/codes"), (W, "/passkeys/start"), (W, "/passkeys"), (W, "/passkeys/{id}"), (R, "/confirm"),
     (W, "/vault/key"), (W, "/vault/recover"),
-    (W, "/storage/drive"), (W, "/storage/memory"), (W, "/apps/{id}/gate"), (W, "/own"),
+    (W, "/storage/drive"), (W, "/storage/install"), (W, "/storage/memory"), (W, "/apps/{id}/gate"), (W, "/own"),
     (W, "/updates/upload"), (W, "/updates/install"), (W, "/updates/rollback"), (W, "/updates/token"),
     (R, "/backups/file"), (W, "/backups/restore"), (W, "/terminal"),
 ];

@@ -1,6 +1,7 @@
 #!/bin/bash
 # Create the update bundle: the root slot, its boot files and a manifest.
 . "$(dirname "$0")/lib.sh"
+KERNEL=$(sed -n 's/^NUVORA_KERNEL=//p' "$WORK/rootfs/etc/nuvora-release")
 D=$WORK/bundle; rm -rf "$D"; mkdir -p "$D"
 zstd -q -T0 -9 "$WORK/image/root.ext4" -o "$D/root.ext4.zst"
 zstd -q -T0 -9 "$WORK/boot-slot.tar" -o "$D/boot.tar.zst"

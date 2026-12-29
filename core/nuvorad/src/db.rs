@@ -65,6 +65,13 @@ impl Db {
     fn raw(&self, key: &str) -> Option<String> {
         self.read().query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
     }
+    /// A complete copy in one file, while others go on reading and writing.
+    pub fn copy_to(&self, path: &Path) -> Result<()> {
+        let _ = std::fs::remove_file(path);
+        self.read().execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
+        use std::os::unix::fs::PermissionsExt;
+        Ok(std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?)
+    }
     pub fn open(path: &Path) -> Result<Db> {
         begin();
         let c = Connection::open(path)?;

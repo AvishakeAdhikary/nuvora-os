@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::time::Duration;
 
-fn s(v: &Value) -> &str {
+pub fn s(v: &Value) -> &str {
     v.as_str().unwrap_or("")
 }
 pub fn sign_in(ui: &mut Ui, api: &mut Api) -> Result<bool> {
@@ -34,7 +34,7 @@ pub fn sign_in(ui: &mut Ui, api: &mut Api) -> Result<bool> {
     }
 }
 /// Ask the server while something moves on the screen.
-fn call(ui: &mut Ui, api: &mut Api, title: &str, f: impl FnOnce(&mut Api) -> Result<Value> + Send) -> Result<Option<Value>> {
+pub fn call(ui: &mut Ui, api: &mut Api, title: &str, f: impl FnOnce(&mut Api) -> Result<Value> + Send) -> Result<Option<Value>> {
     let mut a = api.clone();
     let (r, a) = ui.wait(title, move |_| (f(&mut a), a))?;
     *api = a;
@@ -46,10 +46,10 @@ fn call(ui: &mut Ui, api: &mut Api, title: &str, f: impl FnOnce(&mut Api) -> Res
         }
     }
 }
-/// Follow a long job until it ends.
-fn job(ui: &mut Ui, api: &mut Api, title: &str, start: impl FnOnce(&mut Api) -> Result<Value> + Send) -> Result<()> {
+/// Follow a long job until it ends. Its result, or what went wrong.
+pub fn job(ui: &mut Ui, api: &mut Api, title: &str, start: impl FnOnce(&mut Api) -> Result<Value> + Send) -> Result<std::result::Result<Value, String>> {
     let mut a = api.clone();
-    let r = ui.wait(title, move |say| -> Result<String> {
+    let r = ui.wait(title, move |say| -> Result<Value> {
         let id = start(&mut a)?["job"].clone();
         loop {
             std::thread::sleep(Duration::from_secs(1));
@@ -58,17 +58,21 @@ fn job(ui: &mut Ui, api: &mut Api, title: &str, start: impl FnOnce(&mut Api) -> 
             say(&format!("{} {}", s(&j["message"]), j["percent"].as_u64().map_or(String::new(), |p| format!("{p}%"))));
             match s(&j["state"]) {
                 "running" => {}
-                "done" => return Ok("Done.".into()),
+                "done" => return Ok(j["result"].clone()),
                 _ => anyhow::bail!("{}", s(&j["message"])),
             }
         }
     })?;
-    ui.note(title, &r.unwrap_or_else(|e| format!("{e:#}"))).map(drop)
+    Ok(r.map_err(|e| format!("{e:#}")))
 }
 const ITEMS: [&str; 10] = ["Network", "Apps", "Services", "Updates", "Small display", "Command line", "Problems and readings", "Restart", "Switch off", "Sign out"];
+/// Takes the place of the small display, which only the boards with pins have.
+const INSTALL: &str = "Install on a drive";
 pub fn run(ui: &mut Ui, api: &mut Api) -> Result<()> {
     let mut at = 0;
-    let items: Vec<String> = ITEMS.map(String::from).to_vec();
+    // The small display needs the pins of a board. Its place is free on a PC.
+    let grub = common::hw::starts_with_grub();
+    let items: Vec<String> = ITEMS.map(|i| if grub && i == "Small display" { INSTALL } else { i }.to_owned()).to_vec();
     while api.signed_in() {
         match ui.pick("Menu", "", &items, at)? {
             Err(_) | Ok(9) => break,
@@ -79,6 +83,7 @@ pub fn run(ui: &mut Ui, api: &mut Api) -> Result<()> {
                     1 => apps(ui, api)?,
                     2 => services(ui, api)?,
                     3 => updates(ui, api)?,
+                    4 if grub => crate::install::run(ui, api, true)?,
                     4 => panel(ui, api)?,
                     5 => shell(ui, api)?,
                     6 => problems(ui, api)?,
@@ -158,7 +163,8 @@ fn updates(ui: &mut Ui, api: &mut Api) -> Result<()> {
                 return ui.note("Updates", "You have the newest version.").map(drop);
             }
             if ui.sure("Updates", &format!("Version {} is ready. If it does not start, the old one comes back by itself.", s(&n["version"])), "Download and install")? {
-                job(ui, api, "Installing the update", |a| a.post("updates/install", json!({})))?;
+                let r = job(ui, api, "Installing the update", |a| a.post("updates/install", json!({})))?;
+                let _ = ui.note("Installing the update", &r.map_or_else(|e| e, |_| "Done. The new version starts at the next restart.".into()))?;
             }
         }
         Ok(_) if v["other_available"] != true => drop(ui.note("Updates", "There is no other version on this card.")?),

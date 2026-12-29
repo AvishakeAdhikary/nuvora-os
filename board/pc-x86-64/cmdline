@@ -1,0 +1,1 @@
+rootwait rw console=ttyS0,115200n8 console=tty1 consoleblank=0 loglevel=4 psi=1 apparmor=1 security=apparmor panic=10

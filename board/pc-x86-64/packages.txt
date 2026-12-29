@@ -1,0 +1,16 @@
+# Everything a PC needs beyond board/packages.txt
+linux-image-amd64
+shim-signed
+grub-efi-amd64-signed
+# Writes the start entry of the firmware when the system is installed on a drive
+efibootmgr
+# Network cards, graphics and processors that need files from their makers (Debian non-free-firmware)
+firmware-misc-nonfree
+firmware-realtek
+firmware-iwlwifi
+firmware-atheros
+firmware-bnx2
+firmware-amd-graphics
+intel-microcode
+amd64-microcode
+pciutils

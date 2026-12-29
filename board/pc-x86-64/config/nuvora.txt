@@ -1,0 +1,15 @@
+# NuvoraOS first-boot settings. Read once, on the first boot.
+# Put your SSH public key in authorized_keys.txt next to this file.
+
+hostname=nuvora
+timezone=UTC
+
+# Leave empty for DHCP. Example: address=192.168.1.50/24
+address=
+gateway=
+dns=
+
+# Optional: choose the one-time code used to create the dashboard account
+# (at least 8 characters). Left empty, a random code is written to
+# setup-code.txt on this drive and shown on the screen.
+setup_code=

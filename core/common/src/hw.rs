@@ -369,7 +369,7 @@ impl Layout {
 }
 /// What the card still has behind the data partition. Normally nothing, because the partition grows at every start.
 pub fn card_unused() -> Option<u64> {
-    let dev = fs::canonicalize("/dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000d").ok()?;
+    let dev = fs::canonicalize(own_path("d")).ok()?;
     let name = dev.file_name()?.to_str()?.to_owned();
     let disk = fs::canonicalize(format!("/sys/class/block/{name}")).ok()?.parent()?.file_name()?.to_str()?.to_owned();
     let l = layout(&disk)?;
@@ -424,12 +424,35 @@ pub fn board() -> Option<String> {
 pub fn kernel() -> Option<String> {
     read("/proc/sys/kernel/osrelease")
 }
-/// Running slot from the kernel command line.
-/// Whether a partition is one of ours on the card this system started from. Another NuvoraOS card
+/// The number in the partition ids of everything that was written from an image.
+pub const IMAGE_ID: &str = "8000";
+/// A drive that was installed has a number of its own instead, which the loader passes on.
+pub fn disk_id() -> String {
+    id_from(&read("/proc/cmdline").unwrap_or_default())
+}
+fn id_from(line: &str) -> String {
+    line.split_whitespace().find_map(|w| w.strip_prefix("nuvora.disk=")).filter(|i| i.len() == 4 && i.bytes().all(|b| b.is_ascii_hexdigit())).unwrap_or(IMAGE_ID).to_lowercase()
+}
+/// Id of a partition: `e` loader, `1` config, `2` boot, `a` and `b` system, `d` data.
+pub fn own_id(disk: &str, part: &str) -> String {
+    format!("4e55564f-5241-4f53-{disk}-{part:0>12}")
+}
+pub fn own_path(part: &str) -> std::path::PathBuf {
+    format!("/dev/disk/by-partuuid/{}", own_id(&disk_id(), part)).into()
+}
+/// Machines with UEFI start with GRUB, from any kind of drive. The others start from a card.
+pub fn starts_with_grub() -> bool {
+    crate::release("NUVORA_START").as_deref() == Some("grub")
+}
+/// Whether a partition is one of ours on the drive this system started from. Another NuvoraOS card
 /// in a USB reader has the same ids but is an ordinary drive, so its files can be rescued.
 pub fn own_partition(name: &str, partuuid: Option<&str>) -> bool {
-    name.starts_with("mmcblk") && partuuid.is_some_and(|u| u.to_lowercase().starts_with("4e55564f-5241-4f53-8000"))
+    ours(name, partuuid, &disk_id(), starts_with_grub())
 }
+fn ours(name: &str, partuuid: Option<&str>, id: &str, any_drive: bool) -> bool {
+    (any_drive || name.starts_with("mmcblk")) && partuuid.is_some_and(|u| u.to_lowercase().starts_with(&own_id(id, "0")[..24]))
+}
+/// Running slot from the kernel command line.
 pub fn slot() -> Option<String> {
     read("/proc/cmdline")?.split_whitespace().find_map(|w| w.strip_prefix("nuvora.slot=")).map(str::to_owned)
 }
@@ -437,6 +460,18 @@ pub fn slot() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drives_are_told_apart_by_their_number() {
+        assert_eq!(id_from("root=x nuvora.slot=a"), "8000");
+        assert_eq!(id_from("nuvora.disk=1aF2 quiet"), "1af2");
+        assert_eq!(id_from("nuvora.disk=../x"), "8000");
+        assert_eq!(own_id("1af2", "d"), "4e55564f-5241-4f53-1af2-00000000000d");
+        let (image, installed) = (own_id("8000", "a"), own_id("1af2", "a"));
+        assert!(ours("mmcblk1p4", Some(&image), "8000", false) && !ours("sda4", Some(&image), "8000", false));
+        assert!(ours("nvme0n1p4", Some(&installed.to_uppercase()), "1af2", true));
+        assert!(!ours("sdb4", Some(&image), "1af2", true), "the stick it was installed from is an ordinary drive");
+        assert!(!ours("sda1", None, "8000", true));
+    }
     #[test]
     fn cpu_percent_from_two_samples() {
         let a = parse_stat("cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 100 0 100 800 0 0 0 0 0 0\nintr 1");

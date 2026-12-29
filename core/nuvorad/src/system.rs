@@ -238,6 +238,28 @@ async fn relocate(State(app): S, Json(m): Json<Move>) -> R {
     let title = if m.what == "media" { "Move the media library".to_owned() } else { format!("Move {}", m.what) };
     Ok(Json(json!({ "job": app.helper_job(&title, &m.what, Request::Relocate { what: m.what.clone(), device: m.device }) })))
 }
+async fn install_targets() -> R {
+    Ok(Json(helper(Request::InstallTargets).await?))
+}
+#[derive(Deserialize)]
+struct Install {
+    device: String,
+    confirm: String,
+    seen: u64,
+    #[serde(default)]
+    data_mb: u64,
+}
+async fn install(State(app): S, Json(i): Json<Install>) -> R {
+    let id = app.clone().jobs.start("Install NuvoraOS on a drive", "install", move |h| async move {
+        let copy = common::state_dir().join("state/install.db");
+        let (db, to) = (app.clone(), copy.clone());
+        tokio::task::spawn_blocking(move || db.db.copy_to(&to)).await??;
+        let r = h.helper(Request::Install { device: i.device, confirm: i.confirm, seen: i.seen, data_mb: i.data_mb }).await;
+        let _ = std::fs::remove_file(copy);
+        r
+    });
+    Ok(Json(json!({ "job": id })))
+}
 #[derive(Deserialize)]
 struct Memory {
     memory: DiskMemory,
@@ -546,6 +568,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/storage/remote/{dir}", delete(remote_remove))
         .route("/storage/remote-identity", post(remote_identity))
         .route("/storage/move", post(relocate))
+        .route("/storage/install", get(install_targets).post(install))
         .route("/storage/memory", put(disk_memory))
         .route("/storage/smart/{disk}", get(smart))
         .route("/storage/shares", put(shares))

@@ -2,6 +2,7 @@
 //! state of the server and a small menu. Characters only, so it needs no graphics system.
 mod api;
 mod art;
+mod install;
 mod menu;
 mod setup;
 mod ui;

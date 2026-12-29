@@ -1,0 +1,4 @@
+/dev/disk/nuvora/config /config vfat noatime,umask=0077,nofail,x-systemd.device-timeout=10s 0 0
+/dev/disk/nuvora/boot /boot ext4 noatime 0 2
+/dev/disk/nuvora/data /data ext4 noatime,commit=30 0 2
+/data/log/journal /var/log/journal none bind,x-systemd.requires-mounts-for=/data 0 0

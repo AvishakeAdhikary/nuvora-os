@@ -10,5 +10,5 @@ while read -r name _ sum _ url; do
     echo "$sum  $f.part" | sha256sum -c --status || die "checksum mismatch: $url"
     mv "$f.part" "$f"
   fi
-done < "$ROOT/board/radxa-zero-3e/vendor.lock"
+done < "$BOARD_DIR/vendor.lock"
 log "vendor packages verified"

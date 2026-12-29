@@ -4,12 +4,13 @@
   pin-apps.py                 fill in empty pins in applications/
   pin-apps.py --refresh ID    look the pins of these apps up again
   pin-apps.py --check         fail if any pin is empty (no network)
-  pin-apps.py --amd64 DIR     write a copy of the catalogue for an x86-64 test machine
+  pin-apps.py --lock amd64    write applications/amd64.lock: what PCs download instead of the ARM64 files
+  pin-apps.py --use amd64 DIR change the catalogue in DIR to the files of that lock (no network)
 
 Pins come from the publisher: the registry for images, and the GitHub API or the publisher's own
 checksum file for archives. Anything else is downloaded and hashed.
 """
-import hashlib, json, os, pathlib, re, shutil, sys, urllib.error, urllib.parse, urllib.request
+import hashlib, json, os, pathlib, re, shutil, sys, tempfile, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent / "applications"
@@ -87,21 +88,43 @@ def to_amd64(url):
     raise SystemExit(f"{url}: no x86-64 name known")
 
 
-def pin(path, again, amd64=False):
+PAIR = re.compile(r'url = "([^"]+)"\nsha256 = "([^"]*)"')
+
+
+def pin(path, again):
     text = path.read_text(encoding="utf-8")
 
     def im(m):
         return m[1] + image(m[2]) + '"' if (again or not m[3]) and ":" in m[2] else m[0]
 
-    def ar(m):
-        url = to_amd64(m[1]) if amd64 else m[1]
-        return f'url = "{url}"\nsha256 = "{archive(url)}"' if again or not m[2] or url != m[1] else m[0]
-
-    if not amd64:
-        text = re.sub(r'(reference = "([^"]+)"\ndigest = ")([^"]*)"', im, text)
-    text = re.sub(r'url = "([^"]+)"\nsha256 = "([^"]*)"', ar, text)
+    text = re.sub(r'(reference = "([^"]+)"\ndigest = ")([^"]*)"', im, text)
+    text = PAIR.sub(lambda m: f'url = "{m[1]}"\nsha256 = "{archive(m[1])}"' if again or not m[2] else m[0], text)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path.parent.name
+
+
+def lock(files, arch):
+    """One line for each file that differs: ARM64 address, address for this processor, SHA-256."""
+    f = ROOT / f"{arch}.lock"
+    old = {(l.split()[0], l.split()[1]): l.split()[2] for l in f.read_text(encoding="utf-8").splitlines() if l and l[0] != "#"} if f.exists() else {}
+    urls = sorted({m[1] for p in files for m in PAIR.finditer(p.read_text(encoding="utf-8")) if to_amd64(m[1]) != m[1]})
+    with ThreadPoolExecutor(6) as ex:
+        sums = list(ex.map(lambda u: old.get((u, to_amd64(u))) or archive(to_amd64(u)), urls))
+    f.write_text("# Written by scripts/pin-apps.py --lock. ARM64 file, file for this processor, SHA-256\n" + "".join(f"{u} {to_amd64(u)} {s}\n" for u, s in zip(urls, sums)), encoding="utf-8", newline="\n")
+
+
+def use(arch, folder):
+    known = {l.split()[0]: l.split()[1:] for l in (ROOT / f"{arch}.lock").read_text(encoding="utf-8").splitlines() if l and l[0] != "#"}
+
+    def change(m):
+        if m[1] in known:
+            return 'url = "{}"\nsha256 = "{}"'.format(*known[m[1]])
+        if to_amd64(m[1]) != m[1]:
+            raise SystemExit(f"{m[1]} is missing in {arch}.lock; run pin-apps.py --lock {arch}")
+        return m[0]
+
+    for f in [*sorted(pathlib.Path(folder).glob("*/app.toml")), pathlib.Path(folder) / "runtimes.toml"]:
+        f.write_text(PAIR.sub(change, f.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
 
 
 def main():
@@ -109,18 +132,21 @@ def main():
     files = sorted(ROOT.glob("*/app.toml")) + [ROOT / "runtimes.toml"]
     if a[:1] == ["--check"]:
         bad = [str(f) for f in files if re.search(r'^(digest|sha256) = ""', f.read_text(encoding="utf-8"), re.M)]
+        if not bad:
+            tmp = tempfile.mkdtemp()
+            use("amd64", shutil.copytree(ROOT, tmp, dirs_exist_ok=True))  # fails when a line of the lock is missing
+            shutil.rmtree(tmp)
         sys.exit("empty pins: " + ", ".join(bad) if bad else 0)
-    amd = a[:1] == ["--amd64"]
-    if amd:
-        out = pathlib.Path(a[1])
-        shutil.copytree(ROOT, out, dirs_exist_ok=True)
-        files = sorted(out.glob("*/app.toml"))
+    if a[:1] == ["--lock"]:
+        return lock(files, a[1])
+    if a[:1] == ["--use"]:
+        return use(a[1], a[2])
     again = a[1:] if a[:1] == ["--refresh"] else []
     if again:
         files = [f for f in files if f.parent.name in again]
     errors = 0
     with ThreadPoolExecutor(6) as ex:
-        for f, r in [(f, ex.submit(pin, f, bool(again), amd)) for f in files]:
+        for f, r in [(f, ex.submit(pin, f, bool(again))) for f in files]:
             try:
                 r.result()
             except (Exception, SystemExit) as e:

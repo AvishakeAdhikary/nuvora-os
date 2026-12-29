@@ -213,7 +213,7 @@ fn slots() -> Result<(String, String)> {
     Ok((cur, other.to_owned()))
 }
 fn device(slot: &str) -> PathBuf {
-    format!("/dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000{slot}").into()
+    common::hw::own_path(slot)
 }
 fn boot_config(args: &[&str]) -> Result<()> {
     let mut a = vec!["/boot"];

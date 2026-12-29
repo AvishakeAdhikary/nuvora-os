@@ -1,0 +1,16 @@
+#!/bin/bash
+# efi-files TARGET BOOT_UUID [ROOT]: the loader for machines with UEFI, on the EFI partition mounted or collected at
+# TARGET. Used by the image build and when the system is installed on a drive. ROOT is where the packages are.
+set -euo pipefail
+T=$1 uuid=$2 R=${3:-}
+arch=$(ls "$R"/usr/lib/shim/shim*.efi.signed | sed -n 's/.*shim\(x64\|aa64\)\.efi\.signed/\1/p' | head -1)
+case $arch in x64) name=BOOTX64.EFI g=x86_64-efi-signed ;; aa64) name=BOOTAA64.EFI g=arm64-efi-signed ;; *) echo "no loader found" >&2; exit 1 ;; esac
+mkdir -p "$T/EFI/BOOT" "$T/EFI/debian"
+cp "$R/usr/lib/shim/shim$arch.efi.signed" "$T/EFI/BOOT/$name"
+cp "$R/usr/lib/shim/mm$arch.efi.signed" "$T/EFI/BOOT/mm$arch.efi"
+cp "$R/usr/lib/grub/$g/grub$arch.efi.signed" "$T/EFI/BOOT/grub$arch.efi"
+cat > "$T/EFI/debian/grub.cfg" <<X
+search --no-floppy --fs-uuid --set=root $uuid
+set prefix=(\$root)/grub
+configfile (\$root)/grub/grub.cfg
+X

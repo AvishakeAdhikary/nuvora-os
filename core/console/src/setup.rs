@@ -79,6 +79,8 @@ pub fn run(ui: &mut Ui, api: &mut Api, code: &str) -> Result<bool> {
     let mut p = Plan { host: common::hw::read("/etc/hostname").filter(|h| host_ok(h).is_ok()).unwrap_or_else(|| "nuvora".into()), zone: std::fs::read_link("/etc/localtime").ok().and_then(|l| Some(l.to_string_lossy().split_once("zoneinfo/")?.1.to_owned())).unwrap_or_else(|| "UTC".into()), ..Default::default() };
     let all = zones();
     let mut step = 0;
+    // A PC has no pins for the small display, so that step is passed over in both directions.
+    let (grub, mut back) = (common::hw::starts_with_grub(), false);
     loop {
         let r: std::result::Result<(), Left> = match step {
             0 => ui.pick("Welcome to NuvoraOS", "This sets up your server in a few steps. Nothing is changed until you confirm the summary. You can also do this in a browser.", &["Set it up here".into(), "Leave, and use the browser instead".into()], 0)?.and_then(|i| if i == 0 { Ok(()) } else { Err(Left::Back) }),
@@ -87,6 +89,7 @@ pub fn run(ui: &mut Ui, api: &mut Api, code: &str) -> Result<bool> {
             3 => network(ui, &mut p)?,
             4 => ui.form("Your account  4/6", "The owner may change everything. There is no other password in the system, so keep it safe.", vec![field("User name", &p.name, ""), secret("Password", "at least 10 characters"), secret("Password again", "")], account_ok)?.map(|v| (p.name, p.password) = (v[0].clone(), v[1].clone())),
             5 => ssh(ui, &mut p)?,
+            6 if grub => if back { Err(Left::Back) } else { Ok(()) },
             6 => ui.pick("Small display  6/6", "An OLED with 128 by 64 points (SSD1306 or SH1106) can show the address and the load.\nWires: VCC pin 1 (3.3 V), SDA pin 3, SCL pin 5, GND pin 9.", &["No display, or later".into(), "Yes, one is connected".into()], p.panel as usize)?.map(|i| p.panel = i == 1),
             _ => {
                 let net = if p.fixed { format!("{} by way of {}", p.address, p.gateway) } else { "automatic (DHCP)".into() };
@@ -100,6 +103,11 @@ pub fn run(ui: &mut Ui, api: &mut Api, code: &str) -> Result<bool> {
                             Ok(more) => {
                                 let at = common::screen::addresses().first().map(|a| format!("http://{}/", a.1)).unwrap_or_else(|| "the address on the start screen".into());
                                 let _ = ui.note("Your server is ready", &format!("Open {at} or http://{}.local/ in a browser and sign in as {}.\n{more}\nPress Enter for the menu.", p.host, p.name))?;
+                                if common::hw::starts_with_grub() && common::hw::disk_id() == common::hw::IMAGE_ID
+                                    && ui.pick("Where should it live?", "NuvoraOS runs from the USB stick now. On a drive of this machine it is much faster and has more room.", &["Install it on a drive".into(), "Stay on the stick for now".into()], 0)? == Ok(0)
+                                {
+                                    crate::install::run(ui, api, false)?;
+                                }
                                 return Ok(true);
                             }
                             Err(e) => {
@@ -118,6 +126,7 @@ pub fn run(ui: &mut Ui, api: &mut Api, code: &str) -> Result<bool> {
                 }
             }
         };
+        back = r.is_err();
         match r {
             Ok(()) => step += 1,
             Err(Left::Idle) => return Ok(false),
