@@ -87,7 +87,7 @@ Nothing here is in the image, except apps marked "in the image".
 | Home Assistant | supervised-1 (updates itself) | Apache-2.0; Docker Engine Apache-2.0 | www.home-assistant.io, download.docker.com |
 | Immich | 3.2.4 | AGPL-3.0 | immich.app |
 | Jellyfin | 12.4 | GPL-2.0 | jellyfin.org |
-| Local AI | 2026.12-2 | MIT; contains Mesa, MIT | github.com/ggml-org/llama.cpp |
+| Local AI | 2026.12-3 | MIT; contains Mesa, MIT | github.com/ggml-org/llama.cpp |
 | Minecraft (Paper) | 26.3-273 | GPL-3.0; Minecraft server proprietary | papermc.io |
 | Mosquitto | debian12 | EPL-2.0 | mosquitto.org (in the image) |
 | n8n | 3.4.5 | Sustainable Use License (not open source) | n8n.io |
