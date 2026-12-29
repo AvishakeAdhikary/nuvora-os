@@ -1,0 +1,6 @@
+# nuvora-app-own-*-net.service sets these up
+[Match]
+Name=nvo*
+
+[Link]
+Unmanaged=yes

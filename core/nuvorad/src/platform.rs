@@ -139,7 +139,7 @@ async fn hook(State(app): S, Path((name, token)): Path<(String, String)>) -> R {
 }
 
 async fn documents(State(app): S, Query(q): Query<HashMap<String, String>>) -> R {
-    let c = app.db.lock();
+    let c = app.db.read();
     if let Some(col) = q.get("collection") {
         let mut s = c.prepare("SELECT key,value,updated FROM documents WHERE collection=?1 ORDER BY key LIMIT 1000")?;
         let v: Vec<Value> = s
@@ -153,7 +153,7 @@ async fn documents(State(app): S, Query(q): Query<HashMap<String, String>>) -> R
     Ok(Json(json!(v)))
 }
 async fn document(State(app): S, Path((c, k)): Path<(String, String)>) -> R {
-    let v: Option<String> = app.db.lock().query_row("SELECT value FROM documents WHERE collection=?1 AND key=?2", [c, k], |r| r.get(0)).optional()?;
+    let v: Option<String> = app.db.read().query_row("SELECT value FROM documents WHERE collection=?1 AND key=?2", [c, k], |r| r.get(0)).optional()?;
     Ok(Json(serde_json::from_str(&v.ok_or(not_found("That document"))?)?))
 }
 async fn put_document(State(app): S, Path((c, k)): Path<(String, String)>, Json(v): Json<Value>) -> R {
@@ -256,7 +256,7 @@ async fn camera_media(State(app): S, Path((name, kind)): Path<(String, String)>)
 async fn inbox(State(app): S, Extension(w): crate::auth::Me) -> R {
     // Who signs in from where is only for those who look after the accounts.
     let all = w.is_some_and(|w| w.rights.level("users") > 0);
-    let c = app.db.lock();
+    let c = app.db.read();
     let mut s = c.prepare("SELECT id,time,kind,title,body,read FROM inbox WHERE ?1 OR kind<>'security' ORDER BY id DESC LIMIT 100")?;
     let v: Vec<Value> = s
         .query_map([all], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "time": r.get::<_, i64>(1)?, "kind": r.get::<_, String>(2)?, "title": r.get::<_, String>(3)?, "body": r.get::<_, String>(4)?, "read": r.get::<_, i64>(5)? == 1 })))?

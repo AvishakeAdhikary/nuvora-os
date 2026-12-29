@@ -1,7 +1,7 @@
 // The pages are written in English. This swaps their texts for another language as they appear on screen.
 // lang/<language>.json holds English text -> translation; {0} stands for a changing part.
 // Anything inside `translate="no"`, code or fixed-width text is left alone: names, paths and logs are not ours to change.
-export const languages = { en: "English", "pt-BR": "Português (Brasil)", es: "Español", ru: "Русский", ar: "العربية", "zh-TW": "繁體中文" };
+export const languages = { en: "English", de: "Deutsch", "pt-BR": "Português (Brasil)", es: "Español", ru: "Русский", uk: "Українська", ar: "العربية", ko: "한국어", "zh-CN": "简体中文", "zh-TW": "繁體中文" };
 const files = import.meta.glob("../lang/*.json");
 const skip = "code, pre, textarea, svg, .mono, .xterm, [translate=no]", attrs = ["title", "placeholder", "aria-label", "alt"];
 let dict = null, patterns = [], current = "en";
@@ -12,8 +12,9 @@ export function pick(choice) {
   if (languages[choice]) return choice;
   for (const l of navigator.languages || []) {
     if (languages[l]) return l;
+    if (/^zh\b/i.test(l)) return /hant|hk|mo/i.test(l) ? "zh-TW" : "zh-CN";
     const near = Object.keys(languages).find((k) => k.split("-")[0] === l.split("-")[0]);
-    if (near && !(near === "zh-TW" && /hans|cn|sg/i.test(l))) return near;
+    if (near) return near;
   }
   return "en";
 }

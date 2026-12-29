@@ -160,7 +160,7 @@ pub fn missing(c: &Connection, user: i64) -> rusqlite::Result<bool> {
 }
 /// What comes after the right password: `None` is a session, otherwise the answer that asks for more.
 pub fn after_password(app: &App, user: i64, name: &str) -> Result<Option<Value>, E> {
-    let c = app.db.lock();
+    let c = app.db.read();
     if has_code(&c, user)? {
         return Ok(Some(json!({ "code": app.steps.put(Step::Code { user, name: name.into(), tries: 0 }) })));
     }
@@ -366,7 +366,7 @@ pub fn fresh(c: &Connection, session: &str) -> bool {
 }
 /// For handlers where only a part of the request is dangerous.
 pub fn ask_again(app: &App, w: &Who) -> Result<(), E> {
-    if fresh(&app.db.lock(), &w.session) { Ok(()) } else { Err(E(StatusCode::FORBIDDEN, json!({ "error": "Confirm that it is you.", "confirm": true }).to_string())) }
+    if fresh(&app.db.read(), &w.session) { Ok(()) } else { Err(E(StatusCode::FORBIDDEN, json!({ "error": "Confirm that it is you.", "confirm": true }).to_string())) }
 }
 #[derive(Deserialize)]
 struct Again {
@@ -380,7 +380,7 @@ async fn confirm(State(app): S, Extension(w): Me, Extension(ip): Ip, Json(b): Js
 }
 async fn confirm_start(State(app): S, Extension(w): Me, h: HeaderMap) -> R {
     let (w, host) = (person(w)?, host(&h)?);
-    let k = keys(&app.db.lock(), w.id, &host)?;
+    let k = keys(&app.db.read(), w.id, &host)?;
     if k.is_empty() {
         return Err(crate::not_found("A passkey for this address"));
     }

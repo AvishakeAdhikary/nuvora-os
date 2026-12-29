@@ -46,6 +46,8 @@ git
 # App runtime: container images are unpacked once and run by systemd, with no daemon
 skopeo
 umoci
+# Starts the owner's own containers, which get users and a network of their own
+crun
 # Libraries that native app releases expect
 libicu72
 libsqlite3-0

@@ -1,5 +1,6 @@
 //! One turn with a language model, over the OpenAI or the Anthropic protocol, with tools and streaming.
 use anyhow::{Context, Result, bail};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -17,6 +18,9 @@ pub struct Provider {
     /// `openai` (also the default) or `anthropic`.
     #[serde(default)]
     pub api: String,
+    /// For a server with an authority of its own.
+    #[serde(skip)]
+    pub http: Option<reqwest::Client>,
 }
 impl Provider {
     pub fn anthropic(&self) -> bool {
@@ -42,6 +46,8 @@ pub struct Call {
 #[derive(Debug, Clone)]
 pub enum Msg {
     User(String),
+    /// A question about a JPEG picture.
+    Picture(String, axum::body::Bytes),
     /// `raw` holds Anthropic's own content blocks, which have to go back unchanged.
     Assistant { text: String, calls: Vec<Call>, raw: Value },
     /// Id, text and whether it worked, one for each call before.
@@ -68,6 +74,9 @@ pub struct Turn {
     pub cut: bool,
 }
 
+fn picture_kind(b: &[u8]) -> &'static str {
+    if b.starts_with(b"\x89PNG") { "image/png" } else { "image/jpeg" }
+}
 fn body(p: &Provider, system: &str, msgs: &[Msg], tools: &[Tool], l: Limits) -> Value {
     let mut b = json!({ "model": p.model, "stream": true, "max_tokens": l.max_tokens.max(1) });
     if let Some(t) = l.temperature {
@@ -81,6 +90,7 @@ fn body(p: &Provider, system: &str, msgs: &[Msg], tools: &[Tool], l: Limits) -> 
         for m in msgs {
             out.push(match m {
                 Msg::User(t) => json!({ "role": "user", "content": t }),
+                Msg::Picture(t, b) => json!({ "role": "user", "content": [{ "type": "image", "source": { "type": "base64", "media_type": picture_kind(b), "data": B64.encode(b) } }, { "type": "text", "text": t }] }),
                 Msg::Assistant { raw, .. } if raw.is_array() => json!({ "role": "assistant", "content": raw }),
                 Msg::Assistant { text, calls, .. } => {
                     let mut c: Vec<Value> = if text.is_empty() { vec![] } else { vec![json!({ "type": "text", "text": text })] };
@@ -100,6 +110,7 @@ fn body(p: &Provider, system: &str, msgs: &[Msg], tools: &[Tool], l: Limits) -> 
         for m in msgs {
             match m {
                 Msg::User(t) => out.push(json!({ "role": "user", "content": t })),
+                Msg::Picture(t, b) => out.push(json!({ "role": "user", "content": [{ "type": "text", "text": t }, { "type": "image_url", "image_url": { "url": format!("data:{};base64,{}", picture_kind(b), B64.encode(b)) } }] })),
                 Msg::Assistant { text, calls, .. } => {
                     let mut a = json!({ "role": "assistant", "content": text });
                     if !calls.is_empty() {
@@ -211,7 +222,7 @@ pub async fn turn(http: &reqwest::Client, p: &Provider, system: &str, msgs: &[Ms
     let url = format!("{}/{}", p.url, if p.anthropic() { "messages" } else { "chat/completions" });
     let mut tries = 0;
     let r = loop {
-        let r = p.sign(http.post(&url)).json(&b).send().await.map_err(|e| anyhow::anyhow!("The model is not reachable: {}", e.without_url()))?;
+        let r = p.sign(p.http.as_ref().unwrap_or(http).post(&url)).json(&b).send().await.map_err(|e| anyhow::anyhow!("The model is not reachable: {}", e.without_url()))?;
         if r.status().is_success() {
             break r;
         }

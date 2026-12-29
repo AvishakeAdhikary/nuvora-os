@@ -1,24 +1,58 @@
 """A stand-in for language models and a tool server, for api.py. It speaks the OpenAI and the Anthropic protocol,
 checks every request the way the real services do, and answers by simple rules instead of a model."""
-import http.server, json, threading
+import base64, http.server, io, json, math, socketserver, struct, threading, wave
 
 KEY = "test-key"
+def tone(rate, seconds=1.0):
+    return b"".join(struct.pack("<h", int(9000 * math.sin(i / rate * 440 * math.tau))) for i in range(int(rate * seconds)))
+class Wyoming:
+    """A speech server that understands nothing, but keeps to the protocol of Home Assistant."""
+    def __init__(self, bind=""):
+        self.heard, self.said = [], []
+        fake = self
+        class H(socketserver.StreamRequestHandler):
+            def send(self, kind, data, sound=b""):
+                d = json.dumps(data).encode(); self.wfile.write(json.dumps({"type": kind, "data_length": len(d), "payload_length": len(sound)}).encode() + b"\n" + d + sound)
+            def handle(self):
+                n, ask = 0, {}
+                while line := self.rfile.readline():
+                    h = json.loads(line); d = {**(h.get("data") or {}), **json.loads(self.rfile.read(h.get("data_length") or 0) or b"{}")}; sound = self.rfile.read(h.get("payload_length") or 0)
+                    if h["type"] == "transcribe": ask = d
+                    if h["type"] == "audio-chunk": n += len(sound) / 2 / d["rate"]
+                    if h["type"] == "audio-stop": fake.heard.append((ask, round(n, 1))); self.send("transcript", {"text": "words from wyoming"})
+                    if h["type"] == "synthesize":
+                        fake.said.append(d); self.send("audio-start", {"rate": 16000, "width": 2, "channels": 1})
+                        self.send("audio-chunk", {"rate": 16000, "width": 2, "channels": 1}, tone(16000)); self.send("audio-stop", {})
+        self.srv = socketserver.ThreadingTCPServer((bind, 0), H); self.srv.daemon_threads = True
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 class Fake:
     def __init__(self, bind=""):
         self.bad, self.asked, self.tools = [], [], []
+        self.system, self.sound, self.down = "", [], False  # what came along, and whether to play dead
         fake = self
         class H(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
             def log_message(self, *a): pass
             def out(self, code, body, kind="application/json", **head):
-                b = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+                b = body if isinstance(body, bytes) else body.encode() if isinstance(body, str) else json.dumps(body).encode()
                 self.send_response(code); self.send_header("content-type", kind); self.send_header("content-length", str(len(b)))
                 for k, v in head.items(): self.send_header(k.replace("_", "-"), v)
                 self.end_headers(); self.wfile.write(b)
             def do_GET(self):
                 self.out(200, {"data": [{"id": "fake-small"}, {"id": "fake-large"}]}) if self.path.endswith("/models") else self.out(404, {})
             def do_POST(self):
-                b = json.loads(self.rfile.read(int(self.headers["content-length"])))
+                raw = self.rfile.read(int(self.headers["content-length"]))
+                if fake.down: return self.out(503, {"error": {"message": "switched off"}})
+                if self.path == "/v1/audio/transcriptions":
+                    try: return self.out(200, {"text": fake.transcribe(raw, self.headers)})
+                    except AssertionError as e: fake.bad.append(str(e)); return self.out(400, {"error": {"message": f"bad request: {e}"}})
+                b = json.loads(raw)
+                if self.path == "/v1/audio/speech":
+                    fake.sound.append(b)
+                    if self.headers.get("authorization") != f"Bearer {KEY}" or not (b.get("input") and b.get("voice") and b.get("model")): return self.out(400, {"error": {"message": "incomplete"}})
+                    f = io.BytesIO(); w = wave.open(f, "wb"); w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000); w.writeframes(tone(24000)); w.close()
+                    return self.out(200, f.getvalue(), "audio/wav")
                 if self.path == "/mcp": return self.mcp(b)
                 try:
                     said = fake.anthropic(b, self.headers) if self.path == "/v1/messages" else fake.openai(b, self.headers)
@@ -37,6 +71,19 @@ class Fake:
         self.port = self.srv.server_address[1]
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
 
+    def transcribe(self, raw, h):
+        import email
+        assert h.get("authorization") == f"Bearer {KEY}", "no key"
+        m = email.message_from_bytes(b"Content-Type: " + h["content-type"].encode() + b"\n\n" + raw)
+        f = {p.get_param("name", header="content-disposition"): p.get_payload(decode=True) for p in m.get_payload()}
+        w = wave.open(io.BytesIO(f["file"])); assert w.getsampwidth() == 2 and w.getnchannels() == 1, "sound"
+        assert f.get("model"), "model"
+        self.sound.append({"seconds": round(w.getnframes() / w.getframerate(), 1), "language": f.get("language", b"").decode(), "model": f["model"].decode()})
+        return "words from the provider"
+    def look(self, data):
+        assert base64.b64decode(data)[:2] == b"\xff\xd8", "that is no JPEG"
+        return '["dog", "person", "unicorn"]'
+
     def think(self, question, results, names):
         """What the model does next: (text, [(tool, arguments)])."""
         self.asked.append(question); self.tools = names
@@ -53,6 +100,10 @@ class Fake:
         assert "max_tokens" not in b, "use max_completion_tokens instead"  # what newer models of OpenAI say
         ids, results, question = [], [], ""
         for m in b["messages"]:
+            if m["role"] == "system": self.system = m["content"]
+            if m["role"] == "user" and isinstance(m["content"], list):
+                url = next(x["image_url"]["url"] for x in m["content"] if x["type"] == "image_url"); assert url.startswith("data:image/jpeg;base64,"), "picture"
+                return "data: " + json.dumps({"choices": [{"index": 0, "delta": {"content": self.look(url.split(",")[1])}}]}) + "\n\ndata: [DONE]\n\n"
             if m["role"] == "user": question, results = m["content"], []
             elif m["role"] == "assistant":
                 ids = [c["id"] for c in m.get("tool_calls", [])]
@@ -69,6 +120,12 @@ class Fake:
         assert h.get("x-api-key") == KEY and h.get("anthropic-version"), "no key or version"
         assert b["max_tokens"] > 0 and b["model"] == "fake-large", "model or max_tokens"
         role, ids, results, question = "assistant", [], [], ""
+        self.system = b.get("system", "")
+        first = b["messages"][-1]["content"]
+        if isinstance(first, list) and first[0]["type"] == "image":
+            assert first[0]["source"]["media_type"] == "image/jpeg", "picture"
+            ev = [("content_block_start", {"index": 0, "content_block": {"type": "text", "text": ""}}), ("content_block_delta", {"index": 0, "delta": {"type": "text_delta", "text": self.look(first[0]["source"]["data"])}})]
+            return "".join(f"event: {k}\ndata: {json.dumps({'type': k, **v})}\n\n" for k, v in ev)
         for m in b["messages"]:
             assert m["role"] in ("user", "assistant") and m["content"], "role or empty content"
             c = m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]

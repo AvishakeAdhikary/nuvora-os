@@ -56,6 +56,7 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     (W, "/apps/{id}/{action}", DoApp), (W, "/apps/{id}/install", DoApp), (W, "/apps/{id}/remove", DoApp), (W, "/apps/{id}/settings", DoApp),
     (W, "/apps/{id}/login", DoApp), (R, "/apps/{id}/databases", DoApp), (W, "/apps/{id}/query", DoApp),
     (ANY, "/apps/{id}/advanced", DoApp), (W, "/apps/{id}/gate", DoApp), (R, "/apps/{id}/files", DoApp), (ANY, "/apps/{id}/file", DoApp),
+    (W, "/own", Do("apps")), (W, "/own/import", Do("apps")), (R, "/own/{id}", Do("apps")), (W, "/own/{id}/check", Do("apps")),
     // Backups hold passwords and the data of every app.
     (R, "/backups", See("backups")), (W, "/backups", Do("backups")), (W, "/backups/schedule", Do("backups")), (W, "/backups/restore", Do("backups")), (ANY, "/backups/file", Do("backups")),
     // Files
@@ -81,8 +82,9 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     (R, "/routines", See("home")), (W, "/routines", Do("home")), (W, "/routines/{id}", Do("home")), (W, "/routines/{id}/run", Do("home")), (ANY, "/mail-account", Do("home")),
     // AI
     (R, "/ai", See("ai")), (W, "/ai/chat", See("ai")), (W, "/ai/vision", See("ai")),
+    (ANY, "/ai/places", Do("ai")), (W, "/ai/places/test", Do("ai")),
     (W, "/ai/models", Do("ai")), (W, "/ai/models/{file}", Do("ai")), (W, "/ai/providers", Do("ai")), (W, "/ai/providers/models", Do("ai")),
-    (ANY, "/agent", Do("ai")), (W, "/agent/notes", Do("ai")), (R, "/agent/runs", Do("ai")), (R, "/agent/tools", Do("ai")), (W, "/agent/try", Do("ai")), (W, "/agent/talks/{id}", See("ai")),
+    (ANY, "/agent", Do("ai")), (W, "/agent/notes", Do("ai")), (R, "/agent/runs", Do("ai")), (ANY, "/agent/tools", Do("ai")), (W, "/agent/try", Do("ai")), (W, "/agent/talks/{id}", See("ai")),
     // System
     (R, "/services", See("system")), (W, "/services/{unit}/{action}", Do("system")), (ANY, "/devices", Do("system")), (W, "/hardware/test", Do("system")),
     (ANY, "/settings", Do("system")), (ANY, "/panel", Do("system")), (W, "/power/{what}", Do("system")),
@@ -106,7 +108,7 @@ const CAREFUL: &[(&[Method], &str)] = &[
     (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"), (W, "/mine/access"),
     (W, "/second/start"), (W, "/second"), (W, "/second/codes"), (W, "/passkeys/start"), (W, "/passkeys"), (W, "/passkeys/{id}"), (R, "/confirm"),
     (W, "/vault/key"), (W, "/vault/recover"),
-    (W, "/storage/drive"), (W, "/storage/memory"), (W, "/apps/{id}/gate"),
+    (W, "/storage/drive"), (W, "/storage/memory"), (W, "/apps/{id}/gate"), (W, "/own"),
     (W, "/updates/upload"), (W, "/updates/install"), (W, "/updates/rollback"), (W, "/updates/token"),
     (R, "/backups/file"), (W, "/backups/restore"), (W, "/terminal"),
 ];

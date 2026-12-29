@@ -1,6 +1,7 @@
 //! Speech recognition, speech output and wake words for Home Assistant, over the Wyoming protocol.
 //! Each of these jobs runs on the NPU or on the processor, as the owner chose. The NPU gets a job only
 //! after it has given the right answer to a test.
+mod away;
 mod npu;
 mod sherpa;
 mod wake;
@@ -62,6 +63,7 @@ pub struct Places {
     lessons: wake::Lessons,
     /// Address of the satellite's control interface.
     pub satellite: String,
+    pub away: away::Away,
     want: BTreeMap<&'static str, String>,
     tried: Mutex<BTreeMap<String, Option<String>>>,
     runs: Mutex<BTreeMap<&'static str, Value>>,
@@ -78,6 +80,7 @@ impl Places {
             lessons: wake::Lessons::load(Path::new(&arg("--data").unwrap_or_else(|| std::env::temp_dir().to_string_lossy().into_owned())).join("wake.json"), Path::new(&get("--wake"))),
             wake: get("--wake").into(),
             satellite: arg("--satellite").unwrap_or_else(|| "127.0.0.1:6055".into()),
+            away: away::Away::new(arg("--away")),
             want: JOBS.into_iter().map(|j| (j, arg(&format!("--{}", j.replace('_', "-"))).unwrap_or_else(|| "auto".into()))).collect(),
             tried: Default::default(),
             runs: Default::default(),
@@ -136,7 +139,7 @@ impl Places {
                 let dir = Path::new(&self.general_npu).parent().context("bad path")?;
                 let e = Ears::open(&self.lib, &self.general_npu, Kind::SenseVoice, true, "auto")?;
                 let f = dir.join("test_wavs/en.wav");
-                let (rate, pcm) = wyoming::read_wav(&std::fs::read(&f).with_context(|| format!("{} is missing", f.display()))?)?;
+                let (rate, pcm) = common::wav::read_wav(&std::fs::read(&f).with_context(|| format!("{} is missing", f.display()))?)?;
                 if e.listen(rate, &pcm)?.split_whitespace().count() < 4 {
                     bail!("the model did not understand its test recording");
                 }
@@ -173,6 +176,10 @@ impl Places {
     /// What runs where, for the dashboard. Jobs that nobody has needed yet are left out.
     pub fn status(&self) -> Value {
         json!(*self.runs.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    /// The job is done elsewhere, and its model here is gone.
+    pub fn rest(&self, job: &str) {
+        self.runs.lock().unwrap_or_else(|e| e.into_inner()).remove(job);
     }
     pub fn note(&self, job: &'static str, k: &str, v: Value) {
         if let Some(r) = self.runs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(job) {
@@ -222,14 +229,14 @@ fn main() -> Result<()> {
                 pcm.extend_from_slice(p);
                 Ok(())
             })?;
-            std::fs::write(need("--out")?, wyoming::wav(rate, &pcm))?;
+            std::fs::write(need("--out")?, common::wav::wav(rate, &pcm))?;
             println!("{}", json!({ "runs": places.status(), "audio_s": pcm.len() as f64 / rate as f64 }));
             Ok(())
         }
         Some("hear") => {
             let own = arg("--language").filter(|l| own_model(&places.indic, l).is_some()).unwrap_or_default();
             let e = places.ears(&own, "auto")?;
-            let (rate, pcm) = wyoming::read_wav(&std::fs::read(need("--in")?)?)?;
+            let (rate, pcm) = common::wav::read_wav(&std::fs::read(need("--in")?)?)?;
             let t = Instant::now();
             let text = e.listen(rate, &pcm)?;
             println!("{}", json!({ "text": text, "audio_s": pcm.len() as f64 / rate as f64, "took_s": t.elapsed().as_secs_f64(), "runs": places.status() }));
@@ -247,7 +254,7 @@ fn main() -> Result<()> {
             }
             let listen = arg("--listen").unwrap_or_else(|| "127.0.0.1:10300".into());
             let speed = arg("--speed").and_then(|s| s.parse().ok()).filter(|s: &f32| (0.5..=2.0).contains(s)).unwrap_or(1.0);
-            let places = Arc::new(places);
+            let places = Arc::new(Places { away: away::Away::new(Some(arg("--away").unwrap_or_else(|| "127.0.0.1:10302".into()))), ..places });
             let wish = wake::Wish { words: arg("--wake-words").unwrap_or_default(), level: arg("--wake-level").unwrap_or_default() };
             let own = Arc::new(Mutex::new(json!({})));
             let s = Arc::new(wyoming::Speech::new(places.clone(), &arg("--language").unwrap_or_else(|| "auto".into()), voices, arg("--voice").unwrap_or_default(), speed, own.clone(), wish)?);

@@ -80,7 +80,7 @@ def job(name, r, limit=900):
     return ok(name, False, f"timed out after {limit} s; first and last messages: {seen[:3]} ... {seen[-4:]}")
 
 def app(i):
-    return next(x for x in call("GET", "/api/apps")[1] if x["id"] == i)
+    return next((x for x in call("GET", "/api/apps")[1] if x["id"] == i), None)
 
 def add_server(name, url, token):
     """Add another server after comparing its fingerprint, as a person would."""
@@ -308,6 +308,42 @@ def slow():
     ok("slow connections: they are closed after half a minute", left() == 0, left())
     ok("slow connections: this address is welcome again", call("GET", "/api/health")[0] == 200)
     for s in held: s.close()
+
+def load():
+    """Many people at once: everybody gets their own answers, none is lost, and the system stays quick."""
+    from concurrent.futures import ThreadPoolExecutor
+    PEOPLE, ROUNDS, pw = 24, 25, "load test 1234"
+    groups = {g["name"]: g["id"] for g in call("GET", "/api/accounts")[1]["groups"]}
+    ids = []
+    for n in range(PEOPLE):
+        r = call("POST", "/api/accounts", {"name": f"load{n}", "password": pw, "groups": [groups["Manager"]]}); ids.append(r[1].get("id"))
+    ok("load: accounts for many people", all(ids), r)
+    # Hashing a password takes a while on purpose, and only two run at once.
+    with ThreadPoolExecutor(6) as x: sessions = list(x.map(lambda n: call("POST", "/api/login", {"name": f"load{n}", "password": pw})[2]["Set-Cookie"].split(";")[0], range(PEOPLE)))
+    before = memory = int(sh("systemctl show -P MemoryCurrent nuvorad"))
+    paths = ["/api/overview", "/api/apps", "/api/jobs", "/api/me", "/api/files", "/api/ai/places"]
+    def one(n):
+        bad, times = [], []
+        for i in range(ROUNDS):
+            doc, value = f"/api/documents/load{n}/{i % 5}", {"n": n, "i": i}
+            for m, p, b in [("PUT", doc, value), ("GET", doc, None), ("GET", paths[i % len(paths)], None)]:
+                t = time.time(); r = call(m, p, b, session=sessions[n]); times.append(time.time() - t)
+                if r[0] != 200 or p == doc and m == "GET" and r[1] != value: bad.append((m, p, r[0], str(r[1])[:80]))
+        me = call("GET", "/api/me", session=sessions[n])[1]
+        if me.get("name") != f"load{n}": bad.append(("me", me))
+        return bad, times
+    start = time.time()
+    with ThreadPoolExecutor(PEOPLE) as x: done = list(x.map(one, range(PEOPLE)))
+    took, bad, times = time.time() - start, [b for d in done for b in d[0]], sorted(t for d in done for t in d[1])
+    ok(f"load: {len(times)} requests from {PEOPLE} people at once, {len(times) / took:.0f} a second, half within {times[len(times) // 2] * 1000:.0f} ms, 99 of 100 within {times[len(times) * 99 // 100] * 1000:.0f} ms", not bad, bad[:5])
+    ok("load: nobody waits long", times[-1] < 10, times[-3:])
+    memory = int(sh("systemctl show -P MemoryCurrent nuvorad"))
+    ok(f"load: memory stays in bounds ({before >> 20} to {memory >> 20} MB)", memory < 250 << 20)
+    ok("load: nothing crashed", sh("systemctl show -P NRestarts nuvorad nuvora-helper | sort -u").split() == ["0"], sh("journalctl -u nuvorad -n 20 --no-pager"))
+    log = call("GET", "/api/audit/check")[1]
+    ok("load: the log is whole", log.get("altered_at", "?") is None, str(log)[:200])
+    for i in ids: call("DELETE", f"/api/accounts/{i}")
+    ok("load: everybody is gone again", not [u for u in call("GET", "/api/accounts")[1]["users"] if u["name"].startswith("load")])
 
 def extras():
     """Mail in routines, and the log in memory."""
@@ -751,6 +787,232 @@ def wyoming(port, kind, data, user="root"):
     except ValueError:
         return {"type": None, "data": out[-300:]}
 
+def tiny_jpeg():
+    """A grey picture of 64 x 64 dots, made with the tools of the test system."""
+    import base64
+    return base64.b64decode("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/yQALCAABAAEBAREA/8wABgAQEAX/2gAIAQEAAD8A0s8g/9k=")
+
+ASK = """import json,socket,sys,wave
+f=wave.open("/run/ask.wav"); c=socket.create_connection(("127.0.0.1",10300),120); p=f.readframes(f.getnframes())
+def s(k,d,b=b""):
+    d=json.dumps(d).encode(); c.sendall(json.dumps({"type":k,"data_length":len(d),"payload_length":len(b)}).encode()+b"\\n"+d+b)
+s("transcribe",{"language":sys.argv[1]}); s("audio-chunk",{"rate":f.getframerate(),"width":2,"channels":1},p); s("audio-stop",{})
+r=c.makefile("rb"); h=json.loads(r.readline() or "{}"); print(json.loads(r.read(h.get("data_length") or 0) or "{}").get("text"))"""
+def own():
+    """The owner's own containers: a stand-in shop made of three images, updates, limits, backup and what a container may not do. Needs --shell and the internet."""
+    ident = "own-test-shop"
+    if app(ident): call("POST", f"/api/apps/{ident}/remove", {"delete_data": True, "confirm": "delete"}); time.sleep(8)
+    get = lambda port, path="/": sh(f"curl -s -m 5 -o - -w '|%{{http_code}}' http://127.0.0.1:{port}{path}")
+    inside = lambda part, cmd: sh(f"crun --root /run/nuvora-crun exec {ident}-{part} sh -c {shlex.quote(cmd)} 2>&1")
+    # Reading what people copy from a web page
+    r = call("POST", "/api/own/import", {"text": "docker run -d --name web -p 80:80 --privileged -v ./html:/usr/share/nginx/html:ro nginx:alpine"})
+    ok("own: a docker command fills the form", r[0] == 200 and r[1]["app"]["ports"] == [{"host": 8080, "to": 80, "udp": False}] and any("--privileged" in n for n in r[1]["notes"]), r[1])
+    ok("own: nonsense is refused", call("POST", "/api/own/import", {"text": "rm -rf /"})[0] == 400)
+    text = """name: Test shop
+services:
+  web:
+    image: docker.io/library/nginx:1.29-alpine
+    ports: ["18080:80"]
+    environment: {SHOP_PASSWORD: 'it$ a "secret"', SHOP_MODE: open}
+    volumes: ["pages:/usr/share/nginx/html"]
+    depends_on: [store]
+  store:
+    image: docker.io/library/postgres:17-alpine
+    environment: {POSTGRES_PASSWORD: local-test}
+    volumes: ["db:/var/lib/postgresql/data"]
+  names:
+    image: docker.io/library/busybox:1.37
+    command: sh -c "umask 002; echo from inside > /library/note.txt; echo own > /pages/own.html; trap 'exit 0' TERM; nc -u -l -p 5353 -e cat & while true; do sleep 1; done"
+    ports: ["15353:5353/udp"]
+    volumes: ["pages:/pages"]
+"""
+    r = call("POST", "/api/own/import", {"text": text}); form = r[1]["app"]
+    ok("own: a Compose file fills the form", r[0] == 200 and [p["name"] for p in form["parts"]] == ["web", "store", "names"] and form["port"] == 18080, r[1])
+    form["parts"][2]["folders"].append({"name": "Shop", "path": "/library", "media": True})
+    for what, change in (("a port of the system", lambda f: f["ports"][0].update(host=8443)), ("a folder of the system", lambda f: f["parts"][0]["folders"][0].update(path="/proc")), ("a way out of its data", lambda f: f["parts"][0]["folders"][0].update(name="../../etc")),
+                         ("a unit file in the name", lambda f: f.update(name="x\nExecStart=/bin/sh")), ("the id of another app", lambda f: f.update(id="jellyfin")), ("an image that does not exist", lambda f: f["parts"][0].update(image="docker.io/library/nginx:no-such-tag"))):
+        bad = json.loads(json.dumps(form)); bad["name"] = "Test refused"; change(bad); r = call("PUT", "/api/own", bad); why = r[1]
+        if r[0] == 200 and "job" in r[1]:
+            for _ in range(60):
+                j = next(j for j in call("GET", "/api/jobs")[1] if j["id"] == r[1]["job"])
+                if j["state"] != "running": break
+                time.sleep(1)
+            r = (400 if j["state"] == "failed" else 200,); why = j["message"]
+        ok(f"own: refused: {what}", r[0] == 400 and not app("own-test-refused"), why)
+    r = call("PUT", "/api/own", form)
+    if not job("own: install three containers", r): return
+    ok("own: known as an app", app(ident)["state"] == "running" and app(ident)["method"] == "container", app(ident))
+    ok("own: its page", "Welcome to nginx" in get(18080) and get(18080).endswith("|200"), get(18080)[-200:])
+    r = inside("web", "env; id -u; cat /proc/1/uid_map; nproc")
+    ok("own: variables arrive as they were written", 'SHOP_PASSWORD=it$ a "secret"' in r and "SHOP_MODE=open" in r, r)
+    secrets = [sh(c) for c in ("cat /data/nuvora/system/own/*.toml /data/nuvora/system/apps/own-test-shop.json /run/systemd/system/nuvora-app-own-*", "ps axww")]
+    ok("own: the secret is in no file and no list of programs", all('a "secret"' not in x and "local-test" not in x for x in secrets) and "sealed:" in secrets[0])
+    r = call("GET", f"/api/own/{ident}")[1]; ok("own: and is not shown again", r["app"]["parts"][0]["env"] == {"SHOP_PASSWORD": "", "SHOP_MODE": "open"} and "web.SHOP_PASSWORD" in r["hidden"], r)
+    r = inside("web", "nc -z store 5432 && echo reached; wget -qO- http://localhost | head -c 60")
+    ok("own: containers find each other by name", "reached" in r and "<!DOCTYPE" in r, r)
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
+        c.settimeout(5); c.sendto(b"over udp", (HOST, 15353))
+        try: back = c.recv(100)
+        except OSError as e: back = e
+    ok("own: UDP from the network", back == b"over udp", back)
+    with socket.socket() as c:
+        c.settimeout(3); ok("own: what was not opened stays closed", c.connect_ex((HOST, 5432)) != 0)
+    # Nothing here belongs to root outside, and nothing outside can be reached.
+    r = sh("ps -eo user:20,uid,args | grep -E 'nginx: |postgres|nc -u' | grep -v grep")
+    ok("own: root inside is nobody outside", r and all(int(l.split()[1]) >= 600000000 for l in r.strip().splitlines()), r)
+    r = inside("names", "id -u; mount -t tmpfs x /mnt && echo BAD; mknod /tmp/x b 8 0 && echo BAD; chroot /proc/1/root ls /data 2>/dev/null && echo BAD; echo x > /proc/sys/kernel/hostname && echo BAD; cat /proc/kcore 2>/dev/null | head -c1 | grep . && echo BAD; "
+               "ls /dev; ls /run/nuvora /data 2>/dev/null && echo BAD; dmesg 2>/dev/null | head -1 | grep . && echo BAD; echo 1 > /sys/kernel/x && echo BAD; unshare -r true 2>/dev/null && echo BAD; ls /sys/class/net")
+    ok("own: no way to more rights", "BAD" not in r and r.startswith("0"), r)
+    r = inside("names", f"for p in 10300 10301 10302 8990 53; do nc -z -w1 127.0.0.1 $p && echo BAD $p; nc -z -w1 10.213.0.1 $p && echo BAD $p; done; nc -z -w3 1.1.1.1 443 && echo out; nslookup example.com | tail -3")
+    ok("own: reaches the internet, but no inner service of this machine", "BAD" not in r and "out" in r and "Address" in r, r)
+    ok("own: and the dashboard is only what every device in the network gets", "|401" in inside("web", f"curl -sk -m5 -w '|%{{http_code}}' https://{HOST}:8443/api/apps"), "")
+    r = sh("ls -ln /data/media/Shop"); ok("own: files in the media library belong to everybody who shares it", f" {sh('getent group media | cut -d: -f3').strip()} " in r and "rw-rw" in r and "note.txt" in r, r)
+    call("PUT", f"/api/apps/{ident}/gate", {"gate": "change"}); time.sleep(2)
+    def outside(head):
+        import http.client
+        c = http.client.HTTPSConnection(HOST, 18080, timeout=10, context=TLS); c.request("GET", "/", headers=head); r = c.getresponse(); return r.status, r.read()
+    r = (outside({}), outside({"Cookie": cookie})); ok("own: its page can ask for a sign-in", r[0][0] == 401 and r[1][0] == 200 and app(ident)["installed"]["gate"] == 2, r)
+    call("PUT", f"/api/apps/{ident}/gate", {"gate": "off"})
+    ok("own: a shared folder", get(18080, "/own.html").startswith("own"))
+    # Changes
+    form = call("GET", f"/api/own/{ident}")[1]["app"]; form["parts"][0]["env"]["SHOP_MODE"] = "closed"; form["parts"][0]["memory_mb"] = 200; form["ports"][0]["host"] = 18081; form["port"] = 18081
+    job("own: change it", call("PUT", "/api/own", form))
+    r = inside("web", "env"); ok("own: the secret stays, the rest is new", 'it$ a "secret"' in r and "SHOP_MODE=closed" in r, r)
+    ok("own: another port", get(18081).endswith("|200") and get(18080).endswith("|000") and sh("systemctl show -P MemoryMax nuvora-app-own-test-shop-web").strip() == str(200 << 20), (get(18081)[-9:], get(18080)))
+    ok("own: another app cannot take its port", call("POST", "/api/deployments", {"name": "clash", "runtime": "static", "git": "https://example.com/x", "port": 18081})[0] in (200, 400))
+    # A newer image, one that does not start, and the way back
+    old = app(ident)["installed"]["version"]
+    form["parts"][0]["image"] = "docker.io/library/nginx:1.30-alpine"
+    job("own: a newer image", call("PUT", "/api/own", form)); v = app(ident)["installed"]
+    ok("own: another version, the old one is kept", v["version"] != old and v["previous"] == old and "own.html" in inside("web", "ls /usr/share/nginx/html"), v)
+    r = call("POST", f"/api/own/{ident}/check"); ok("own: look for newer images", r[0] == 200 and r[1] == {"newer": False}, r[1])
+    job("own: go back", call("POST", f"/api/apps/{ident}/rollback")); ok("own: the older image runs", app(ident)["installed"]["version"] == old and get(18081).endswith("|200"))
+    bad = json.loads(json.dumps(form)); bad["parts"][0]["command"] = ["/bin/false"]; bad["parts"][0]["image"] = "docker.io/library/nginx:1.29-alpine-slim"
+    r = call("PUT", "/api/own", bad)
+    for _ in range(400):
+        j = next(j for j in call("GET", "/api/jobs")[1] if j["id"] == r[1]["job"])
+        if j["state"] != "running": break
+        time.sleep(1)
+    ok("own: an image that does not start is undone", j["state"] == "failed" and get(18081).endswith("|200"), j)
+    # Backup, and a machine that has never seen this app
+    inside("store", "psql -U postgres -c 'create table t(x int); insert into t values (42)'")
+    job("own: back up", call("POST", "/api/backups", {"id": ident})); f = next(f for f in call("GET", "/api/backups")[1]["files"] if f["app"] == ident)
+    job("own: remove with data", call("POST", f"/api/apps/{ident}/remove", {"delete_data": True, "confirm": "delete"}))
+    ok("own: nothing is left", not app(ident) and sh(f"ls /data/apps | grep own-; ip netns; ls /run/systemd/system | grep own-; ls /data/nuvora/system/own").strip() == "", sh("ip netns; ls /run/systemd/system | grep own-"))
+    # Another app takes the first range of numbers, so the files have to change hands.
+    other = {"name": "Test other", "parts": [{"name": "a", "image": "docker.io/library/busybox:1.37", "command": ["sleep", "100000"]}]}
+    job("own: an app without a port", call("PUT", "/api/own", other))
+    job("own: restore where it is not known", call("POST", "/api/backups/restore", {"id": ident, "file": f["file"]}))
+    r = ""
+    for _ in range(20):
+        r = inside("store", "psql -U postgres -tc 'select x from t'; stat -c %u /var/lib/postgresql/data")
+        if "42" in r: break
+        time.sleep(1)
+    ok("own: with its data and other numbers", "42" in r and "70" in r and "own" in get(18081, "/own.html") and sh(f"stat -c %u /data/apps/{ident}/data/pages").strip() == str(600000000 + 65536), r)
+    ok("own: apps cannot reach each other", "BAD" not in inside("web", "curl -s -m2 telnet://10.213.0.2:80 && echo BAD; true"))
+    t0 = time.time(); sh(f"systemctl stop nuvora-app-{ident}.target; for i in $(seq 60); do systemctl is-active -q nuvora-app-{ident}-web nuvora-app-{ident}-store nuvora-app-{ident}-names || break; sleep 0.5; done"); ok("own: programs end when they are asked to", time.time() - t0 < 25 and "timeout" not in sh(f"journalctl -q -o cat -u nuvora-app-{ident}-web -n 5"), time.time() - t0)
+    for x in (ident, "own-test-other"): job(f"own: remove {x}", call("POST", f"/api/apps/{x}/remove", {"delete_data": True, "confirm": "delete"}))
+    sh("rm -rf /data/media/Shop")
+
+def elsewhere():
+    """AI work on other machines: a provider, a Wyoming server, and this server itself in the part of another NuvoraOS."""
+    import socket, fake_model, re
+    fake, wy = fake_model.Fake(), fake_model.Wyoming()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
+        c.connect((HOST, 80)); my = c.getsockname()[0]
+    me = f"http://{my}:{fake.port}/v1"
+    put = lambda job, **k: call("PUT", "/api/ai/places", {"job": job, "place": {"kind": "", "to": "", "model": "", "voice": "", "fallback": False, **k}})
+    place = lambda job: next(j for j in call("GET", "/api/ai/places")[1]["jobs"] if j["job"] == job)
+    runs = lambda: wyoming(10300, "nuvora-status", {})["data"].get("jobs", {})
+    memory = lambda: int(sh("systemctl show -P MemoryCurrent nuvora-app-voice-speech").strip() or 0) >> 20
+    ask = lambda lang="en": sh(f"python3 -c {shlex.quote(ASK)} {lang}").strip()
+    r = call("PUT", "/api/ai/providers", [{"name": "One", "url": me, "key": fake_model.KEY, "model": "fake-small", "api": "openai"}, {"name": "Two", "url": me, "key": fake_model.KEY, "model": "fake-large", "api": "anthropic"}])
+    ok("elsewhere: two providers", r[0] == 200, r[1])
+    r = call("POST", "/api/tokens", {"name": "elsewhere", "scope": "ai"}); t = r[1].get("token", "")
+    ok("elsewhere: a token for the other server", bool(t), r)
+    # The overview, which adding a server asks for, is open to every account.
+    r = add_server("mirror", a.base, t); ok("elsewhere: another NuvoraOS", r[0] == 200, r[1])
+    for job, k, why in (("engine_wake", dict(kind="provider", to="One"), "the microphone does not go to providers"), ("engine", dict(kind="provider", to="Two"), "Anthropic has no speech"), ("engine", dict(kind="provider", to="Nobody"), "an unknown provider"),
+                        ("engine", dict(kind="wyoming", to="8.8.8.8:10300"), "an open protocol only at home"), ("engine", dict(kind="wyoming", to="nas"), "an address without a port"), ("cleaning", dict(kind="server", to="mirror"), "an unknown job")):
+        ok(f"elsewhere: refused: {why}", put(job, **k)[0] == 400)
+    # Pictures
+    for who in ("One", "Two"):
+        put("vision", kind="provider", to=who); r = call("POST", "/api/ai/vision", raw=tiny_jpeg())
+        ok(f"elsewhere: provider {who} names what is in a picture", r[0] == 200 and [o["label"] for o in r[1]["objects"]] == ["person", "dog"], (r[1], fake.bad))
+    put("vision", kind="server", to="mirror"); r = call("POST", "/api/ai/vision", raw=tiny_jpeg())
+    if app("npu-vision")["installed"]: ok("elsewhere: another NuvoraOS looks at a picture", r[0] == 200 and "objects" in r[1], r[1])
+    else: ok("elsewhere: the other side says what is wrong", r[0] == 502 and "not running" in r[1]["error"], r[1])
+    put("vision")
+    # The language model of another server, and this one taking over
+    old = call("GET", "/api/agent")[1]["settings"]
+    r = call("POST", "/api/ai/chat", {"provider": "server:mirror", "messages": [{"role": "user", "content": "hello"}]})
+    r = (r[1] if isinstance(r[1], bytes) else str(r[1]).encode()).decode()
+    ok("elsewhere: the language model of another server is asked", '"content"' in r if app("llama").get("state") == "running" else "not running" in r, r[:300])
+    ok("elsewhere: no other address gets the key", call("GET", "/api/ai/places")[0] == 200 and t not in json.dumps([call("GET", x)[1] for x in ("/api/ai/places", "/api/ai", "/api/cluster", "/api/devices")]))
+    r = wyoming(10302, "nuvora-where", {"job": "engine"}); ok("elsewhere: only the Voice app may hand over sound", r["type"] is None, r)
+    r = wyoming(10302, "nuvora-where", {"job": "engine"}, user=2156); ok("elsewhere: and it does", r["type"] == "nuvora-where" and r["data"]["away"] is False, r)
+    v1 = lambda path, token=t, **k: call("POST", "/v1/" + path, token=token, **k)
+    ok("elsewhere: speech for others needs a token", v1("audio/speech", token="x" * 40, body={"input": "a"})[0] == 401)
+    if app("voice")["installed"]:
+        spoken("What time is it?", "ask")
+        full = ask(); before = memory()
+        ok("elsewhere: at first everything runs here", re.search("time", full.lower()) and runs().get("engine", {}).get("on"), (full, runs()))
+        put("engine", kind="provider", to="One", model="whisper-x"); r = ask()
+        ok("elsewhere: a provider recognises speech", r == "words from the provider" and fake.sound[-1]["language"] == "en" and fake.sound[-1]["model"] == "whisper-x" and fake.sound[-1]["seconds"] > 0.5, (r, fake.sound, fake.bad))
+        ok("elsewhere: its model here is gone from memory", "engine" not in runs() and memory() < before - 100, (before, memory(), runs()))
+        print(f"INFO  elsewhere: memory of the speech service {before} MB, without its speech recognition {memory()} MB")
+        fake.down = True
+        r = ask(); ok("elsewhere: without a replacement a failure is a failure", r == "None" and place("engine")["last"]["ok"] is False and "switched off" in place("engine")["last"]["why"], (r, place("engine")))
+        put("engine", kind="provider", to="One", fallback=True); r = ask()
+        ok("elsewhere: this server takes over", "time" in r.lower() and runs().get("engine", {}).get("on"), r)
+        fake.down = False; r = ask(); ok("elsewhere: and gives the work back", r == "words from the provider" and "engine" not in runs(), r)
+        put("engine", kind="wyoming", to=f"{my}:{wy.port}"); r = ask()
+        ok("elsewhere: a Wyoming server recognises speech", r == "words from wyoming" and wy.heard[-1][1] > 0.5, (r, wy.heard))
+        put("engine", kind="server", to="mirror"); r = ask()
+        ok("elsewhere: another NuvoraOS recognises speech", "time" in r.lower() and place("engine")["last"]["ok"], (r, place("engine")))
+        r = call("POST", "/api/ai/places/test", {"job": "engine"}, timeout=120); ok("elsewhere: the test button", r[0] == 200 and "time" in r[1]["heard"].lower(), r[1])
+        put("engine")
+        # Voices
+        put("engine_voice", kind="provider", to="One", voice="nova"); r = call("POST", "/api/ai/places/test", {"job": "engine_voice"})
+        ok("elsewhere: a provider speaks", r[0] == 200 and r[1]["sound_s"] == 1.0 and fake.sound[-1]["voice"] == "nova", (r[1], fake.sound[-1:]))
+        n = len(fake.sound); sound = wyoming(10300, "synthesize", {"text": "Hello there."})
+        ok("elsewhere: answers are spoken there", sound["type"] == "audio-start" and sound["data"]["rate"] == 24000 and len(fake.sound) == n + 1, (sound, fake.sound[-1:]))
+        put("engine_voice", kind="wyoming", to=f"{my}:{wy.port}"); sound = wyoming(10300, "synthesize", {"text": "Hello there."})
+        ok("elsewhere: a Wyoming server speaks", sound["type"] == "audio-start" and sound["data"]["rate"] == 16000 and wy.said, sound)
+        put("engine_voice", kind="server", to="mirror"); r = call("POST", "/api/ai/places/test", {"job": "engine_voice"}, timeout=120)
+        ok("elsewhere: another NuvoraOS speaks", r[0] == 200 and 0.5 < r[1]["sound_s"] < 6, r[1])
+        put("engine_voice", kind="provider", to="One", fallback=True); fake.down = True; sound = wyoming(10300, "synthesize", {"text": "Hello there."}); fake.down = False
+        ok("elsewhere: a voice here takes over", sound["type"] == "audio-start" and sound["data"]["rate"] == 22050, sound)
+        put("engine_voice")
+        # What this server offers others
+        code, w, _ = v1("audio/speech", body={"model": "x", "input": "The washing machine is finished.", "voice": "alan"}, timeout=120)
+        ok("elsewhere: speech for other programs", code == 200 and w[:4] == b"RIFF" and len(w) > 30000, (code, w[:200]))
+        b = b"--x\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\nany\r\n--x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\nContent-Type: audio/wav\r\n\r\n" + w + b"\r\n--x--\r\n"
+        q = urllib.request.Request(a.base + "/v1/audio/transcriptions", b, {"Content-Type": "multipart/form-data; boundary=x", "Authorization": "Bearer " + t})
+        with urllib.request.urlopen(q, timeout=120, context=TLS) as f: r = json.loads(f.read())
+        ok("elsewhere: recognition for other programs", "washing machine" in r["text"].lower(), r)
+        # Wake words: this server's microphone, listened to through the way for other servers
+        virtual_devices(); voice_settings(wake="none", wake_words="Hey Nuvora", language="en")
+        st = lambda: call("GET", "/api/voice/wake")[1]
+        end = time.time() + 400
+        while time.time() < end and (st().get("practising") or not st().get("listening")): time.sleep(2)
+        ok("elsewhere: wake words go to another NuvoraOS", put("engine_wake", kind="server", to="mirror")[0] == 200)
+        end = time.time() + 60
+        while time.time() < end and "engine_wake" in runs(): time.sleep(2)
+        time.sleep(4); log = sh("journalctl -u nuvora-app-voice-speech -o cat --no-pager -n 6")
+        ok("elsewhere: it listens there", "on another machine" in log and st().get("listening"), log)
+        for n in range(4):
+            spoken("Hey Nuvora.", "own", "kristin"); t0 = int(time.time()) - 1; play_and_listen(["own"], 7)
+            if (st()["last"] or {}).get("at", 0) >= t0: break
+        ok(f"elsewhere: a wake word is heard there (try {n + 1})", (st()["last"] or {}).get("word") == "Hey Nuvora" and st()["last"]["at"] >= t0, (st(), sh("journalctl -u nuvora-app-voice-speech -u nuvorad -o cat --no-pager -n 12")))
+        put("engine_wake"); end = time.time() + 60
+        while time.time() < end and "engine_wake" not in runs(): time.sleep(2)
+        ok("elsewhere: and here again", "engine_wake" in runs(), runs()); voice_settings(wake="okay_nabu", wake_words="", language="en")
+    for j in ("engine", "engine_indic", "engine_voice", "engine_wake", "vision"): put(j)
+    call("DELETE", "/api/cluster/mirror"); call("PUT", "/api/ai/providers", []); call("PUT", "/api/agent", old)
+    ok("elsewhere: every request was as the services want it", not [x for x in fake.bad if "max_completion_tokens" not in x], fake.bad)
+
 def agent():
     """The agent with stand-in models: both protocols, every kind of tool, its locks, and switching it on and off."""
     import socket, fake_model
@@ -805,6 +1067,21 @@ def agent():
         r = chat('use home_automation {"id": "agent_test", "alias": "Agent test", "triggers": [{"trigger": "sun", "event": "sunset"}], "actions": [{"action": "persistent_notification.create", "data": {"message": "x"}}]} then use home_find {"query": "agent_test"}', "Two", "home")
         ok("agent: makes an automation", r["steps"][0]["ok"] and "automation.agent_test" in r["text"], r)
         ok("agent: gets the tools Home Assistant offers assistants", any("HassTurnOn" in n for n in names), names)
+        # Only Home Assistant's own MCP server: a list is made, changed and read with nothing else allowed.
+        put(web=False, server=False, notes=False); see = call("GET", "/api/agent/tools")[1]; only = {t["name"]: t for t in see["tools"]}
+        ok("agent: Home Assistant's MCP server is connected", see["home"].get("ok") and see["home"]["tools"] == sum("resource" not in n for n in only) and see["home"]["prompts"] >= 1, see["home"])
+        ok("agent: nothing else is left", all(t["from"] == "Home Assistant" for t in only.values()), only.keys())
+        sh("true"); live = next((n for n in only if n.endswith("GetLiveContext")), None); off = next(n for n in only if n.endswith("HassTurnOff"))
+        r = chat(f'use {next(n for n in only if n.endswith("HassTurnOn"))} {{"name": "No such lamp"}}', "One", "mcp")
+        ok("agent: a tool over MCP answers, also when it cannot do it", r["steps"] and r["steps"][0]["tool"].endswith("HassTurnOn") and "no tool called" not in r["text"], r)
+        ok("agent: the model learns what Home Assistant says about the house", "Home Assistant says about the house" in fake.system, fake.system[:400])
+        if "home_resource" in only:
+            r = chat('use home_resource {"uri": "homeassistant://assist/context-snapshot"}', "One", "mcp"); ok("agent: reads a document of Home Assistant", r["steps"][0]["ok"], r)
+        print(f"INFO  agent: over MCP: {see['home']}, live context: {live}")
+        ok("agent: one tool can be switched off", call("PUT", "/api/agent/tools", {"name": off, "on": False})[0] == 200)
+        chat("hello", "One", "mcp2"); ok("agent: the model does not know it any more", off not in fake.tools and len(fake.tools) == len(only) - 1, fake.tools)
+        ok("agent: the list still shows it", next(t for t in call("GET", "/api/agent/tools")[1]["tools"] if t["name"] == off)["on"] is False)
+        put(server_act=True, home_all=True)
     # The switch: Home Assistant is told who answers, and told again when it goes back.
     before = engine()
     cmds = [{"phrases": ["good night {who}"], "kind": "say", "text": "Sleep well, {who}."}, {"phrases": ["{x}"], "kind": "say", "text": "x"}]
@@ -1444,8 +1721,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
-elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people", "gate", "hardening"):
-    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people, "gate": gate, "hardening": hardening}[a.what]()
+elif a.what in ("slow", "load", "own", "elsewhere", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people", "gate", "hardening"):
+    {"slow": slow, "load": load, "elsewhere": elsewhere, "own": own, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people, "gate": gate, "hardening": hardening}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

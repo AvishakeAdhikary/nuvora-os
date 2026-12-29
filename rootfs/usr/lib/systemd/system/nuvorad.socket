@@ -7,6 +7,9 @@ ListenStream=80
 ListenStream=8443
 # Pages of apps behind the dashboard's sign-in. The firewall sends their ports here.
 ListenStream=8444
+# For this machine only: the assistant, and speech that is recognised elsewhere.
+ListenStream=127.0.0.1:10301
+ListenStream=127.0.0.1:10302
 NoDelay=yes
 
 [Install]

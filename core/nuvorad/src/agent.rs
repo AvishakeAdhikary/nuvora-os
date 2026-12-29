@@ -6,6 +6,7 @@
 use crate::llm::{self, Call, Limits, Msg, Provider, Tool};
 use crate::rights::{DO, Rights};
 use crate::web::{self, Search};
+use crate::wire;
 use crate::{App, E, R, S, helper, ok};
 use anyhow::{Context, Result, bail};
 use axum::extract::{Path, State};
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::BufReader;
 use tokio::sync::mpsc::UnboundedSender;
 
 /// Home Assistant talks to the assistant here, over the Wyoming protocol. Only on this machine.
@@ -34,6 +35,10 @@ pub struct Settings {
     pub on: bool,
     /// Name in the AI providers list, or `local`. Without one only the owner's commands work.
     pub provider: String,
+    /// Ask the model on this server when the provider does not answer.
+    pub fallback: bool,
+    /// Tools that the owner switched off, by the names the model sees.
+    pub off: Vec<String>,
     pub prompt: String,
     /// Rounds of tool use for one question.
     pub steps: u32,
@@ -58,7 +63,7 @@ pub struct Settings {
 }
 impl Default for Settings {
     fn default() -> Self {
-        Settings { on: false, provider: String::new(), prompt: String::new(), steps: 8, max_tokens: 1000, seconds: 90, temperature: None, turns: 10, home: true, home_all: false, web: true, search: Search::default(), server: true, server_act: false, notes: true, servers: vec![], commands: vec![] }
+        Settings { on: false, provider: String::new(), fallback: false, off: vec![], prompt: String::new(), steps: 8, max_tokens: 1000, seconds: 90, temperature: None, turns: 10, home: true, home_all: false, web: true, search: Search::default(), server: true, server_act: false, notes: true, servers: vec![], commands: vec![] }
     }
 }
 /// Another server with tools, over the Model Context Protocol.
@@ -109,6 +114,9 @@ pub fn provider(app: &App, name: &str) -> Result<Provider> {
     if name.is_empty() || name == "local" {
         return Ok(Provider { name: "local".into(), url: format!("{}/v1", crate::ai::LOCAL), model: "local".into(), ..Default::default() });
     }
+    if let Some(n) = name.strip_prefix("server:") {
+        return crate::cluster::provider(app, n);
+    }
     app.db.get::<Vec<Provider>>("ai_providers").into_iter().find(|p| p.name == name).context("That provider is not set up.")
 }
 
@@ -116,6 +124,7 @@ pub fn provider(app: &App, name: &str) -> Result<Provider> {
 #[derive(Debug, Clone)]
 enum At {
     Home,
+    HomeResource,
     HomeAll,
     Web,
     Server,
@@ -126,6 +135,8 @@ enum At {
 struct Tools {
     list: Vec<Tool>,
     at: HashMap<String, At>,
+    /// What Home Assistant says about the house, for the model.
+    house: String,
 }
 impl Tools {
     fn add(&mut self, at: At, name: &str, description: &str, schema: Value) {
@@ -140,14 +151,39 @@ impl Tools {
 fn text_args(args: &[(&str, &str)]) -> Value {
     json!({ "properties": args.iter().map(|(n, d)| (n.to_string(), json!({ "type": "string", "description": d }))).collect::<serde_json::Map<_, _>>(), "required": args.iter().map(|a| a.0).collect::<Vec<_>>() })
 }
+/// What Home Assistant's MCP server offers, kept for a minute.
+async fn home_offer(app: &App, now: bool) -> Result<Value> {
+    const KEY: &str = "homeassistant";
+    if let Some((at, _, v)) = lock(&app.agent.lists).get(KEY).filter(|_| !now) {
+        if at.elapsed() < Duration::from_secs(60) {
+            return Ok(v.clone());
+        }
+    }
+    let v = helper(Request::HomeTool { method: "offer".into(), params: json!({}) }).await?;
+    lock(&app.agent.lists).insert(KEY.into(), (Instant::now(), String::new(), v.clone()));
+    Ok(v)
+}
+/// Everything the settings allow, without the tools that are switched off.
 async fn tools(app: &Arc<App>, s: &Settings) -> Tools {
-    let mut t = Tools { list: vec![], at: HashMap::new() };
+    let mut t = all_tools(app, s).await;
+    t.list.retain(|x| !s.off.contains(&x.name));
+    t.at.retain(|n, _| !s.off.contains(n));
+    t
+}
+async fn all_tools(app: &Arc<App>, s: &Settings) -> Tools {
+    let mut t = Tools { list: vec![], at: HashMap::new(), house: String::new() };
     let hass = installed("homeassistant").is_some_and(|i| i.enabled);
     if s.home && hass {
-        match helper(Request::HomeTool { method: "tools/list".into(), params: json!({}) }).await {
+        match home_offer(app, false).await {
             Ok(v) => {
+                t.house = web::short(v["prompt"].as_str().unwrap_or(""), 8000);
                 for x in v["tools"].as_array().into_iter().flatten() {
                     t.add(At::Home, x["name"].as_str().unwrap_or(""), x["description"].as_str().unwrap_or(""), x["inputSchema"].clone());
+                }
+                let r: Vec<&Value> = v["resources"].as_array().into_iter().flatten().filter(|r| r["uri"].is_string()).collect();
+                if !r.is_empty() {
+                    let what: Vec<String> = r.iter().map(|r| format!("{}: {}", r["uri"].as_str().unwrap_or(""), r["description"].as_str().or(r["name"].as_str()).unwrap_or(""))).collect();
+                    t.add(At::HomeResource, "home_resource", &format!("Read a document that Home Assistant offers. {}", what.join(" ")), json!({ "properties": { "uri": { "type": "string", "enum": r.iter().map(|r| &r["uri"]).collect::<Vec<_>>() } }, "required": ["uri"] }));
                 }
             }
             Err(e) => eprintln!("assistant: no tools from Home Assistant: {e:#}"),
@@ -248,6 +284,11 @@ async fn use_tool(app: &Arc<App>, s: &Settings, t: &Tools, c: &Call, read_web: &
     }
     Ok(match at {
         At::Home => mcp_text(&helper(Request::HomeTool { method: "tools/call".into(), params: json!({ "name": c.name, "arguments": c.args }) }).await?)?,
+        At::HomeResource => {
+            let v = helper(Request::HomeTool { method: "resources/read".into(), params: json!({ "uri": arg("uri") }) }).await?;
+            let t: Vec<&str> = v["contents"].as_array().into_iter().flatten().filter_map(|c| c["text"].as_str()).collect();
+            if t.is_empty() { bail!("Home Assistant gave no text") } else { t.join("\n") }
+        }
         At::HomeAll => match c.name.as_str() {
             "home_find" => found(&helper(Request::HomeStates).await?, &arg("query")).to_string(),
             "home_action" => {
@@ -329,7 +370,7 @@ pub struct Ask<'a> {
     /// Who asks. Spoken questions come from the house and have what the settings allow.
     pub rights: Option<&'a Rights>,
 }
-fn system(s: &Settings, notes: &[String], a: &Ask) -> String {
+fn system(s: &Settings, house: &str, notes: &[String], a: &Ask) -> String {
     let now = unsafe {
         let (t, mut tm, mut b) = (crate::db::now() as libc::time_t, std::mem::zeroed(), [0u8; 64]);
         libc::localtime_r(&t, &mut tm);
@@ -345,6 +386,9 @@ fn system(s: &Settings, notes: &[String], a: &Ask) -> String {
         o += &format!("Answer in the language with the code \"{}\", unless the user speaks another one.\n", a.language);
     } else {
         o += "Answer in the language of the user.\n";
+    }
+    if !house.trim().is_empty() {
+        o += &format!("Home Assistant says about the house and its tools:\n{}\n", house.trim());
     }
     if s.notes && !notes.is_empty() {
         o += &format!("The user asked you to remember:\n{}\n", notes.iter().map(|n| format!("- {n}")).collect::<Vec<_>>().join("\n"));
@@ -379,7 +423,7 @@ pub async fn run(app: &Arc<App>, s: &Settings, a: Ask<'_>, tx: Option<&Unbounded
     r
 }
 async fn think(app: &Arc<App>, s: &Settings, a: &Ask<'_>, tx: Option<&UnboundedSender<Event>>, steps: &mut Vec<Value>) -> Result<String> {
-    let p = provider(app, &s.provider)?;
+    let mut p = provider(app, &s.provider)?;
     let (mut msgs, mut read_web) = {
         let mut m = lock(&app.agent.talks);
         m.retain(|_, t| t.seen.is_some_and(|x| x.elapsed().as_secs() < FORGET));
@@ -390,7 +434,7 @@ async fn think(app: &Arc<App>, s: &Settings, a: &Ask<'_>, tx: Option<&UnboundedS
     };
     msgs.push(Msg::User(a.text.to_owned()));
     let t = tools(app, s).await;
-    let sys = system(s, &app.db.get::<Vec<String>>("agent_notes"), a);
+    let sys = system(s, &t.house, &app.db.get::<Vec<String>>("agent_notes"), a);
     let limits = Limits { max_tokens: s.max_tokens, temperature: s.temperature };
     let mut answer = String::new();
     for round in 0..=s.steps {
@@ -400,7 +444,21 @@ async fn think(app: &Arc<App>, s: &Settings, a: &Ask<'_>, tx: Option<&UnboundedS
             msgs.push(Msg::User("Answer now with what you have found out, without more tools.".into()));
         }
         // Providers want the tools listed as long as earlier messages mention them.
-        let r = llm::turn(&app.http, &p, &sys, &msgs, &t.list, limits, |x| tx.is_none_or(|tx| tx.send(Event::Text(x.into())).is_ok())).await?;
+        let mut said = false;
+        let one = llm::turn(&app.http, &p, &sys, &msgs, &t.list, limits, |x| {
+            said = true;
+            tx.is_none_or(|tx| tx.send(Event::Text(x.into())).is_ok())
+        }).await;
+        let r = match one {
+            // Not in the middle of a sentence, and only once: the model on this server has no replacement.
+            Err(e) if s.fallback && !said && p.name != "local" => {
+                eprintln!("assistant: the model on this server takes over: {e:#}");
+                steps.push(json!({ "tool": p.name, "args": "", "result": format!("{e:#}"), "ok": false, "ms": 0 }));
+                p = provider(app, "local")?;
+                llm::turn(&app.http, &p, &sys, &msgs, &t.list, limits, |x| tx.is_none_or(|tx| tx.send(Event::Text(x.into())).is_ok())).await?
+            }
+            r => r?,
+        };
         if !r.text.trim().is_empty() {
             answer = r.text.trim().to_owned();
         }
@@ -529,23 +587,17 @@ pub async fn answer(app: &Arc<App>, a: Ask<'_>, tx: Option<&UnboundedSender<Even
     run(app, &s, a, tx).await.map(Some)
 }
 
-/// The user that owns the other end of a connection on this machine.
-fn owner_of(port: u16, table: &str) -> Option<u32> {
-    let end = format!("0100007F:{port:04X}");
-    table.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|f| f.get(1) == Some(&end.as_str()))?.get(7)?.parse().ok()
-}
 /// Home Assistant reaches the assistant through this. It runs as root in its container; the other apps, which
 /// have users of their own, are turned away.
-pub async fn listen(app: Arc<App>) {
-    let l = match tokio::net::TcpListener::bind(("127.0.0.1", PORT)).await {
-        Ok(l) => l,
-        Err(e) => return eprintln!("assistant: port {PORT}: {e}"),
-    };
-    while let Ok((c, from)) = l.accept().await {
+pub async fn listen(app: Arc<App>, l: tokio::net::TcpListener) {
+    loop {
+        let Ok((c, from)) = l.accept().await else {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            continue;
+        };
         let app = app.clone();
         tokio::spawn(async move {
-            let table = std::fs::read_to_string("/proc/net/tcp").unwrap_or_default();
-            if owner_of(from.port(), &table) != Some(0) {
+            if !wire::is_from(0, from) {
                 return eprintln!("assistant: refused a connection from another app");
             }
             if let Err(e) = wyoming(app, c).await {
@@ -557,25 +609,9 @@ pub async fn listen(app: Arc<App>) {
 async fn wyoming(app: Arc<App>, c: tokio::net::TcpStream) -> Result<()> {
     let (r, mut w) = c.into_split();
     let mut r = BufReader::new(r);
-    loop {
-        let mut line = String::new();
-        if (&mut r).take(1 << 20).read_line(&mut line).await? == 0 {
-            return Ok(());
-        }
-        let mut h: Value = serde_json::from_str(&line)?;
-        for k in ["data_length", "payload_length"] {
-            let n = h[k].as_u64().unwrap_or(0) as usize;
-            if n > 1 << 20 {
-                bail!("a message is too large");
-            }
-            let mut b = vec![0; n];
-            r.read_exact(&mut b).await?;
-            if k == "data_length" && n > 0 {
-                h["data"] = serde_json::from_slice(&b)?;
-            }
-        }
-        let d = &h["data"];
-        let (kind, data) = match h["type"].as_str().unwrap_or("") {
+    while let Some(e) = wire::read(&mut r).await? {
+        let d = &e.data;
+        let (kind, data) = match e.kind.as_str() {
             "describe" => {
                 let by = json!({ "name": "NuvoraOS", "url": "https://github.com/AvishakeAdhikary/nuvora-os" });
                 ("info", json!({ "handle": [{ "name": "NuvoraOS Assistant", "description": "Your commands, then a model with tools", "installed": true, "version": "1", "attribution": by, "supports_home_control": true,
@@ -599,9 +635,9 @@ async fn wyoming(app: Arc<App>, c: tokio::net::TcpStream) -> Result<()> {
             }
             _ => continue,
         };
-        let data = data.to_string();
-        w.write_all(format!("{}\n{data}", json!({ "type": kind, "version": "1.8.0", "data_length": data.len() })).as_bytes()).await?;
+        wire::write(&mut w, kind, data, &[]).await?;
     }
+    Ok(())
 }
 /// Models like to decorate their text, which sounds odd.
 fn spoken(s: &str) -> String {
@@ -668,7 +704,7 @@ async fn set_notes(State(app): S, Json(n): Json<Vec<String>>) -> R {
 async fn runs(State(app): S) -> R {
     Ok(Json(json!(lock(&app.agent.runs).iter().collect::<Vec<_>>())))
 }
-/// The tools the model gets with the saved settings, and what went wrong with other servers.
+/// The tools the model gets with the saved settings, which of them are off, and what went wrong with other servers.
 async fn list_tools(State(app): S) -> R {
     let s: Settings = app.db.get("agent");
     let mut wrong = vec![];
@@ -677,8 +713,45 @@ async fn list_tools(State(app): S) -> R {
             wrong.push(format!("{e:#}"));
         }
     }
-    let t = tools(&app, &s).await;
-    Ok(Json(json!({ "tools": t.list.iter().map(|x| json!({ "name": x.name, "description": x.description })).collect::<Vec<_>>(), "problems": wrong })))
+    let mut home = json!({ "installed": installed("homeassistant").is_some(), "allowed": s.home });
+    if s.home && installed("homeassistant").is_some_and(|i| i.enabled) {
+        match home_offer(&app, true).await {
+            Ok(v) => {
+                home["ok"] = json!(true);
+                for k in ["tools", "resources", "prompts"] {
+                    home[k] = json!(v[k].as_array().map_or(0, Vec::len));
+                }
+            }
+            Err(e) => home["error"] = json!(format!("{e:#}")),
+        }
+    }
+    let t = all_tools(&app, &s).await;
+    let from = |n: &str| match &t.at[n] {
+        At::Home | At::HomeResource => "Home Assistant",
+        At::HomeAll => "every device",
+        At::Web => "web",
+        At::Server | At::ServerAct => "this server",
+        At::Notes => "notes",
+        At::Remote(i, _) => &s.servers[*i].name,
+    };
+    Ok(Json(json!({ "tools": t.list.iter().map(|x| json!({ "name": x.name, "description": x.description, "from": from(&x.name), "on": !s.off.contains(&x.name) })).collect::<Vec<_>>(), "home": home, "problems": wrong })))
+}
+#[derive(Deserialize)]
+struct Flip {
+    name: String,
+    on: bool,
+}
+async fn flip_tool(State(app): S, Json(f): Json<Flip>) -> R {
+    let mut s: Settings = app.db.get("agent");
+    s.off.retain(|n| *n != f.name);
+    if !f.on {
+        if f.name.is_empty() || f.name.len() > 80 || s.off.len() >= 500 {
+            return Err(crate::not_found("That tool"));
+        }
+        s.off.push(f.name);
+    }
+    app.db.set("agent", &s)?;
+    ok()
 }
 #[derive(Deserialize)]
 struct Try {
@@ -701,7 +774,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/agent", get(get_settings).put(set_settings))
         .route("/agent/notes", put(set_notes))
         .route("/agent/runs", get(runs))
-        .route("/agent/tools", get(list_tools))
+        .route("/agent/tools", get(list_tools).put(flip_tool))
         .route("/agent/try", post(try_command))
         .route("/agent/talks/{id}", delete(forget))
 }
@@ -726,12 +799,6 @@ mod tests {
         let m = [("x".to_owned(), "a\", \"entity_id\": \"lock.door".to_owned())].into_iter().collect();
         let v = fill_all(&json!({ "message": "{x}" }), &m);
         assert_eq!(v.as_object().unwrap().len(), 1);
-    }
-    #[test]
-    fn the_other_end_of_a_connection_is_known() {
-        let t = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:283D 0100007F:C350 01 00000000:00000000 00:00000000 00000000     5        0 1 1\n   1: 0100007F:C350 0100007F:283D 01 00000000:00000000 00:00000000 00000000  2156        0 2 1\n";
-        assert_eq!(owner_of(50000, t), Some(2156));
-        assert_eq!(owner_of(1, t), None);
     }
     #[test]
     fn spoken_text_is_plain() {

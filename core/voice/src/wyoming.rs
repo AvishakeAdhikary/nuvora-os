@@ -1,6 +1,7 @@
 //! The Wyoming protocol: one JSON line per event, followed by optional JSON data and raw sound.
 use crate::sherpa::{Hear, Mouth, Sink};
 use crate::{Places, Voice};
+use common::wav::{bytes, mono};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -54,10 +55,12 @@ pub fn write(w: &mut impl Write, kind: &str, data: Value, sound: &[u8]) -> Resul
 
 pub struct Speech {
     places: Arc<Places>,
-    /// For the language of the settings, always loaded.
-    ears: (String, Box<dyn Hear>),
+    /// For the language of the settings. Not loaded while another machine does this work.
+    ears: Mutex<Option<(String, Arc<dyn Hear>)>>,
     /// For one more language, when somebody speaks it.
-    other: Mutex<Option<(String, Box<dyn Hear>)>>,
+    other: Mutex<Option<(String, Arc<dyn Hear>)>>,
+    /// Which model the language of the settings needs.
+    main: String,
     language: String,
     voices: Vec<Voice>,
     /// The voice for requests that do not name one.
@@ -71,26 +74,46 @@ pub struct Speech {
 const RECOGNISED: [&str; 5] = ["en", "zh", "ja", "ko", "yue"];
 impl Speech {
     pub fn new(places: Arc<Places>, language: &str, voices: Vec<Voice>, usual: String, speed: f32, own: Arc<Mutex<Value>>, wish: crate::wake::Wish) -> Result<Speech> {
-        let key = key(&places, language);
-        let ears = (key.clone(), places.ears(&key, language)?);
-        Ok(Speech { places, ears, other: Mutex::new(None), language: language.to_owned(), voices, usual, speed, loaded: Mutex::new(None), own, wish })
+        let main = key(&places, language);
+        let ears = Mutex::new(match places.away.place(job(&main)) {
+            Some(_) => None,
+            None => Some((main.clone(), places.ears(&main, language)?.into())),
+        });
+        Ok(Speech { places, ears, main, other: Mutex::new(None), language: language.to_owned(), voices, usual, speed, loaded: Mutex::new(None), own, wish })
     }
-    fn hear(&self, rate: u32, pcm: &[f32], language: &str) -> Result<String> {
+    /// `here`: another machine asks, so the work must not travel on.
+    fn hear(&self, rate: u32, pcm: &[f32], language: &str, here: bool) -> Result<String> {
+        let language = if language.is_empty() { &self.language } else { language };
+        let key = key(&self.places, language);
+        let job = job(&key);
+        if let Some(p) = self.places.away.place(job).filter(|_| !here) {
+            match self.places.away.hear(job, rate, pcm, language) {
+                Ok(t) => {
+                    // The memory is worth more than a quick start of the replacement.
+                    self.slot(&key).lock().unwrap_or_else(|e| e.into_inner()).take_if(|(k, _)| *k == key);
+                    self.places.rest(job);
+                    return Ok(t);
+                }
+                Err(e) if p.fallback => eprintln!("{job}: this machine takes over: {e:#}"),
+                Err(e) => return Err(e),
+            }
+        }
         let t = Instant::now();
-        let key = key(&self.places, if language.is_empty() { &self.language } else { language });
-        let text = if key == self.ears.0 {
-            self.ears.1.listen(rate, pcm)?
-        } else {
-            let mut o = self.other.lock().unwrap_or_else(|e| e.into_inner());
+        let ears = {
+            let mut o = self.slot(&key).lock().unwrap_or_else(|e| e.into_inner());
             if o.as_ref().is_none_or(|(k, _)| *k != key) {
                 // Drop the old one first: each needs a few hundred MB.
                 *o = None;
-                *o = Some((key.clone(), self.places.ears(&key, "auto")?));
+                *o = Some((key.clone(), self.places.ears(&key, if key == self.main { &self.language } else { "auto" })?.into()));
             }
-            o.as_ref().unwrap().1.listen(rate, pcm)?
+            o.as_ref().unwrap().1.clone()
         };
-        self.took(if key.is_empty() { "engine" } else { "engine_indic" }, pcm.len(), rate, t);
+        let text = ears.listen(rate, pcm)?;
+        self.took(job, pcm.len(), rate, t);
         Ok(text)
+    }
+    fn slot(&self, key: &str) -> &Mutex<Option<(String, Arc<dyn Hear>)>> {
+        if key == self.main { &self.ears } else { &self.other }
     }
     /// How fast the last piece of work was.
     fn took(&self, job: &'static str, samples: usize, rate: u32, t: Instant) {
@@ -121,10 +144,30 @@ impl Speech {
             .or(usual)
             .unwrap_or(&self.voices[0])
     }
-    fn say(&self, text: &str, want: &Value, out: Sink) -> Result<()> {
-        self.with(self.pick(text, want), text, out)
+    fn say(&self, text: &str, want: &Value, speed: Option<f64>, here: bool, out: Sink) -> Result<()> {
+        let v = self.pick(text, want);
+        let speed = speed.map(|s| s as f32).filter(|s| (0.25..=4.0).contains(s)).unwrap_or(self.speed);
+        if let Some(p) = self.places.away.place("engine_voice").filter(|_| !here) {
+            let mut begun = false;
+            let voice = json!({ "name": v.name, "language": script(text).map(str::to_owned).unwrap_or_else(|| v.language.replace('_', "-")) });
+            let r = self.places.away.say(text, &voice, speed, &mut |rate, pcm| {
+                begun = true;
+                out(rate, pcm)
+            });
+            match r {
+                Ok(()) => {
+                    *self.loaded.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                    self.places.rest("engine_voice");
+                    return Ok(());
+                }
+                // Half a sentence twice would be worse than half a sentence.
+                Err(e) if p.fallback && !begun => eprintln!("engine_voice: this machine takes over: {e:#}"),
+                Err(e) => return Err(e),
+            }
+        }
+        self.with(v, text, speed, out)
     }
-    fn with(&self, v: &Voice, text: &str, out: Sink) -> Result<()> {
+    fn with(&self, v: &Voice, text: &str, speed: f32, out: Sink) -> Result<()> {
         let t = Instant::now();
         let mut l = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
         if l.as_ref().is_none_or(|(n, _)| *n != v.name) {
@@ -133,7 +176,7 @@ impl Speech {
             *l = Some((v.name.clone(), self.places.mouth(v)?));
         }
         let (mut n, mut rate) = (0, 0);
-        l.as_ref().unwrap().1.say(text, v.speaker, self.speed, &mut |r, p| {
+        l.as_ref().unwrap().1.say(text, v.speaker, speed, &mut |r, p| {
             (n, rate) = (n + p.len(), r);
             out(r, p)
         })?;
@@ -153,6 +196,11 @@ fn key(places: &Places, language: &str) -> String {
     crate::own_model(&places.indic, language).map(|_| language.split(['-', '_']).next().unwrap_or("").to_owned()).unwrap_or_default()
 }
 
+/// Which job recognises speech with this model.
+fn job(key: &str) -> &'static str {
+    if key.is_empty() { "engine" } else { "engine_indic" }
+}
+
 /// The language that a text's letters give away.
 pub fn script(text: &str) -> Option<&'static str> {
     text.chars().find_map(|c| match c {
@@ -166,7 +214,9 @@ pub fn script(text: &str) -> Option<&'static str> {
 pub fn serve(addr: &str, s: Arc<Speech>) -> Result<()> {
     let l = TcpListener::bind(addr)?;
     // Load the usual voice now, so that the first answer is not slow.
-    s.say("Ready.", &Value::Null, &mut |_, _| Ok(()))?;
+    if s.places.away.place("engine_voice").is_none() {
+        s.say("Ready.", &Value::Null, None, true, &mut |_, _| Ok(()))?;
+    }
     for c in l.incoming().flatten() {
         let s = s.clone();
         std::thread::spawn(move || {
@@ -182,12 +232,14 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
     let mut out = c.try_clone()?;
     let mut r = BufReader::new(c);
     let (mut heard, mut rate, mut language) = (vec![], 16000u32, String::new());
+    let mut here = false;
     while let Some(e) = read(&mut r)? {
         match e.kind.as_str() {
             "describe" => write(&mut out, "info", s.info(), &[])?,
             "ping" => write(&mut out, "pong", json!({ "text": e.data["text"] }), &[])?,
             "transcribe" => {
                 language = e.data["language"].as_str().unwrap_or("").to_owned();
+                here = e.data["here"] == true;
                 heard.clear();
             }
             "audio-start" => heard.clear(),
@@ -202,7 +254,7 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
             }
             "audio-stop" => {
                 let t = std::time::Instant::now();
-                let text = s.hear(rate, &heard, &language)?;
+                let text = s.hear(rate, &heard, &language, here)?;
                 // What was said stays out of the log.
                 println!("recognised {:.1} s of speech in {:.2} s", heard.len() as f64 / rate as f64, t.elapsed().as_secs_f64());
                 heard.clear();
@@ -213,7 +265,7 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
                 let form = |rate: u32| json!({ "rate": rate, "width": 2, "channels": 1 });
                 let mut begun = false;
                 if !text.is_empty() {
-                    s.say(&text, &e.data["voice"], &mut |rate, pcm| {
+                    s.say(&text, &e.data["voice"], e.data["speed"].as_f64(), e.data["here"] == true, &mut |rate, pcm| {
                         if !begun {
                             write(&mut out, "audio-start", form(rate), &[])?;
                             begun = true;
@@ -232,6 +284,13 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
                 w["words"] = s.places.lessons.taught(&s.wish.words);
                 write(&mut out, "nuvora-status", json!({ "jobs": s.places.status(), "wake": w }), &[])?;
             }
+            // Another NuvoraOS leaves its wake words to this one. Lasts until it hangs up.
+            "nuvora-spot" => {
+                if let Err(e) = crate::wake::guest(&s.places, e.data["words"].as_str().unwrap_or(""), &mut r, &mut out) {
+                    write(&mut out, "error", json!({ "text": format!("{e:#}") }), &[])?;
+                }
+                return Ok(());
+            }
             "nuvora-teach" | "nuvora-forget" => {
                 let word = e.data["word"].as_str().unwrap_or("");
                 let r = if !crate::wake::list(&s.wish.words).iter().any(|w| w == word) {
@@ -248,43 +307,6 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
     }
     Ok(())
 }
-fn mono(b: &[u8], channels: usize) -> Vec<f32> {
-    let v: Vec<f32> = b.chunks_exact(2).map(|x| i16::from_le_bytes([x[0], x[1]]) as f32 / 32768.0).collect();
-    if channels < 2 { v } else { v.chunks_exact(channels).map(|c| c.iter().sum::<f32>() / channels as f32).collect() }
-}
-fn bytes(pcm: &[f32]) -> Vec<u8> {
-    pcm.iter().flat_map(|x| ((x.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes()).collect()
-}
-pub fn wav(rate: u32, pcm: &[f32]) -> Vec<u8> {
-    let d = bytes(pcm);
-    let mut o = b"RIFF".to_vec();
-    o.extend((36 + d.len() as u32).to_le_bytes());
-    o.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    o.extend(rate.to_le_bytes());
-    o.extend((rate * 2).to_le_bytes());
-    o.extend(b"\x02\0\x10\0data");
-    o.extend((d.len() as u32).to_le_bytes());
-    o.extend(d);
-    o
-}
-pub fn read_wav(b: &[u8]) -> Result<(u32, Vec<f32>)> {
-    if b.len() < 44 || &b[..4] != b"RIFF" || &b[8..12] != b"WAVE" {
-        bail!("that is not a WAV file");
-    }
-    let int = |at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
-    let (mut at, mut rate, mut channels) = (12, 0, 1);
-    while at + 8 <= b.len() {
-        let (n, body) = (int(at + 4) as usize, at + 8);
-        match &b[at..at + 4] {
-            b"fmt " if n >= 16 && body + 16 <= b.len() => (rate, channels) = (int(body + 4), b[body + 2] as usize),
-            b"data" => return Ok((rate, mono(&b[body..(body + n).min(b.len())], channels))),
-            _ => {}
-        }
-        at = body + n + n % 2;
-    }
-    bail!("the WAV file holds no sound")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,12 +330,5 @@ mod tests {
     #[test]
     fn oversized_messages_are_refused() {
         assert!(read(&mut &b"{\"type\":\"x\",\"payload_length\":99999999999}\n"[..]).is_err());
-    }
-    #[test]
-    fn wav_files() {
-        let (r, v) = read_wav(&wav(16000, &[0.0, 0.5, -0.5])).unwrap();
-        assert_eq!((r, v.len()), (16000, 3));
-        assert!((v[1] - 0.5).abs() < 0.001);
-        assert!(read_wav(b"nope").is_err());
     }
 }

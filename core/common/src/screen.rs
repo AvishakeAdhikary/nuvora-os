@@ -46,7 +46,7 @@ pub fn addresses() -> Vec<(String, IpAddr)> {
             _ => continue,
         };
         // Bridges of apps and addresses that only work on one cable help nobody.
-        let inside = ["lo", "ve-", "docker", "hassio", "veth", "br-"].iter().any(|p| name.starts_with(p));
+        let inside = ["lo", "ve-", "docker", "hassio", "veth", "br-", "nvo"].iter().any(|p| name.starts_with(p));
         let local = matches!(ip, IpAddr::V6(x) if x.segments()[0] & 0xffc0 == 0xfe80) || matches!(ip, IpAddr::V4(x) if x.is_link_local());
         if !inside && !local && !ip.is_loopback() {
             v.push((name, ip));

@@ -67,8 +67,10 @@ impl Jobs {
             let mut l = self.list.lock().unwrap();
             let id = l.back().map(|j| j.id + 1).unwrap_or(1);
             l.push_back(Job { id, title: title.into(), subject: subject.into(), state: "running", message: String::new(), percent: None, started: crate::db::now(), result: Value::Null });
+            // One that still runs stays, or nobody would hear how it ends.
             while l.len() > 100 {
-                l.pop_front();
+                let Some(i) = l.iter().position(|j| j.state != "running") else { break };
+                l.remove(i);
             }
             id
         };
@@ -216,6 +218,7 @@ pub async fn scheduler(app: Arc<App>) {
         }
         // Shortly after the start and then once a day. Every new version is announced once.
         if n % 1440 == 10 {
+            tokio::spawn(crate::own::check_all());
             if let Ok(v) = crate::helper(Request::UpdateCheck).await {
                 let new = v["version"].as_str().unwrap_or("").to_owned();
                 if v["newer"] == true && app.db.get::<String>("update_seen") != new {

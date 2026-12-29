@@ -17,7 +17,9 @@ pub fn current(id: &str) -> Result<(Manifest, Installed)> {
     Ok((Manifest::load_installed(id, &i)?, i))
 }
 fn catalogue() -> Result<Vec<Manifest>> {
-    Manifest::load_all(&common::share_dir().join("applications"))
+    let mut v = Manifest::load_all(&common::share_dir().join("applications"))?;
+    v.extend(Manifest::load_own());
+    Ok(v)
 }
 pub fn installed_ids() -> Vec<String> {
     let mut v: Vec<String> = std::fs::read_dir(common::state_dir().join("system/apps"))

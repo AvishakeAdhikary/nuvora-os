@@ -1,6 +1,7 @@
 //! App backups: one compressed archive per run with the data, settings and secrets of an app.
 use crate::{Progress, apps, util};
 use anyhow::{Context, Result, bail};
+use common::manifest::App;
 use common::proto::Action;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -104,6 +105,12 @@ fn opened(id: &str, to: &Path) -> Result<()> {
     for v in inst.settings.values_mut() {
         *v = common::seal::open(v)?;
     }
+    if App::is_own(id) {
+        // Only this machine knows it, so the backup has to say what it is.
+        let from = App::catalogue_file(id);
+        std::fs::create_dir_all(inside(&App::own_dir()))?;
+        util::write(&inside(&from), std::fs::read(&from)?, 0o600)?;
+    }
     let f = inside(&common::state_dir().join("system/apps").join(format!("{id}.json")));
     std::fs::create_dir_all(f.parent().unwrap())?;
     util::write(&f, serde_json::to_vec_pretty(&inst)?, 0o600)?;
@@ -137,7 +144,9 @@ pub fn export(id: &str, dest: &str, file: &str) -> Result<Value> {
 }
 pub fn import(id: &str, path: &str) -> Result<Value> {
     use std::os::unix::fs::OpenOptionsExt;
-    common::manifest::App::load(id)?;
+    if !(App::is_own(id) && util::name_ok(id)) {
+        App::load(id)?;
+    }
     let path = Path::new(path);
     if path.parent() != Some(uploads().as_path()) {
         bail!("not an uploaded file");
@@ -163,6 +172,10 @@ fn install_saved(id: &str, archive: &str, p: &mut Progress) -> Result<()> {
     let text = util::run("tar", &["-I", "zstd", "-xOf", archive, &format!("./{}", &f.to_string_lossy()[1..])]).context("this backup has no settings, so install the app first")?;
     let old: common::manifest::Installed = serde_json::from_str(&text)?;
     let mut settings = old.settings;
+    if App::is_own(id) && !App::catalogue_file(id).exists() {
+        let text = util::run("tar", &["-I", "zstd", "-xOf", archive, &format!("./{}", &App::catalogue_file(id).to_string_lossy()[1..])]).context("this backup does not say what the app is")?;
+        crate::own::adopt(id, &text)?;
+    }
     // Terms were accepted when the app was installed the first time.
     settings.insert("accept".into(), "yes".into());
     apps::install(id, settings, p).map(drop)
@@ -190,6 +203,9 @@ pub fn restore(id: &str, dest: &str, file: &str, p: &mut Progress) -> Result<()>
     let (data, new) = (home.join("data"), inside(home.join("data")));
     if !plain(&new) {
         bail!("this file is not a backup of {}", app.name);
+    }
+    if app.method == common::manifest::Method::Container {
+        crate::own::renumber(&new, app.uid.context("no users")?)?;
     }
     p.say("Replacing the data", None);
     apps::action(id, Action::Stop)?;

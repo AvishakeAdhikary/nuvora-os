@@ -3,6 +3,8 @@ use anyhow::{Result, bail};
 use std::ffi::{CStr, CString, c_void};
 
 pub struct Lib(*mut c_void);
+// SAFETY: this is a handle, never read through. `dlsym` may be called from several threads at once (POSIX, "MT-Safe" in
+// glibc), it is never closed, so the functions found through it stay valid for as long as the program runs.
 unsafe impl Send for Lib {}
 unsafe impl Sync for Lib {}
 impl Lib {

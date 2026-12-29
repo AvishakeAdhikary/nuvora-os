@@ -15,6 +15,9 @@ pub enum Method {
     Archive,
     /// Pinned container images, unpacked once and run by systemd.
     Oci,
+    /// The owner's own container images. Nobody has checked them, so each app gets users, a network and
+    /// a list of allowed system calls of its own.
+    Container,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +52,9 @@ pub struct App {
     pub tcp: Vec<u16>,
     #[serde(default)]
     pub udp: Vec<u16>,
+    /// `method = "container"`: ports of this machine and where they lead inside.
+    #[serde(default)]
+    pub map: Vec<Map>,
     /// Typical memory use in MB: idle and busy.
     pub ram_mb: [u32; 2],
     /// Approximate installed size in MB.
@@ -89,6 +95,21 @@ pub struct App {
     #[serde(default)]
     pub backup_exclude: Vec<String>,
 }
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
+pub struct Map {
+    pub host: u16,
+    pub to: u16,
+    #[serde(default)]
+    pub udp: bool,
+}
+/// Marks the owner's own apps. No app of the catalogue may start with it.
+pub const OWN: &str = "own-";
+/// The first user of every own app; each app has 65,536 of them.
+pub const OWN_UID: u32 = 600_000_000;
+pub const OWN_STEP: u32 = 65_536;
+pub const OWN_MOST: u32 = 64;
+
 fn default_wait() -> u32 {
     120
 }
@@ -100,7 +121,7 @@ pub struct Login {
     pub secret: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Setting {
     pub key: String,
@@ -157,13 +178,21 @@ pub struct Archive {
     pub file: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Service {
     pub name: String,
     #[serde(default)]
     pub image: String,
+    /// `method = "container"`: may be empty, which means what the image says.
+    #[serde(default)]
     pub command: Vec<String>,
+    /// `method = "container"`: replaces the arguments of the image.
+    #[serde(default)]
+    pub args: Vec<String>,
+    /// `method = "container"`: name or number, instead of the user of the image.
+    #[serde(default)]
+    pub user: String,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
     /// `[source, target]`. Sources are relative to the data directory, or start with
@@ -220,7 +249,23 @@ impl App {
         }
         App::load_file(&App::catalogue_file(id), id)
     }
+    pub fn is_own(id: &str) -> bool {
+        id.starts_with(OWN)
+    }
+    pub fn own_dir() -> PathBuf {
+        crate::state_dir().join("system/own")
+    }
+    /// The owner's own apps. A damaged file hides that app only.
+    pub fn load_own() -> Vec<App> {
+        let ids = std::fs::read_dir(App::own_dir()).into_iter().flatten().flatten().filter_map(|e| Some(e.file_name().to_string_lossy().strip_suffix(".toml")?.to_owned()));
+        let mut v: Vec<App> = ids.filter_map(|id| App::load(&id).map_err(|e| eprintln!("{id}: {e:#}")).ok()).collect();
+        v.sort_by(|a, b| a.name.cmp(&b.name));
+        v
+    }
     pub fn catalogue_file(id: &str) -> PathBuf {
+        if App::is_own(id) {
+            return App::own_dir().join(format!("{id}.toml"));
+        }
         crate::share_dir().join("applications").join(id).join("app.toml")
     }
     /// Each installed release keeps the manifest it came with. The catalogue is replaced by every
@@ -278,16 +323,29 @@ impl App {
         }
         match self.method {
             Method::System if self.units.is_empty() => bail!("system apps need units"),
-            Method::Oci if self.image.is_empty() => bail!("oci apps need images"),
+            Method::Oci | Method::Container if self.image.is_empty() => bail!("container apps need images"),
             Method::Archive if self.archive.is_empty() => bail!("archive apps need archives"),
             _ => {}
         }
         if self.method != Method::System && (self.service.is_empty() || self.uid.is_none()) {
             bail!("needs a service and a uid");
         }
+        let own = self.method == Method::Container;
+        if own != App::is_own(&self.id) || !own && !self.map.is_empty() {
+            bail!("ids that start with {OWN} are for the owner's own apps, and only they have a network of their own");
+        }
+        if own && !self.uid.is_some_and(|u| u >= OWN_UID && (u - OWN_UID).is_multiple_of(OWN_STEP) && (u - OWN_UID) / OWN_STEP < OWN_MOST) {
+            bail!("bad range of users");
+        }
         for s in &self.service {
-            if !token(&s.name) || s.command.is_empty() {
+            if !token(&s.name) || s.command.is_empty() && !own {
                 bail!("bad service {}", s.name);
+            }
+            if own && (s.image.is_empty() || s.root || s.low_ports || s.raw_net || s.net_admin || !s.devices.is_empty() || !s.prepare.is_empty()) {
+                bail!("service {}: own apps get no rights on this machine", s.name);
+            }
+            if own && s.binds.iter().any(|[from, _]| from.starts_with('@') && from != "@media" && !from.starts_with("@media/")) {
+                bail!("service {}: own apps only see their own folders and the media library", s.name);
             }
             if s.root && !s.image.is_empty() || !s.root && (s.notify || !s.stop.is_empty()) {
                 bail!("service {}: root services run without an image, and only they have notify and stop", s.name);
@@ -324,6 +382,10 @@ impl App {
     }
     pub fn target(&self) -> String {
         format!("nuvora-app-{}.target", self.id)
+    }
+    /// Number of an own app, for its users and its network.
+    pub fn slot(&self) -> u32 {
+        self.uid.unwrap_or(OWN_UID).saturating_sub(OWN_UID) / OWN_STEP
     }
     pub fn unit(&self, service: &str) -> String {
         format!("nuvora-app-{}-{service}.service", self.id)

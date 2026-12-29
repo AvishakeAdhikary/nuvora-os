@@ -71,6 +71,8 @@ pub struct Net {
     pub versions: (String, String),
     _lib: Lib,
 }
+// SAFETY: the runtime ties a context to no thread, but allows only one call at a time for it. `infer` takes `&mut self`
+// and the type is not `Sync`, so the compiler sees to that.
 unsafe impl Send for Net {}
 fn check(what: &str, code: i32) -> Result<()> {
     if code < 0 { bail!("{what} failed with code {code}") } else { Ok(()) }

@@ -19,6 +19,8 @@ mod mcp;
 mod metrics;
 mod nettools;
 mod network;
+mod offload;
+mod own;
 mod platform;
 mod rights;
 mod routines;
@@ -32,6 +34,7 @@ mod terminal;
 mod tls;
 mod watch;
 mod web;
+mod wire;
 
 use anyhow::Result;
 use axum::extract::Request;
@@ -46,13 +49,14 @@ use std::sync::Arc;
 use tower_http::services::{ServeDir, ServeFile};
 
 pub struct App {
-    pub db: db::Db,
+    pub db: Arc<db::Db>,
     pub metrics: metrics::Metrics,
     pub jobs: jobs::Jobs,
     pub limits: auth::Limits,
     pub rooms: share::Rooms,
     pub http: reqwest::Client,
     pub agent: agent::Memory,
+    pub away: offload::Notes,
     pub tls: tls::Tls,
     pub steps: second::Steps,
     /// Login names in the system, by number.
@@ -178,6 +182,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(platform::routes())
         .merge(ai::routes())
         .merge(agent::routes())
+        .merge(offload::routes())
+        .merge(own::routes())
         .merge(devices::routes())
         .merge(routines::routes())
         .merge(share::routes())
@@ -205,12 +211,13 @@ pub fn router(app: Arc<App>) -> Router {
 
 pub fn build(db: db::Db) -> Result<Arc<App>> {
     Ok(Arc::new(App {
-        db,
+        db: Arc::new(db),
         metrics: Default::default(),
         jobs: Default::default(),
         limits: Default::default(),
         rooms: Default::default(),
         agent: Default::default(),
+        away: Default::default(),
         tls: Default::default(),
         steps: Default::default(),
         people: Default::default(),
@@ -219,21 +226,24 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
     }))
 }
 
-/// The plain port, the one with TLS, and the one for pages of apps.
-fn listeners() -> Result<[std::net::TcpListener; 3]> {
+/// The plain port, the one with TLS, the one for pages of apps, and two for this machine only: the assistant, and
+/// speech that is recognised elsewhere. systemd holds them all from the first moment on, so that no app can take one.
+fn listeners() -> Result<[std::net::TcpListener; 5]> {
     // Sockets passed by systemd (sd_listen_fds protocol), in the order of the unit file.
     if std::env::var("LISTEN_PID").ok().and_then(|p| p.parse().ok()) == Some(std::process::id()) {
-        return Ok(unsafe { [std::net::TcpListener::from_raw_fd(3), std::net::TcpListener::from_raw_fd(4), std::net::TcpListener::from_raw_fd(5)] });
+        if std::env::var("LISTEN_FDS").ok().as_deref() != Some("5") {
+            anyhow::bail!("nuvorad.socket passed another number of sockets than expected");
+        }
+        return Ok([3, 4, 5, 6, 7].map(|n| unsafe { std::net::TcpListener::from_raw_fd(n) }));
     }
-    let addr = std::env::var("NUVORA_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
-    let tls = std::env::var("NUVORA_LISTEN_TLS").unwrap_or_else(|_| "127.0.0.1:8743".into());
-    let apps = std::env::var("NUVORA_LISTEN_APPS").unwrap_or_else(|_| "127.0.0.1:8744".into());
-    Ok([std::net::TcpListener::bind(addr)?, std::net::TcpListener::bind(tls)?, std::net::TcpListener::bind(apps)?])
+    let at = |name: &str, usual: String| std::net::TcpListener::bind(std::env::var(name).unwrap_or(usual));
+    let near = |port: u16| format!("127.0.0.1:{port}");
+    Ok([at("NUVORA_LISTEN", near(8700))?, at("NUVORA_LISTEN_TLS", near(8743))?, at("NUVORA_LISTEN_APPS", near(8744))?, at("NUVORA_LISTEN_AGENT", near(agent::PORT))?, at("NUVORA_LISTEN_SPEECH", near(offload::PORT))?])
 }
 
 fn main() -> Result<()> {
     common::return_memory();
-    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4))).enable_all().build()?;
     let r = rt.block_on(run());
     // Work in the helper goes on without us. Waiting for it here would block a restart.
     rt.shutdown_background();
@@ -247,16 +257,18 @@ async fn run() -> Result<()> {
         db.seal_old()?;
     }
     let app = build(db)?;
+    app.db.keep();
     tokio::spawn(metrics::sampler(app.clone()));
     tokio::spawn(jobs::scheduler(app.clone()));
     tokio::spawn(watch::run(app.clone()));
     tokio::spawn(system::share(app.clone()));
-    tokio::spawn(agent::listen(app.clone()));
     tokio::spawn(people::keep(app.clone()));
     tokio::spawn(guard::keep(app.clone()));
     tls::refresh(&app, db::now())?;
     tokio::spawn(tls::keep(app.clone()));
-    let [plain, secure, apps] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));
+    let [plain, secure, apps, home, speech] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));
+    tokio::spawn(agent::listen(app.clone(), home?));
+    tokio::spawn(offload::listen(app.clone(), speech?));
     let acceptor = tokio_rustls::TlsAcceptor::from(tls::config(app.tls.shown.clone())?);
     let me = app.clone();
     let (open, pages, wait) = (Arc::<serve::Open>::default(), router(app), std::time::Duration::from_secs(30));

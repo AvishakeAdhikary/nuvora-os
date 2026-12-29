@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const UNITS: &str = "/run/systemd/system";
-const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
+pub const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else { "amd64" };
 
 pub fn home(id: &str) -> PathBuf {
     common::apps_dir().join(id)
@@ -25,7 +25,7 @@ fn place(app: &App, version: &str) -> Place {
         run: common::run_dir().join("apps").join(&app.id),
     }
 }
-fn save(id: &str, i: &Installed) -> Result<()> {
+pub fn save(id: &str, i: &Installed) -> Result<()> {
     util::save(&format!("apps/{id}.json"), i)
 }
 pub fn get(id: &str) -> Result<(App, Installed)> {
@@ -33,8 +33,9 @@ pub fn get(id: &str) -> Result<(App, Installed)> {
     Ok((App::load_installed(id, &inst)?, inst))
 }
 /// Store the catalogue entry next to the release it belongs to.
-fn keep_manifest(app: &App) -> Result<()> {
-    util::write(&App::release_file(&app.id, &app.version), std::fs::read(App::catalogue_file(&app.id))?, 0o644)
+pub fn keep_manifest(app: &App) -> Result<()> {
+    let text = if app.method == Method::Container { toml::to_string(app)?.into_bytes() } else { std::fs::read(App::catalogue_file(&app.id))? };
+    util::write(&App::release_file(&app.id, &app.version), text, 0o644)
 }
 /// After a system update: take over corrected settings for the version that is installed. A new
 /// version waits for the owner, except for apps that are part of the system image itself.
@@ -49,9 +50,9 @@ fn refresh(id: &str) -> Result<()> {
     }
     Ok(())
 }
-fn drop_units(app: &App) {
+pub fn drop_units(app: &App) {
     if app.method != Method::System {
-        for u in app.unit_names().into_iter().chain([app.target()]) {
+        for u in app.unit_names().into_iter().chain([app.target()]).chain(crate::own::extra(app)) {
             let _ = std::fs::remove_file(Path::new(UNITS).join(u));
         }
     }
@@ -92,9 +93,11 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     crate::drives::ready(&app.id)?;
     let p = place(app, &inst.version);
     let uid = app.uid.context("no uid")?;
-    std::fs::create_dir_all(&p.run)?;
-    util::chown(&p.run, uid, uid)?;
-    util::chmod(&p.run, 0o750)?;
+    if app.method != Method::Container {
+        std::fs::create_dir_all(&p.run)?;
+        util::chown(&p.run, uid, uid)?;
+        util::chmod(&p.run, 0o750)?;
+    }
     let secrets = secrets(app)?;
     let mut open = inst.clone();
     for v in open.settings.values_mut().chain(open.tweaks.values_mut().flat_map(|t| t.env.values_mut())) {
@@ -120,9 +123,12 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
                     util::chown(&src, 0, util::gid("media").unwrap_or(0))?;
                     util::chmod(&src, 0o2775)?;
                 }
-            } else {
+            } else if app.method != Method::Container {
                 util::mkdir_for(&src, uid, 0o750)?;
             }
+        }
+        if app.method == Method::Container {
+            continue;
         }
         let image_env = if s.image.is_empty() { BTreeMap::new() } else { image_env(&p.release.join(&s.image)) };
         let r = unit::render(app, s, &p, &vars, &image_env, open.tweaks.get(&s.name))?;
@@ -134,7 +140,10 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
         }
         util::write(&Path::new(UNITS).join(app.unit(&s.name)), r.unit.replacen("[Unit]\n", &format!("[Unit]\n{}", must_be_there(&app.id, s)), 1), 0o644)?;
     }
-    util::write(&Path::new(UNITS).join(app.target()), unit::target(app), 0o644)
+    if app.method == Method::Container {
+        crate::own::write_units(app, &open, &p, &vars, |s| must_be_there(&app.id, s))?;
+    }
+    util::write(&Path::new(UNITS).join(app.target()), unit::target(app, &crate::own::extra(app)), 0o644)
 }
 
 /// Without its drive an app would start with empty folders and take that for a new installation.
@@ -191,7 +200,7 @@ fn start_units(app: &App) -> Vec<String> {
     if app.method == Method::System { app.units.clone() } else { vec![app.target()] }
 }
 /// The target stops its services through `PartOf=`.
-fn stop(app: &App) -> Result<()> {
+pub fn stop(app: &App) -> Result<()> {
     let mut a = vec!["stop".to_owned()];
     if app.method != Method::System {
         a.push(app.target());
@@ -254,6 +263,7 @@ pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -
         bail!("{} has terms that must be accepted first", app.name);
     }
     check_settings(&app, &settings)?;
+    crate::own::port_free(&app)?;
     need_space(&app)?;
     let inst = Installed { version: app.version.clone(), enabled: true, settings: hide(&app, clean(&app, settings))?, ..Default::default() };
     fetch(&app, p)?;
@@ -288,7 +298,7 @@ fn clean(app: &App, mut s: BTreeMap<String, String>) -> BTreeMap<String, String>
     s
 }
 /// Tokens the owner typed in are stored encrypted. `unit::vars` opens them for the app.
-fn hide(app: &App, mut s: BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
+pub fn hide(app: &App, mut s: BTreeMap<String, String>) -> Result<BTreeMap<String, String>> {
     for x in app.setting.iter().filter(|x| x.secret) {
         if let Some(v) = s.get_mut(&x.key).filter(|v| !v.is_empty() && !common::seal::is_sealed(v)) {
             *v = common::seal::seal(v)?;
@@ -305,7 +315,8 @@ fn check_settings(app: &App, s: &BTreeMap<String, String>) -> Result<()> {
         if !v.is_empty() && !x.choices.is_empty() && !x.choices.iter().any(|c| c == v) {
             bail!("{}: choose one of {}", x.label, x.choices.join(", "));
         }
-        if v.contains(['\n', '\r', '\0', '"', '\'', '\\', '`', '$']) {
+        // Values for own containers never pass through a file that something else reads.
+        if app.method != Method::Container && v.contains(['\n', '\r', '\0', '"', '\'', '\\', '`', '$']) || v.contains('\0') {
             bail!("{}: quotes, backslashes, dollar signs and line breaks are not allowed", x.label);
         }
     }
@@ -323,31 +334,17 @@ fn need_space(app: &App) -> Result<()> {
 fn prepare_data(app: &App) -> Result<()> {
     let h = home(&app.id);
     std::fs::create_dir_all(&h)?;
-    if let Some(uid) = app.uid {
+    if app.method == Method::Container {
+        // Only a frame around the folders of its containers.
+        util::mkdir_for(&h.join("data"), 0, 0o711)?;
+    } else if let Some(uid) = app.uid {
         util::mkdir_for(&h.join("data"), uid, 0o750)?;
     }
     Ok(())
 }
 
 /// Two downloads at a time: unpacking images is hard work for a memory card.
-pub struct Turn;
-static BUSY: (std::sync::Mutex<u8>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
-impl Turn {
-    pub fn take() -> Turn {
-        let mut n = BUSY.0.lock().unwrap_or_else(|e| e.into_inner());
-        while *n >= 2 {
-            n = BUSY.1.wait(n).unwrap_or_else(|e| e.into_inner());
-        }
-        *n += 1;
-        Turn
-    }
-}
-impl Drop for Turn {
-    fn drop(&mut self) {
-        *BUSY.0.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
-        BUSY.1.notify_one();
-    }
-}
+pub static DOWNLOADS: common::sync::Turns = common::sync::Turns::new(2);
 
 /// Download and unpack the pinned files into a new release directory.
 fn fetch(app: &App, p: &mut Progress) -> Result<()> {
@@ -359,7 +356,7 @@ fn fetch(app: &App, p: &mut Progress) -> Result<()> {
     let _ = std::fs::remove_dir_all(&part);
     std::fs::create_dir_all(&part)?;
     p.say("Waiting for another download", None);
-    let _turn = Turn::take();
+    let _turn = DOWNLOADS.take();
     let r = (|| {
         let n = app.archive.len() + app.image.len();
         let mut i = 0;
@@ -473,10 +470,15 @@ pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     let l = layout.to_string_lossy().into_owned();
     let tmp = dest.to_string_lossy().into_owned();
     let mut tries = 0;
+    let auth = crate::own::auth(&app.id, &im.reference)?;
+    let (from, to) = (pinned(im), format!("oci:{l}:app"));
+    let mut args = vec!["--insecure-policy", "--command-timeout", "40m", "--override-arch", ARCH, "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q"];
+    args.extend(auth.iter().map(String::as_str));
+    args.extend([from.as_str(), to.as_str()]);
     // Finished layers stay in the folder, so a new try continues with the missing ones.
     while let Err(e) = moving(
         "skopeo",
-        &["--insecure-policy", "--command-timeout", "40m", "--override-arch", ARCH, "--override-os", "linux", "--tmpdir", &tmp, "copy", "-q", &pinned(im), &format!("oci:{l}:app")],
+        &args,
         dest,
         Duration::from_secs(120),
     ) {
@@ -494,9 +496,17 @@ pub fn image(im: &Image, dest: &Path, app: &App) -> Result<()> {
     }
     plain_layers(&layout, &v)?;
     let root = dest.join("rootfs");
-    util::run("umoci", &["raw", "unpack", "--image", &format!("{l}:app"), &root.to_string_lossy()])?;
+    let mut args: Vec<String> = vec!["raw".into(), "unpack".into()];
+    if app.method == Method::Container {
+        args.extend(crate::own::maps(app));
+    }
+    args.extend(["--image".into(), format!("{l}:app"), root.to_string_lossy().into_owned()]);
+    util::run("umoci", &args)?;
     std::fs::write(dest.join("config.json"), config)?;
     std::fs::remove_dir_all(&layout)?;
+    if app.method == Method::Container {
+        return crate::own::finish(&root);
+    }
     finish_root(&root, &app.user(), app.uid.unwrap_or(0))
 }
 /// Debian 12's umoci cannot read zstd layers, so store those uncompressed. The image config lists
@@ -561,12 +571,22 @@ pub fn finish_root(root: &Path, user: &str, uid: u32) -> Result<()> {
 
 /// Wait until the app answers on its port, or its services stay up if it has none.
 fn wait_healthy(app: &App) -> Result<()> {
+    let mut since = Instant::now();
     let end = Instant::now() + Duration::from_secs(app.wait as u64);
     loop {
         let states = util::run("systemctl", &[vec!["show".into(), "-p".into(), "ActiveState".into(), "--value".into()], app.unit_names()].concat())?;
-        let bad = states.split_whitespace().any(|s| s == "failed");
+        let own = app.method == Method::Container;
+        // Nobody has tried an image of the owner's before. One that ends again and again will not come up. A few
+        // times are normal: many programs end until their database answers.
+        let again = own && util::run("systemctl", &[vec!["show".into(), "-p".into(), "NRestarts".into(), "--value".into()], app.unit_names()].concat())?.split_whitespace().any(|n| n.parse::<u32>().is_ok_and(|n| n > 8));
+        let bad = again || states.split_whitespace().any(|s| s == "failed");
         let up = states.split_whitespace().all(|s| s == "active");
-        if up && app.port.is_none_or(|p| answers(p, &app.health)) {
+        if !up {
+            since = Instant::now();
+        }
+        // It can also fail a moment after its start. Its port is opened by this system, so a connection alone
+        // proves nothing.
+        if up && app.port.is_none_or(|p| if own { listens(p) } else { answers(p, &app.health) }) && (!own || since.elapsed() > Duration::from_secs(4)) {
             return Ok(());
         }
         if bad || Instant::now() > end {
@@ -576,6 +596,15 @@ fn wait_healthy(app: &App) -> Result<()> {
             bail!("{} did not start. Last messages:\n{}", app.name, log.trim());
         }
         std::thread::sleep(Duration::from_secs(1));
+    }
+}
+/// Whether somebody is behind a port that is passed on: otherwise the connection ends at once.
+fn listens(port: u16) -> bool {
+    let Ok(mut s) = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2)) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_millis(1500)));
+    match s.read(&mut [0u8; 1]) {
+        Ok(n) => n > 0,
+        Err(e) => matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut),
     }
 }
 pub fn answers(port: u16, path: &str) -> bool {
@@ -593,6 +622,17 @@ pub fn answers(port: u16, path: &str) -> bool {
 }
 
 pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
+    if App::is_own(id) && installed(id).is_none() {
+        // Removed before, or never finished. Its description and data may still be here.
+        App::load(id)?;
+        if delete_data {
+            crate::drives::ready(id)?;
+            let _ = std::fs::remove_dir_all(home(id));
+            crate::drives::drop_place(id)?;
+            let _ = std::fs::remove_dir_all(common::state_dir().join("secrets").join(id));
+        }
+        return crate::own::forget(id);
+    }
     let (app, _) = get(id)?;
     if delete_data {
         crate::drives::ready(id)?;
@@ -611,6 +651,9 @@ pub fn remove(id: &str, delete_data: bool, p: &mut Progress) -> Result<()> {
         let _ = std::fs::remove_dir_all(home(id));
         crate::drives::drop_place(id)?;
         let _ = std::fs::remove_dir_all(common::state_dir().join("secrets").join(id));
+        if App::is_own(id) {
+            crate::own::forget(id)?;
+        }
     }
     util::run("systemctl", &["daemon-reload"])?;
     net::apply_firewall()
@@ -626,22 +669,27 @@ fn unmount_below(dir: &Path) {
 }
 
 pub fn update(id: &str, p: &mut Progress) -> Result<Value> {
-    let (was, mut inst) = get(id)?;
+    let (was, inst) = get(id)?;
+    let running = is_active(&was);
+    update_from(&was, inst.clone(), inst, running, p)
+}
+/// From `old` to `inst`, which has the settings for the new version. `running`: start it afterwards.
+pub fn update_from(was: &App, old: Installed, mut inst: Installed, running: bool, p: &mut Progress) -> Result<Value> {
+    let id = was.id.as_str();
     crate::drives::ready(id)?;
     let app = App::load(id)?;
+    crate::own::port_free(&app)?;
     if inst.version == app.version {
         return Ok(json!({ "version": inst.version, "changed": false }));
     }
     need_space(&app)?;
     fetch(&app, p)?;
     keep_manifest(&app)?;
-    let old = inst.clone();
-    let running = is_active(&was);
     inst.previous = Some(old.version.clone());
     inst.version = app.version.clone();
     p.say("Switching to the new version", Some(92));
-    stop(&was)?;
-    drop_units(&was);
+    stop(was)?;
+    drop_units(was);
     // A copy of the data makes a failed update reversible even when the app changed its files.
     let snap = home(id).join("data-before-update");
     let _ = std::fs::remove_dir_all(&snap);
@@ -657,7 +705,7 @@ pub fn update(id: &str, p: &mut Progress) -> Result<Value> {
         drop_units(&app);
         restore_snapshot(id)?;
         save(id, &old)?;
-        switch(&was, &old, running)?;
+        switch(was, &old, running)?;
         prune_manifests(id, &[&old.version, old.previous.as_deref().unwrap_or("")]);
         let _ = std::fs::remove_dir_all(home(id).join("releases").join(&app.version));
         return Err(e.context("the update was undone"));
@@ -679,7 +727,7 @@ fn prune_manifests(id: &str, keep: &[&str]) {
         }
     }
 }
-fn switch(app: &App, inst: &Installed, run: bool) -> Result<()> {
+pub fn switch(app: &App, inst: &Installed, run: bool) -> Result<()> {
     write_units(app, inst)?;
     util::run("systemctl", &["daemon-reload"])?;
     net::apply_firewall()?;

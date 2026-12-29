@@ -20,7 +20,7 @@ impl Logins {
     }
     /// Empty while the account is not made yet.
     pub fn login(&self, app: &App, user: i64) -> String {
-        let id = uid(&app.db.lock(), user).unwrap_or(0);
+        let id = uid(&app.db.read(), user).unwrap_or(0);
         self.get(id).map(|l| l.0).unwrap_or_default()
     }
 }
@@ -45,7 +45,7 @@ pub fn uid(c: &Connection, user: i64) -> rusqlite::Result<u32> {
 }
 /// The number of somebody. An account that is new gets its place in the system first.
 pub async fn ready(app: &App, user: i64) -> Result<u32> {
-    let id = uid(&app.db.lock(), user)?;
+    let id = uid(&app.db.read(), user)?;
     if app.people.get(id).is_none() {
         // Without it only the own files are missing. The library works.
         let _ = sync(app).await;
@@ -54,7 +54,7 @@ pub async fn ready(app: &App, user: i64) -> Result<u32> {
 }
 fn all(app: &App) -> Result<Vec<Person>> {
     let on = app.db.get::<bool>("terminal");
-    let c = app.db.lock();
+    let c = app.db.read();
     let mut s = c.prepare("SELECT id,uid,name,ssh FROM users WHERE disabled=0 AND uid>0 ORDER BY uid")?;
     let rows: Vec<(i64, u32, String, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?.collect::<rusqlite::Result<_>>()?;
     rows.into_iter()
@@ -95,7 +95,7 @@ pub async fn keep(app: Arc<App>) {
 
 /// What somebody can see and change about their own access.
 pub fn own(app: &App, w: &Who) -> Result<Value> {
-    let (id, ssh): (u32, String) = app.db.lock().query_row("SELECT uid,ssh FROM users WHERE id=?1", [w.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let (id, ssh): (u32, String) = app.db.read().query_row("SELECT uid,ssh FROM users WHERE id=?1", [w.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
     let (login, drive) = app.people.get(id).unwrap_or_default();
     let shell = app.db.get::<bool>("terminal") && w.rights.level("terminal") >= crate::rights::DO;
     Ok(json!({ "login": login, "keys": ssh.lines().collect::<Vec<_>>(), "shell": shell, "files": w.rights.level("files"), "drive": drive, "samba": common::proto::installed("samba").is_some_and(|i| i.enabled) }))
@@ -118,7 +118,7 @@ async fn change(axum::extract::State(app): S, Extension(w): Me, Json(b): Json<Ac
         sync(&app).await?;
     }
     if let Some(password) = b.drive {
-        let id = uid(&app.db.lock(), w.id)?;
+        let id = uid(&app.db.read(), w.id)?;
         sync(&app).await?;
         let _one = app.people.1.lock().await;
         let v = helper(Request::PersonPassword { uid: id, password }).await?;

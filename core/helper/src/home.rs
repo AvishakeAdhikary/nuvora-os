@@ -313,19 +313,15 @@ pub fn set_agent(on: bool, p: &mut Progress) -> Result<Value> {
 fn words(s: &str) -> bool {
     !s.is_empty() && s.len() < 80 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
-/// The tools Home Assistant offers to assistants. They only reach what the owner exposed there.
-pub fn tool(method: &str, params: &Value) -> Result<Value> {
-    if !matches!(method, "tools/list" | "tools/call") {
-        bail!("not a tool request");
-    }
-    let t = token()?;
+/// One request to Home Assistant's own MCP server. It only reaches what the owner exposed to assistants there.
+fn mcp(t: &str, method: &str, params: &Value) -> Result<Value> {
     let ask = || -> Result<(u16, Value)> {
         let mut r = agent().post(format!("{BASE}/api/mcp/assist")).header("Authorization", &format!("Bearer {t}")).header("Accept", "application/json").send_json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))?;
         Ok((r.status().as_u16(), r.body_mut().read_json().unwrap_or(Value::Null)))
     };
     let (mut code, mut v) = ask()?;
     // The chat page can use tools while the agent is off, so the connection may not be there yet.
-    if code == 404 && add(&t, "mcp_server", json!({}))? {
+    if code == 404 && add(t, "mcp_server", json!({}))? {
         (code, v) = ask()?;
     }
     if let Some(e) = v["error"]["message"].as_str() {
@@ -335,6 +331,27 @@ pub fn tool(method: &str, params: &Value) -> Result<Value> {
         bail!("Home Assistant does not offer its tools (HTTP {code})");
     }
     Ok(v["result"].clone())
+}
+/// `offer` returns everything it has at once: tools, resources, and its description of the house.
+pub fn tool(method: &str, params: &Value) -> Result<Value> {
+    match method {
+        "tools/call" | "resources/read" => mcp(&token()?, method, params),
+        "offer" => {
+            let t = token()?;
+            let tools = mcp(&t, "tools/list", &json!({}))?["tools"].clone();
+            // Older versions have no resources, and the tools work without the rest.
+            let resources = mcp(&t, "resources/list", &json!({})).map(|v| v["resources"].clone()).unwrap_or(json!([]));
+            let prompts = mcp(&t, "prompts/list", &json!({})).map(|v| v["prompts"].clone()).unwrap_or(json!([]));
+            let mut text = vec![];
+            for p in prompts.as_array().into_iter().flatten() {
+                if let Ok(v) = mcp(&t, "prompts/get", &json!({ "name": p["name"] })) {
+                    text.extend(v["messages"].as_array().into_iter().flatten().filter_map(|m| m["content"]["text"].as_str()).map(str::to_owned));
+                }
+            }
+            Ok(json!({ "tools": tools, "resources": resources, "prompts": prompts, "prompt": text.join("\n") }))
+        }
+        _ => bail!("not a tool request"),
+    }
 }
 pub fn states() -> Result<Value> {
     Ok(send(Some(&token()?), "/api/states", None)?.1)

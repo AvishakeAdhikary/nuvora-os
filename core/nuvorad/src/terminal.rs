@@ -56,7 +56,7 @@ async fn socket(State(app): S, Query(q): Query<Q>, ws: WebSocketUpgrade) -> Resu
     };
     // Only an owner gets the administrator's shell. The rights are those of now, not of the ticket.
     let (owner, uid) = {
-        let c = app.db.lock();
+        let c = app.db.read();
         (crate::auth::rights_of(&c, w.id)?.owner && w.rights.owner, crate::people::uid(&c, w.id)?)
     };
     Ok(ws.on_upgrade(move |s| async move {

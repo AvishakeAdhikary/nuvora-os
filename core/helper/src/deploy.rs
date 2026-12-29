@@ -89,6 +89,9 @@ fn check(d: &Deployment) -> Result<()> {
     if load().iter().any(|o| o.port == d.port && o.name != d.name) || apps::all_installed().iter().any(|(a, _)| a.port == Some(d.port) || a.tcp.contains(&d.port)) {
         bail!("port {} is already used", d.port);
     }
+    if let Some(o) = App::load_own().iter().find(|o| o.port == Some(d.port) || o.tcp.contains(&d.port)) {
+        bail!("port {} is already used by {}", d.port, o.name);
+    }
     if !d.git.is_empty() && !d.git.starts_with("https://") {
         bail!("use an https:// Git address");
     }
@@ -122,7 +125,7 @@ fn ensure_runtime(r: &Runtime, p: &mut Progress) -> Result<()> {
     let holder = App {
         id: "deploy".into(), name: r.name.clone(), category: String::new(), summary: String::new(), method: Method::Oci, licence: String::new(),
         website: String::new(), version: "1".into(), uid: Some(FIRST_UID), port: None, path: String::new(), local: true, tcp: vec![], udp: vec![], ram_mb: [0, 0], disk_mb: 0,
-        groups: vec![], secrets: vec![], gate: String::new(), notice: String::new(), accept: String::new(), login: None, setting: vec![], image: vec![], archive: vec![], service: vec![],
+        groups: vec![], secrets: vec![], gate: String::new(), map: vec![], notice: String::new(), accept: String::new(), login: None, setting: vec![], image: vec![], archive: vec![], service: vec![],
         units: vec![], wait: 0, health: String::new(), backup_exclude: vec![],
     };
     apps::image(&Image { name: r.name.clone(), reference: r.image.reference.clone(), digest: r.image.digest.clone() }, &part, &holder)?;

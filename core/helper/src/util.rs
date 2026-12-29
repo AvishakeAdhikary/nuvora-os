@@ -122,7 +122,7 @@ pub fn save<T: serde::Serialize>(name: &str, value: &T) -> Result<()> {
     share_with_core(name)
 }
 /// The API service reads saved state directly but cannot change it.
-fn share_with_core(name: &str) -> Result<()> {
+pub fn share_with_core(name: &str) -> Result<()> {
     let base = common::state_dir().join("system");
     let g = gid("nuvora").unwrap_or(0);
     chown(&base.join(name), 0, g)?;

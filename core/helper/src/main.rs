@@ -9,6 +9,7 @@ mod home;
 mod mail;
 mod media;
 mod net;
+mod own;
 mod owner;
 mod panel;
 mod people;
@@ -29,17 +30,15 @@ use common::proto::{Reply, Request};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
 
 /// Requests that change apps, storage or boot files run one at a time.
-static CHANGES: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+static CHANGES: common::sync::Subjects = common::sync::Subjects::new();
 
 /// Changes to the same thing wait for each other; a long install does not hold up anything else.
 fn subject(r: &Request) -> String {
     use Request::*;
     match r {
-        AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. } | AppGate { id, .. }
+        AppInstall { id, .. } | OwnSet { app: common::proto::Own { id, .. }, .. } | OwnCheck { id } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. } | AppGate { id, .. }
         | AppSettings { id, .. } | AppTweak { id, .. } | AppFileWrite { id, .. } | Relocate { what: id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
         DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
@@ -206,8 +205,10 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         PersonCopy { uid, from, to } => return people::copy(*uid, from, to).map(|()| Value::Null),
         _ => {}
     }
-    let lock = CHANGES.lock().unwrap_or_else(|e| e.into_inner()).entry(subject(&req)).or_default().clone();
-    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    CHANGES.alone(&subject(&req), || change(req, p))
+}
+fn change(req: Request, p: &mut Progress) -> Result<Value> {
+    use Request::*;
     let done = |r: Result<()>| r.map(|()| Value::Null);
     match req {
         Unit { unit, action } => done(system::unit_action(&unit, action)),
@@ -247,6 +248,8 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         SitesSet { sites, email } => done(sites::set(sites, &email)),
         DashboardCert { cert, key } => done(sites::certificate(&cert, &key)),
         AppInstall { id, settings } => apps::install(&id, settings, p),
+        OwnSet { app, new } => own::set(app, new, p),
+        OwnCheck { id } => own::check(&id),
         AppRemove { id, delete_data } => done(apps::remove(&id, delete_data, p)),
         AppUpdate { id } => apps::update(&id, p),
         AppRollback { id } => done(apps::rollback(&id, p)),

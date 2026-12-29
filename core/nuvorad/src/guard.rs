@@ -50,7 +50,7 @@ pub fn signed_in(app: &Arc<App>, c: &Connection, user: i64, h: &HeaderMap, ip: I
 }
 /// Somebody failed `n` times in a row. Messages go out once, when it stops looking like a mistake.
 pub fn failed(app: &Arc<App>, name: &str, second: bool, n: u32, ip: IpAddr) {
-    let exists = app.db.lock().query_row("SELECT 1 FROM users WHERE name=?1", [name], |_| Ok(())).optional().ok().flatten().is_some();
+    let exists = app.db.read().query_row("SELECT 1 FROM users WHERE name=?1", [name], |_| Ok(())).optional().ok().flatten().is_some();
     if exists && second && n == 5 {
         tell(app, format!("Somebody knows the password of {name}"), format!("The password was right, but the code was wrong five times, last from {ip}. If this was not {name}, change the password now."));
     } else if exists && !second && n == 15 {
@@ -93,7 +93,7 @@ pub fn chain(c: &Connection) -> rusqlite::Result<()> {
 }
 /// The first problem in the log, if there is one. `marks` are the checksums that the helper wrote
 /// down in a file that this service cannot change.
-fn problem(c: &Connection, marks: &[AuditMark]) -> rusqlite::Result<Option<i64>> {
+pub(crate) fn problem(c: &Connection, marks: &[AuditMark]) -> rusqlite::Result<Option<i64>> {
     let sums: std::collections::BTreeMap<i64, String> = c.prepare("SELECT id,sum FROM audit_chain ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
     let all = entries(c, 0)?;
     let mut next = all.first().map(|e| e.0);
@@ -119,7 +119,9 @@ pub fn altered() -> bool {
 }
 async fn look(app: &App) -> Result<Option<i64>> {
     let marks: Vec<AuditMark> = serde_json::from_value(helper(Request::AuditMarks).await?)?;
-    let p = problem(&app.db.lock(), &marks)?;
+    // It adds up the whole log, so it gets a thread of its own.
+    let db = app.db.clone();
+    let p = tokio::task::spawn_blocking(move || problem(&db.read(), &marks)).await??;
     *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = p;
     Ok(p)
 }
@@ -138,12 +140,10 @@ pub async fn keep(app: Arc<App>) {
                 false
             }
         };
-        let last: Option<(i64, String)> = {
-            let c = app.db.lock();
-            // Onto the card first. After a power cut the mark must not know more than the log.
-            let _ = c.query_row("PRAGMA wal_checkpoint(FULL)", [], |_| Ok(()));
-            c.query_row("SELECT id,sum FROM audit_chain ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten()
-        };
+        let last: Option<(i64, String)> = app.db.read().query_row("SELECT id,sum FROM audit_chain ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok().flatten();
+        // Onto the card before the mark is made. After a power cut the mark must not know more than the log.
+        let db = app.db.clone();
+        let good = good && matches!(tokio::task::spawn_blocking(move || db.settle()).await, Ok(Ok(())));
         if let Some((id, sum)) = last.filter(|l| good && l.0 != sent)
             && helper(Request::AuditMark { mark: AuditMark { id, sum } }).await.is_ok()
         {

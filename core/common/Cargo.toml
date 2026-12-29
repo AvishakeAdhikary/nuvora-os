@@ -11,3 +11,8 @@ toml.workspace = true
 anyhow.workspace = true
 libc.workspace = true
 ring = "0.17"
+loom = { version = "0.7", optional = true }
+
+[features]
+# Only for checking `sync.rs`.
+loom = ["dep:loom"]

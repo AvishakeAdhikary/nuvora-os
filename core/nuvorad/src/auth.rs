@@ -178,7 +178,7 @@ pub fn bearer(h: &HeaderMap) -> Option<&str> {
 /// Look up an access token: its scope, and its owner with what the scope leaves of their rights.
 pub fn token(app: &App, h: &HeaderMap) -> Option<(String, Who)> {
     let t = sha(bearer(h)?);
-    let c = app.db.lock();
+    let c = app.db.read();
     let (name, scope, seen, id, user) = c
         .query_row(
             "SELECT t.name,t.scope,t.seen,u.id,u.name FROM tokens t JOIN users u ON u.id=t.user WHERE t.hash=?1 AND (t.expires=0 OR t.expires>?2) AND u.disabled=0 AND u.must_change=0",
@@ -187,10 +187,6 @@ pub fn token(app: &App, h: &HeaderMap) -> Option<(String, Who)> {
         )
         .optional()
         .ok()??;
-    // Busy scripts must not cause a write to the card with every call.
-    if now() - seen.unwrap_or(0) >= 60 {
-        let _ = c.execute("UPDATE tokens SET seen=?1 WHERE hash=?2", params![now(), t]);
-    }
     let [_, _, _, (_, _, look)] = crate::rights::built_in();
     let scoped = match scope.as_str() {
         "admin" => Rights::all(),
@@ -201,6 +197,11 @@ pub fn token(app: &App, h: &HeaderMap) -> Option<(String, Who)> {
         _ => Rights::default(),
     };
     let rights = rights_of(&c, id).ok()?.within(&scoped);
+    drop(c);
+    // Busy scripts must not cause a write to the card with every call.
+    if now() - seen.unwrap_or(0) >= 60 {
+        let _ = app.db.lock().execute("UPDATE tokens SET seen=?1 WHERE hash=?2", params![now(), t]);
+    }
     Some((scope, Who { id, name: format!("{user} (token {name})"), session: String::new(), rights, must_change: false, must_second: false }))
 }
 pub fn who(app: &App, h: &HeaderMap) -> Option<Who> {
@@ -208,7 +209,7 @@ pub fn who(app: &App, h: &HeaderMap) -> Option<Who> {
         return token(app, h).filter(|(s, _)| s == "admin" || s == "read").map(|(_, w)| w);
     }
     let t = sha(cookie(h)?);
-    let c = app.db.lock();
+    let c = app.db.read();
     let (id, name, must_change, seen, created) = c
         .query_row("SELECT u.id,u.name,u.must_change,s.seen,s.created FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=?1 AND u.disabled=0", [&t], |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?))
@@ -217,13 +218,15 @@ pub fn who(app: &App, h: &HeaderMap) -> Option<Who> {
         .ok()??;
     let age = now() - seen;
     if age > IDLE || now() - created > LONGEST {
-        let _ = c.execute("DELETE FROM sessions WHERE token=?1", [&t]);
+        drop(c);
+        let _ = app.db.lock().execute("DELETE FROM sessions WHERE token=?1", [&t]);
         return None;
     }
-    if age > 300 {
-        let _ = c.execute("UPDATE sessions SET seen=?1 WHERE token=?2", params![now(), t]);
-    }
     let (rights, must_second) = (rights_of(&c, id).ok()?, crate::second::missing(&c, id).ok()?);
+    drop(c);
+    if age > 300 {
+        let _ = app.db.lock().execute("UPDATE sessions SET seen=?1 WHERE token=?2", params![now(), t]);
+    }
     Some(Who { id, name, session: t, rights, must_change, must_second })
 }
 
@@ -233,7 +236,7 @@ pub async fn until_changed(app: Arc<App>, w: Who) {
     let mut rx = app.access.subscribe();
     loop {
         let now = {
-            let c = app.db.lock();
+            let c = app.db.read();
             // Tokens have no session. Any change ends their connections.
             c.query_row("SELECT 1 FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=?1 AND u.disabled=0", [&w.session], |_| Ok(())).ok().and_then(|_| rights_of(&c, w.id).ok())
         };
@@ -263,7 +266,11 @@ pub async fn gate(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<So
     if (!read || socket) && !token && !same_origin(req.headers()) {
         return E(StatusCode::FORBIDDEN, "This request came from another site.".into()).into_response();
     }
-    let w = who(&app, req.headers());
+    let mut w = who(&app, req.headers());
+    // A server that only borrows the AI of this one still shows whether it is there and how busy it is.
+    if w.is_none() && read && ["/api/overview", "/api/me"].contains(&known.as_str()) {
+        w = self::token(&app, req.headers()).filter(|(s, _)| s == "ai").map(|(_, w)| w);
+    }
     let need = crate::rights::need(req.method(), &known);
     if need != Some(Need::Open) {
         let Some(w) = &w else {
@@ -407,7 +414,7 @@ async fn login(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(mut b): Json
         b.name = "?".into();
     }
     limited(&app, ip, &b.name)?;
-    let row: Option<(i64, String)> = app.db.lock().query_row("SELECT id,hash FROM users WHERE name=?1 AND disabled=0", [&b.name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let row: Option<(i64, String)> = app.db.read().query_row("SELECT id,hash FROM users WHERE name=?1 AND disabled=0", [&b.name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     if !verify(b.password, row.as_ref().map(|r| r.1.clone())).await {
         let n = app.limits.failed(ip, &b.name);
         crate::guard::failed(&app, &b.name, false, n, ip);
@@ -448,7 +455,7 @@ async fn password(State(app): S, Extension(w): Me, Extension(ip): Ip, Json(b): J
 /// Ask for the password again before something sensitive.
 pub async fn confirm(app: &App, w: &Who, ip: IpAddr, password: String) -> Result<(), E> {
     limited(app, ip, &w.name)?;
-    let stored: Option<String> = app.db.lock().query_row("SELECT hash FROM users WHERE id=?1", [w.id], |r| r.get(0)).optional()?;
+    let stored: Option<String> = app.db.read().query_row("SELECT hash FROM users WHERE id=?1", [w.id], |r| r.get(0)).optional()?;
     if !verify(password, stored).await {
         app.limits.failed(ip, &w.name);
         return Err(E(StatusCode::FORBIDDEN, "The password is not right.".into()));
@@ -479,13 +486,13 @@ pub fn signed(w: Option<Who>) -> Result<Who, E> {
 async fn mine(State(app): S, Extension(w): Me) -> R {
     let w = signed(w)?;
     let access = crate::people::own(&app, &w)?;
-    let c = app.db.lock();
+    let c = app.db.read();
     Ok(Json(json!({ "access": access, "tokens": tokens(&c, Some(w.id))?, "sessions": sessions(&c, Some(w.id), &w.session)?, "second": crate::second::own(&c, w.id)? })))
 }
 /// All accounts and groups.
 async fn list(State(app): S, Extension(w): Me) -> R {
     let w = signed(w)?;
-    let c = app.db.lock();
+    let c = app.db.read();
     let mut s = c.prepare("SELECT u.id,u.name,u.disabled,u.must_change,(SELECT group_concat(grp) FROM members WHERE user=u.id),u.totp<>'' OR EXISTS(SELECT 1 FROM passkeys WHERE user=u.id) FROM users u ORDER BY u.id")?;
     let mut users: Rows = s
         .query_map([], |r| {
@@ -684,7 +691,7 @@ async fn add_group(State(app): S, Extension(w): Me, Json(g): Json<Group>) -> R {
 }
 async fn edit_group(State(app): S, Extension(w): Me, Path(id): Path<i64>, Json(g): Json<Group>) -> R {
     let w = signed(w)?;
-    if w.rights.owner && app.db.lock().query_row("SELECT kind='owner' FROM groups WHERE id=?1", [id], |r| r.get::<_, bool>(0)).optional()? == Some(true) {
+    if w.rights.owner && app.db.read().query_row("SELECT kind='owner' FROM groups WHERE id=?1", [id], |r| r.get::<_, bool>(0)).optional()? == Some(true) {
         // Nothing else about this group can change.
         let on = g.second.unwrap_or(false);
         change(&app, |c| Ok(c.execute("UPDATE groups SET second=?1 WHERE id=?2", params![on, id])?))?;
@@ -769,7 +776,7 @@ async fn remove_token(State(app): S, Extension(w): Me, Path(id): Path<i64>) -> R
     ok()
 }
 async fn audit(State(app): S) -> R {
-    let c = app.db.lock();
+    let c = app.db.read();
     let mut s = c.prepare("SELECT time,who,address,action,status FROM audit ORDER BY id DESC LIMIT 300")?;
     let v: Vec<_> = s
         .query_map([], |r| Ok(json!({ "time": r.get::<_, i64>(0)?, "who": r.get::<_, String>(1)?, "address": r.get::<_, String>(2)?, "action": r.get::<_, String>(3)?, "status": r.get::<_, i64>(4)? })))?

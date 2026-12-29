@@ -117,7 +117,10 @@ async fn viewers_and_tokens_have_limits() {
     let (read, mcp, ai) = (make("read").await, make("mcp-read").await, make("ai").await);
     assert_eq!(t.send("GET", "/api/overview", &[("authorization", &read)], Value::Null).await.0, 200);
     assert_eq!(t.send("GET", "/api/files", &[("authorization", &read)], Value::Null).await.0, 403);
-    assert_eq!(t.send("GET", "/api/overview", &[("authorization", &ai)], Value::Null).await.0, 401);
+    // Whoever borrows the AI sees whether this server is there and how busy it is, and nothing else.
+    for (p, code) in [("/api/overview", 200), ("/api/me", 200), ("/api/apps", 401), ("/api/ai", 401), ("/api/ai/places", 401), ("/api/history", 401), ("/api/agent", 401)] {
+        assert_eq!(t.send("GET", p, &[("authorization", &ai)], Value::Null).await.0, code, "{p}");
+    }
     let (_, _, v) = t.send("POST", "/mcp", &[("authorization", &mcp)], json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })).await;
     let names = v.to_string();
     assert!(names.contains("status") && !names.contains("stop_app"));
@@ -464,4 +467,43 @@ async fn dangerous_things_ask_again() {
     // A program cannot confirm anything, so it does not get this far.
     let r = t.send("POST", "/api/storage/drive", &[("authorization", &k)], json!({})).await;
     assert!(r.0 == 403 && r.2["confirm"].is_null(), "{}", r.2);
+}
+/// Many people at once, on real threads. Also the test that runs under ThreadSanitizer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 6)]
+async fn many_people_at_the_same_time() {
+    let t = Arc::new(T::new(40));
+    let owner = t.owner().await;
+    let managers = t.group(&owner, "manager").await;
+    let mut people = vec![];
+    for n in 0..6 {
+        people.push(t.person(&owner, &format!("person {n}"), json!([managers])).await);
+    }
+    let mut work = tokio::task::JoinSet::new();
+    for (n, (id, cookie)) in people.into_iter().enumerate() {
+        let (t, owner) = (t.clone(), owner.clone());
+        work.spawn(async move {
+            let me = [("cookie", cookie.as_str())];
+            for i in 0..12 {
+                let doc = format!("/api/documents/load{n}/{i}");
+                assert_eq!(t.send("PUT", &doc, &me, json!({ "n": n, "i": i })).await.0, 200);
+                assert_eq!(t.send("GET", &doc, &me, Value::Null).await.2, json!({ "n": n, "i": i }), "somebody else's answer");
+                for p in ["/api/overview", "/api/jobs", "/api/me", "/api/apps", "/api/ai/places"] {
+                    assert_eq!(t.send("GET", p, &me, Value::Null).await.0, 200, "{p}");
+                }
+                t.2.jobs.start("load", &format!("load-{n}"), |h| async move {
+                    h.say("half", Some(50));
+                    Ok(json!(i))
+                });
+            }
+            // Rights go away while the others keep working.
+            assert_eq!(t.send("PUT", &format!("/api/accounts/{id}"), &[("cookie", owner.as_str())], json!({ "disabled": true })).await.0, 200);
+            assert_eq!(t.send("GET", "/api/me", &me, Value::Null).await.0, 401);
+        });
+    }
+    while let Some(r) = work.join_next().await {
+        r.unwrap();
+    }
+    assert_eq!(guard::problem(&t.2.db.read(), &[]).unwrap(), None, "the log is whole");
+    let l = t.send("GET", "/api/jobs", &[("cookie", owner.as_str())], Value::Null).await.2;
+    assert!(l.as_array().unwrap().iter().all(|j| j["state"] == "done"), "{l}");
 }

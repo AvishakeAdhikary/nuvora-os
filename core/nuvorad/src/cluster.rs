@@ -28,7 +28,7 @@ impl Node {
         if self.ca.is_empty() {
             return Ok(app.http.clone());
         }
-        Ok(reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(Duration::from_secs(10)).tls_built_in_root_certs(false).add_root_certificate(reqwest::Certificate::from_pem(self.ca.as_bytes())?).build()?)
+        crate::offload::trusted(app, &self.ca)
     }
 }
 /// What the owner enters. `fingerprint` answers the question about an unknown authority.
@@ -43,6 +43,14 @@ struct NewNode {
 }
 fn node(app: &App, name: &str) -> Result<Node, E> {
     app.db.get::<Vec<Node>>("cluster").into_iter().find(|n| n.name == name).ok_or(not_found("That server"))
+}
+pub fn names(app: &App) -> Vec<String> {
+    app.db.get::<Vec<Node>>("cluster").into_iter().map(|n| n.name).collect()
+}
+/// Another server as a place for AI work. It needs a token there that allows AI.
+pub fn provider(app: &App, name: &str) -> Result<crate::llm::Provider> {
+    let n = app.db.get::<Vec<Node>>("cluster").into_iter().find(|n| n.name == name).context("That server is not in the list any more.")?;
+    Ok(crate::llm::Provider { http: Some(n.http(app)?), url: format!("{}/v1", n.url), key: n.token, model: "local".into(), name: n.name, api: String::new() })
 }
 async fn list(State(app): S) -> R {
     let nodes: Vec<Node> = app.db.get("cluster");

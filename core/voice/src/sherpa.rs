@@ -59,8 +59,11 @@ pub struct Ears {
     result: unsafe extern "C" fn(Ptr) -> *const *const c_char,
     drop_result: unsafe extern "C" fn(*const *const c_char),
     drop_stream: unsafe extern "C" fn(Ptr),
+    destroy: unsafe extern "C" fn(Ptr),
     _lib: Lib,
 }
+// SAFETY: the recogniser is only used and freed through `rec`, by whoever holds its lock, and the library ties it to no
+// thread. Everything else here is function pointers.
 unsafe impl Send for Ears {}
 unsafe impl Sync for Ears {}
 /// The NPU model takes 10 seconds at once.
@@ -98,6 +101,7 @@ impl Ears {
                 result: l.get("SherpaOnnxGetOfflineStreamResult")?,
                 drop_result: l.get("SherpaOnnxDestroyOfflineRecognizerResult")?,
                 drop_stream: l.get("SherpaOnnxDestroyOfflineStream")?,
+                destroy: l.get("SherpaOnnxDestroyOfflineRecognizer")?,
                 _lib: l,
             })
         }
@@ -122,6 +126,12 @@ impl Ears {
             out.extend(text.filter(|t| !t.is_empty()));
         }
         Ok(out.join(" "))
+    }
+}
+impl Drop for Ears {
+    fn drop(&mut self) {
+        let rec = self.rec.get_mut().unwrap_or_else(|e| e.into_inner());
+        unsafe { (self.destroy)(*rec) };
     }
 }
 /// Speech recognition on the NPU without sherpa-onnx, for Hindi and Bengali.
@@ -196,6 +206,9 @@ pub struct Mouth {
     throat: Option<Mutex<crate::npu::Throat>>,
     _lib: Lib,
 }
+// SAFETY: a voice has one owner at a time and may move to another thread between two sentences. It is not `Sync`, so two
+// threads never use the same one. Several voices at once share only the pronunciation rules (espeak-ng), which the
+// library protects with a lock of its own.
 unsafe impl Send for Mouth {}
 /// Where finished sound goes: samples per second and samples.
 pub type Sink<'a> = &'a mut dyn FnMut(u32, &[f32]) -> Result<()>;
@@ -387,8 +400,9 @@ pub struct Spotter {
     destroy: unsafe extern "C" fn(Ptr),
     _lib: Lib,
 }
+// SAFETY: as for `Mouth`. Not `Sync`: its streams borrow it and stay on one thread, because the NPU's runtime allows only
+// one call at a time for each model.
 unsafe impl Send for Spotter {}
-unsafe impl Sync for Spotter {}
 pub struct Stream<'a> {
     ears: &'a Spotter,
     s: Ptr,

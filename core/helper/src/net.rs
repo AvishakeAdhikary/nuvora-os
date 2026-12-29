@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 use common::proto::{Firewall, Network};
 use std::fmt::Write;
 use std::net::{IpAddr, Ipv4Addr};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 fn cidr(s: &str) -> Result<(IpAddr, u8)> {
     let (a, p) = s.split_once('/').unwrap_or((s, ""));
@@ -18,7 +18,7 @@ fn private(ip: Ipv4Addr) -> bool {
 }
 
 /// The nftables commands for saved rules and the ports of enabled apps.
-pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16], gated: &[u16], caddy: bool) -> Result<String> {
+pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16], gated: &[u16], caddy: bool, own: &[(u16, String, u16)]) -> Result<String> {
     let mut o = String::from(
         "flush chain inet nuvora owner\nflush set inet nuvora app_tcp\nflush set inet nuvora app_udp\n\
          flush chain inet nuvora_nat prerouting\nflush chain inet nuvora_nat postrouting\n",
@@ -76,27 +76,34 @@ pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16], gated: &[u16], caddy: boo
         // The board's kernel has no nft_fib_inet, so `fib daddr type local` cannot be used. The server routes
         // nothing else (the forward chain drops it), so packets sent to its network card are for itself.
         // Container bridges are the one exception, and their traffic is left alone.
-        let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != {{ \"docker0\", \"hassio\" }} meta nfproto ipv4 meta pkttype host {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
+        let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != {{ \"docker0\", \"hassio\" }} iifname != \"nvo*\" meta nfproto ipv4 meta pkttype host {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
         let _ = writeln!(o, "add rule inet nuvora_nat postrouting ip daddr {to} {} dport {} ct status dnat masquerade", w.proto, w.to_port);
+    }
+    // The owner's own containers: their network ends here, so the world sees this machine's address.
+    o.push_str("add rule inet nuvora_nat postrouting ip saddr 10.213.0.0/16 oifname != \"nvo*\" masquerade\n");
+    for (port, to, inner) in own {
+        let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != \"nvo*\" meta nfproto ipv4 meta pkttype host udp dport {port} dnat ip to {to}:{inner}");
     }
     if !gated.is_empty() {
         // The dashboard asks who it is and passes the page on. Without it, these ports stay closed.
         let list: Vec<String> = gated.iter().map(u16::to_string).collect();
-        let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != {{ \"docker0\", \"hassio\" }} meta pkttype host tcp dport {{ {} }} redirect to :8444", list.join(", "));
+        let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != {{ \"docker0\", \"hassio\" }} iifname != \"nvo*\" meta pkttype host tcp dport {{ {} }} redirect to :8444", list.join(", "));
     }
     // The dashboard's port for HTTPS. Caddy takes 443 itself and passes the dashboard on.
     if !caddy {
-        o.push_str("add rule inet nuvora_nat prerouting iifname != { \"docker0\", \"hassio\" } meta pkttype host tcp dport 443 redirect to :8443\n");
+        o.push_str("add rule inet nuvora_nat prerouting iifname != { \"docker0\", \"hassio\" } iifname != \"nvo*\" meta pkttype host tcp dport 443 redirect to :8443\n");
     }
     Ok(o)
 }
 
 pub fn apply_firewall() -> Result<()> {
     // Read and apply in one step, so that two installs at once cannot load an older list last.
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static ONE: Mutex<()> = Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let (mut tcp, mut udp, mut gated) = (vec![], vec![], vec![]);
-    for (app, i) in crate::apps::all_installed().into_iter().filter(|(_, i)| i.enabled) {
+    let all = crate::apps::all_installed();
+    let (own, direct) = (all.iter().any(|(a, i)| a.method == common::manifest::Method::Container && i.enabled), crate::own::udp(&all));
+    for (app, i) in all.into_iter().filter(|(_, i)| i.enabled) {
         let behind = !matches!(i.gate.as_deref().unwrap_or(&app.gate), "" | "off");
         if behind { &mut gated } else { &mut tcp }.extend(app.port.filter(|_| !app.local));
         tcp.extend(app.tcp);
@@ -112,10 +119,10 @@ pub fn apply_firewall() -> Result<()> {
     }
     let caddy = common::proto::installed("caddy").is_some_and(|i| i.enabled) && crate::apps::runs("caddy");
     let f: Firewall = util::load("firewall.json");
-    util::run_in("nft", &["-f", "-"], Some(&ruleset(&f, &tcp, &udp, &gated, caddy)?))?;
+    util::run_in("nft", &["-f", "-"], Some(&ruleset(&f, &tcp, &udp, &gated, caddy, &direct)?))?;
     // Home Assistant's containers reach the network through this machine.
     let containers = common::proto::installed("homeassistant").is_some_and(|i| i.enabled);
-    let fwd = if f.forwards.is_empty() && !containers { "0" } else { "1" };
+    let fwd = if f.forwards.is_empty() && !containers && !own { "0" } else { "1" };
     std::fs::write("/proc/sys/net/ipv4/ip_forward", fwd).or_else(|e| if fwd == "0" { Ok(()) } else { Err(e) })?;
     Ok(())
 }
@@ -156,7 +163,11 @@ pub fn network_file(n: &Network) -> Result<String> {
     Ok(o)
 }
 const LIVE: &str = "/run/systemd/network/10-nuvora.network";
-static CHANGE: AtomicU64 = AtomicU64::new(0);
+/// Counts changes. Held while one is kept or undone, so that only one of the two happens.
+static CHANGE: Mutex<u64> = Mutex::new(0);
+fn change() -> std::sync::MutexGuard<'static, u64> {
+    CHANGE.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 fn put_network(text: Option<&str>) -> Result<()> {
     match text {
@@ -171,12 +182,15 @@ fn saved() -> std::path::PathBuf {
 /// Apply now, and go back on our own unless the owner confirms the page still works.
 pub fn set_network(n: Network) -> Result<()> {
     let text = network_file(&n)?;
+    let mut count = change();
     put_network(Some(&text))?;
     util::write(&saved().with_extension("pending"), &text, 0o644)?;
-    let ticket = CHANGE.fetch_add(1, Ordering::SeqCst) + 1;
+    *count += 1;
+    let ticket = *count;
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(90));
-        if CHANGE.load(Ordering::SeqCst) == ticket {
+        let n = change();
+        if *n == ticket {
             eprintln!("network change was not confirmed; restoring the previous settings");
             let old = std::fs::read_to_string(saved()).ok();
             let _ = std::fs::remove_file(saved().with_extension("pending"));
@@ -188,12 +202,13 @@ pub fn set_network(n: Network) -> Result<()> {
     Ok(())
 }
 pub fn keep() -> Result<serde_json::Value> {
+    let mut count = change();
     let p = saved().with_extension("pending");
     if !p.exists() {
         bail!("there is no network change to keep; it may have been undone already");
     }
-    CHANGE.fetch_add(1, Ordering::SeqCst);
     std::fs::rename(p, saved())?;
+    *count += 1;
     Ok(serde_json::Value::Null)
 }
 
@@ -210,7 +225,7 @@ mod tests {
             ],
             forwards: vec![Forward { proto: "tcp".into(), port: 8022, to: "192.168.1.9".into(), to_port: 22, ..Default::default() }],
         };
-        let r = ruleset(&f, &[8096], &[], &[3000], false).unwrap();
+        let r = ruleset(&f, &[8096], &[], &[3000], false, &[(5000, "10.213.0.2".into(), 53)]).unwrap();
         assert!(r.contains("owner ip saddr 192.168.1.66/32 drop"));
         assert!(r.contains("owner meta l4proto tcp ct original proto-dst 443 accept"));
         assert!(r.contains("dport 8022 dnat ip to 192.168.1.9:22"));
@@ -221,10 +236,10 @@ mod tests {
     #[test]
     fn firewall_rejects_injection_and_public_targets() {
         let bad = |s: &str| Firewall { rules: vec![FirewallRule { action: "allow".into(), source: s.into(), ..Default::default() }], ..Default::default() };
-        assert!(ruleset(&bad("1.2.3.4 accept; flush ruleset"), &[], &[], &[], false).is_err());
-        assert!(ruleset(&bad(""), &[], &[], &[], false).is_err());
+        assert!(ruleset(&bad("1.2.3.4 accept; flush ruleset"), &[], &[], &[], false, &[]).is_err());
+        assert!(ruleset(&bad(""), &[], &[], &[], false, &[]).is_err());
         let f = Firewall { forwards: vec![Forward { proto: "tcp".into(), port: 1, to: "8.8.8.8".into(), to_port: 1, ..Default::default() }], ..Default::default() };
-        assert!(ruleset(&f, &[], &[], &[], true).is_err());
+        assert!(ruleset(&f, &[], &[], &[], true, &[]).is_err());
     }
     #[test]
     fn network_settings() {

@@ -28,7 +28,7 @@ while IFS='|' read -r -u 3 one two; do
   case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php"
       t people || bad=1; t extras || bad=1; t vault aria2 || bad=1; second; t --second "$SECOND" cluster aria2 || bad=1; unsecond;;
     adguard*) t slow || bad=1;;
-    voice*) t sound || bad=1; t smart-speaker || bad=1; t wake-words || bad=1; t chinese || bad=1; t agent || bad=1; t advanced || bad=1; t hass-apps || bad=1;;
+    voice*) t sound || bad=1; t smart-speaker || bad=1; t wake-words || bad=1; t elsewhere || bad=1; t chinese || bad=1; t agent || bad=1; t advanced || bad=1; t hass-apps || bad=1;;
     llama*) t advanced || bad=1;;
     stalwart*) t mail || bad=1; t app go2rtc || bad=1; t cameras || bad=1; t remove go2rtc || bad=1;; esac
   sudo bash boot.sh restart; sleep 5

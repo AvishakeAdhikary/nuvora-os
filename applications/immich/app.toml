@@ -1,11 +1,11 @@
 id = "immich"
 name = "Immich"
 category = "Photos"
-summary = "Photo and video backup for your phones. Face and object recognition is off because it is too heavy for this board."
+summary = "Photo and video backup for your phones. Faces and things in pictures can be recognised by a stronger machine of yours."
 method = "oci"
 licence = "AGPL-3.0"
 website = "https://immich.app"
-version = "3.2.4"
+version = "3.2.4-1"
 uid = 2150
 port = 2283
 health = "/api/server/ping"
@@ -14,7 +14,12 @@ groups = ["media"]
 ram_mb = [800, 1500]
 disk_mb = 1900
 secrets = ["db", "cache", "admin"]
+notice = "Recognising faces and things is too heavy for this board. A PC can do it: run Immich's machine learning container there and enter its address in the settings of this app."
 login = { username = "admin@nuvora.local", secret = "admin" }
+[[setting]]
+key = "recognition"
+label = "Address of Immich machine learning on another machine"
+note = "Such as http://192.168.1.20:3003. Your pictures are sent there. Empty: nothing is recognised. A choice made inside Immich counts more than this one."
 [[image]]
 name = "server"
 reference = "ghcr.io/immich-app/immich-server:v3.2.4"
@@ -47,7 +52,7 @@ name = "server"
 image = "server"
 after = ["db", "cache"]
 workdir = "/usr/src/app"
-command = ["/usr/src/app/server/bin/start.sh"]
-env = { DB_HOSTNAME = "127.0.0.1", DB_USERNAME = "postgres", DB_PASSWORD = "{{secret.db}}", DB_DATABASE_NAME = "immich", REDIS_HOSTNAME = "127.0.0.1", REDIS_PASSWORD = "{{secret.cache}}", IMMICH_MACHINE_LEARNING_ENABLED = "false", IMMICH_PORT = "2283" }
+command = ["/bin/sh", "-c", "[ -n \"$IMMICH_MACHINE_LEARNING_URL\" ] || export IMMICH_MACHINE_LEARNING_ENABLED=false; exec /usr/src/app/server/bin/start.sh"]
+env = { DB_HOSTNAME = "127.0.0.1", DB_USERNAME = "postgres", DB_PASSWORD = "{{secret.db}}", DB_DATABASE_NAME = "immich", REDIS_HOSTNAME = "127.0.0.1", REDIS_PASSWORD = "{{secret.cache}}", IMMICH_MACHINE_LEARNING_URL = "{{set.recognition}}", IMMICH_PORT = "2283" }
 binds = [["@media/Photos", "/data"]]
 memory_mb = 1536

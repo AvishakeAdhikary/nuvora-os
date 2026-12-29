@@ -2,7 +2,7 @@
 //! It knows sounds, not spelling. So the voices of this server say a new word, and the sounds they make are what it
 //! listens for, whatever the language. The owner can add the sounds of their own voice. Recordings are not kept.
 use crate::Places;
-use crate::sherpa::{Reader, Spotter, Stream};
+use crate::sherpa::{Reader, Spotter};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -54,7 +54,7 @@ impl Lessons {
     }
     fn change(&self, word: &str, part: &str, f: impl FnOnce(&mut Vec<Value>)) -> Result<()> {
         self.note(word, part, f)?;
-        self.changes.fetch_add(1, Ordering::Relaxed);
+        self.changes.fetch_add(1, Ordering::Release);
         Ok(())
     }
     /// Remember something that the listener does not need to know.
@@ -205,43 +205,87 @@ pub fn run(places: Arc<Places>, wish: &Wish, state: Arc<Mutex<Value>>, say: Say)
         listen(&places, &words, &wish.level, wrong.is_empty(), &set);
     });
 }
+/// Where the wake words are listened for now.
+enum Post {
+    Here(Spotter),
+    There(crate::away::Guard),
+}
+/// This long after another machine failed, it is tried again.
+const AGAIN: Duration = Duration::from_secs(120);
 fn listen(places: &Places, words: &[String], level: &str, fine: bool, set: &dyn Fn(&str, Value)) {
+    let mut failed: Option<Instant> = None;
     loop {
-        let version = places.lessons.changes.load(Ordering::Relaxed);
-        let ears = match places.spotter(&places.lessons.keywords(words, level)) {
-            Ok(e) => e,
-            Err(e) => {
-                eprintln!("own wake words: {e:#}");
-                if fine {
-                    set("error", json!(format!("{e:#}")));
-                }
-                return;
-            }
-        };
-        println!("listening for {} own wake words", words.len());
-        let fresh = || places.lessons.changes.load(Ordering::Relaxed) == version;
-        while fresh() {
-            let Some(mic) = microphone() else {
-                set("listening", json!(false));
-                std::thread::sleep(Duration::from_secs(5));
-                continue;
-            };
-            set("listening", json!(true));
-            let heard = |n: &str| {
-                let accepted = tell(&places.satellite);
-                if let Err(e) = &accepted {
-                    eprintln!("own wake words: {e:#}");
-                }
-                let word = n.parse().ok().and_then(|n: usize| words.get(n)).cloned();
-                set("last", json!({ "word": word, "at": now(), "accepted": accepted.unwrap_or(false) }));
-            };
-            if let Err(e) = ears.stream().and_then(|s| follow(&s, &mic, &fresh, heard)) {
-                eprintln!("own wake words: {e:#}");
-            }
+        let version = places.lessons.changes.load(Ordering::Acquire);
+        let fresh = || places.lessons.changes.load(Ordering::Acquire) == version;
+        let Some(mic) = microphone() else {
             set("listening", json!(false));
-            if fresh() {
-                std::thread::sleep(Duration::from_secs(2));
+            std::thread::sleep(Duration::from_secs(5));
+            continue;
+        };
+        let keywords = places.lessons.keywords(words, level);
+        let place = places.away.place("engine_wake");
+        let mut post = None;
+        if let Some(p) = place.as_ref().filter(|_| failed.is_none_or(|t| t.elapsed() > AGAIN)) {
+            match places.away.spot(&keywords) {
+                Ok(g) => {
+                    failed = None;
+                    places.rest("engine_wake");
+                    post = Some(Post::There(g));
+                }
+                Err(e) if p.fallback => {
+                    eprintln!("own wake words: this machine takes over: {e:#}");
+                    failed = Some(Instant::now());
+                }
+                Err(e) => {
+                    eprintln!("own wake words: {e:#}");
+                    set("listening", json!(false));
+                    std::thread::sleep(Duration::from_secs(15));
+                    continue;
+                }
             }
+        }
+        // With no replacement wanted, a machine that failed is asked again at once.
+        if place.as_ref().is_some_and(|p| !p.fallback) && post.is_none() {
+            failed = None;
+            continue;
+        }
+        let post = match post {
+            Some(p) => p,
+            None => match places.spotter(&keywords) {
+                Ok(e) => Post::Here(e),
+                Err(e) => {
+                    eprintln!("own wake words: {e:#}");
+                    if fine {
+                        set("error", json!(format!("{e:#}")));
+                    }
+                    return;
+                }
+            },
+        };
+        println!("listening for {} own wake words{}", words.len(), if matches!(post, Post::There(_)) { " on another machine" } else { "" });
+        set("listening", json!(true));
+        let heard = |n: &str| {
+            let accepted = tell(&places.satellite);
+            if let Err(e) = &accepted {
+                eprintln!("own wake words: {e:#}");
+            }
+            let word = n.parse().ok().and_then(|n: usize| words.get(n)).cloned();
+            set("last", json!({ "word": word, "at": now(), "accepted": accepted.unwrap_or(false) }));
+        };
+        let away = matches!(post, Post::There(_));
+        // Every ten seconds: did the owner move this job, or is it time to try the other machine again?
+        let moved = || match places.away.place("engine_wake") {
+            None => away,
+            Some(p) if away => place.as_ref().is_none_or(|old| old.to != p.to),
+            Some(p) => !p.fallback || failed.is_none_or(|t| t.elapsed() > AGAIN),
+        };
+        if let Err(e) = follow(post, &mic, &fresh, &moved, heard) {
+            eprintln!("own wake words: {e:#}");
+            failed = away.then(Instant::now);
+        }
+        set("listening", json!(false));
+        if fresh() {
+            std::thread::sleep(Duration::from_secs(2));
         }
     }
 }
@@ -263,14 +307,63 @@ impl Drop for Mic {
         let _ = self.0.wait();
     }
 }
-fn follow(s: &Stream, name: &str, fresh: &dyn Fn() -> bool, heard: impl Fn(&str)) -> Result<()> {
+fn follow(post: Post, name: &str, fresh: &dyn Fn() -> bool, moved: &dyn Fn() -> bool, heard: impl Fn(&str)) -> Result<()> {
     let mut mic = Mic::open(name)?;
-    while let Some(pcm) = mic.next().filter(|_| fresh()) {
-        if let Some(w) = s.feed(&pcm) {
-            heard(&w);
+    let mut n = 0u32;
+    let mut go = || {
+        n += 1;
+        fresh() && !(n % 100 == 0 && moved())
+    };
+    match post {
+        Post::Here(e) => {
+            let s = e.stream()?;
+            while let Some(pcm) = mic.next().filter(|_| go()) {
+                if let Some(w) = s.feed(&pcm) {
+                    heard(&w);
+                }
+            }
+        }
+        Post::There(mut g) => {
+            while let Some(pcm) = mic.next().filter(|_| go()) {
+                if let Some(w) = g.feed(&pcm)? {
+                    heard(&w);
+                }
+            }
         }
     }
     Ok(())
+}
+/// Listen for another NuvoraOS. Its words come as sounds, the way `lines` writes them.
+pub fn guest(places: &Places, words: &str, r: &mut impl std::io::BufRead, w: &mut impl std::io::Write) -> Result<()> {
+    let known = std::fs::read_to_string(places.wake.join("tokens.txt")).context("the wake word model is not installed")?;
+    if !understood(words, &known) {
+        bail!("those are no wake words for this model");
+    }
+    let ears = places.spotter(words)?;
+    let s = ears.stream()?;
+    crate::wyoming::write(w, "nuvora-ready", json!({}), &[])?;
+    while let Some(e) = crate::wyoming::read(r)? {
+        if e.kind != "audio-chunk" {
+            continue;
+        }
+        for c in common::wav::mono(&e.sound, 1).chunks(1600) {
+            if let Some(n) = s.feed(c) {
+                crate::wyoming::write(w, "nuvora-heard", json!({ "n": n }), &[])?;
+            }
+        }
+    }
+    Ok(())
+}
+/// The library ends the whole program at a sound it does not know, so look first.
+fn understood(words: &str, tokens: &str) -> bool {
+    let known: BTreeSet<&str> = tokens.lines().filter_map(|l| l.split_whitespace().next()).collect();
+    let number = |s: Option<&str>, mark: char, most: f32| s.and_then(|s| s.strip_prefix(mark)).and_then(|s| s.parse::<f32>().ok()).is_some_and(|n| (0.0..=most).contains(&n));
+    let line = |l: &str| {
+        let p: Vec<&str> = l.split(' ').collect();
+        let Some(n) = p.len().checked_sub(3).filter(|n| (1..=60).contains(n)) else { return false };
+        p[..n].iter().all(|t| known.contains(t)) && number(Some(p[n]), ':', 10.0) && number(Some(p[n + 1]), '#', 1.0) && number(Some(p[n + 2]), '@', MOST as f32)
+    };
+    !words.is_empty() && words.len() < 1 << 17 && words.lines().count() <= 2000 && words.lines().all(line)
 }
 /// The owner says a word once, into the microphone of this server. Only its sounds are kept.
 pub fn teach(places: &Places, word: &str) -> Result<Value> {
@@ -324,7 +417,7 @@ fn tell(address: &str) -> Result<bool> {
 /// The model hears a word in the recording that comes with it.
 pub fn check(places: &Places) -> Result<()> {
     let ears = Spotter::open(&places.lib, &places.wake, Some(&places.npu.join("wake")), "L AY1 T AH1 P :1.5 #0.25 @x\n")?;
-    let (rate, pcm) = crate::wyoming::read_wav(&std::fs::read(places.wake.join("test_wavs/en_0.wav"))?)?;
+    let (rate, pcm) = common::wav::read_wav(&std::fs::read(places.wake.join("test_wavs/en_0.wav"))?)?;
     if ears.find(rate, &pcm)?.is_empty() {
         bail!("the model did not hear the word in its test recording");
     }
@@ -341,7 +434,7 @@ pub fn spot(places: &Places, words: &str, level: &str, say: Say, files: &[&Strin
     }
     let ears = places.spotter(&places.lessons.keywords(&words, level))?;
     for f in files {
-        let (rate, pcm) = crate::wyoming::read_wav(&std::fs::read(f)?)?;
+        let (rate, pcm) = common::wav::read_wav(&std::fs::read(f)?)?;
         let heard: Vec<_> = ears.find(rate, &pcm)?.iter().filter_map(|n| words.get(n.parse::<usize>().ok()?).cloned()).collect();
         // What the model takes a short recording for, to see why a word was missed.
         let sounds = (pcm.len() < rate as usize * 10).then(|| r.sounds(rate, &pcm));
@@ -359,6 +452,14 @@ mod tests {
         assert_eq!(spelled("a Computer", BOOK), ["AH0 K AH0 M P", "EY1 K AH0 M P"]);
         assert!(spelled("Hey Nuvora", BOOK).is_empty());
         assert!(spelled("नमस्ते", BOOK).is_empty());
+    }
+    #[test]
+    fn words_from_others_are_checked() {
+        let t = "<blk> 0\nAH0 1\nK 2\nHH 3\n";
+        assert!(understood("K AH0 :1.25 #0.3 @0\nHH AH0 :1 #0.35 @1\n", t));
+        for w in ["", "K ZZ :1 #0.3 @0", "K AH0", "K :x #0.3 @0", "K :1 #9 @0", "K  AH0 :1 #0.3 @0", ":1 #0.3 @0"] {
+            assert!(!understood(w, t), "{w}");
+        }
     }
     #[test]
     fn words_of_the_settings() {

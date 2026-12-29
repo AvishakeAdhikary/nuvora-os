@@ -45,6 +45,8 @@ const router = createRouter({
   scrollBehavior: (to, _from, saved) => saved || { top: 0 },
   routes: [
     ...pages.filter((p) => p.path).map((p) => ({ path: p.path, component: p.file, meta: p })),
+    { path: "/apps/new", component: () => import("./pages/OwnApp.vue"), meta: { name: "Your own app", area: "apps", level: 2 } },
+    { path: "/apps/:id/edit", component: () => import("./pages/OwnApp.vue"), meta: { name: "Your own app", area: "apps", level: 2 } },
     { path: "/apps/:id", component: () => import("./pages/AppPage.vue"), meta: { name: "Application" } },
     { path: "/open/:id", component: () => import("./pages/Open.vue"), meta: { name: "Application" } },
     { path: "/join/:code", component: () => import("./pages/Join.vue"), meta: { name: "Direct share", open: true } },

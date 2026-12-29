@@ -1,12 +1,24 @@
-//! Core state: one SQLite file.
+//! Core state: one SQLite file with one connection that writes and several that read.
+//!
+//! Nobody who reads ever waits for a write. A write itself is quick, because it only reaches the memory of the system:
+//! bringing it onto the card, which can take a second on a slow one, is the work of a thread of its own.
+//! Rule: never ask for the writer while holding a reader. The other way round is allowed.
 use anyhow::Result;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub struct Db(Mutex<Connection>);
+pub struct Db {
+    writer: Mutex<Connection>,
+    readers: common::sync::Pool<Connection>,
+    /// Brings the log of writes into the file.
+    keeper: Mutex<Connection>,
+}
+fn guard(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
@@ -42,7 +54,7 @@ impl Db {
         Ok(())
     }
     fn raw(&self, key: &str) -> Option<String> {
-        self.lock().query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
+        self.read().query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
     }
     pub fn open(path: &Path) -> Result<Db> {
         let c = Connection::open(path)?;
@@ -72,10 +84,44 @@ impl Db {
         }
         crate::auth::bring_forward(&c)?;
         crate::guard::chain(&c)?;
-        Ok(Db(Mutex::new(c)))
+        c.execute_batch("PRAGMA wal_autocheckpoint=0; PRAGMA busy_timeout=5000;")?;
+        let reader = || -> Result<Connection> {
+            let c = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+            c.execute_batch("PRAGMA query_only=ON; PRAGMA cache_size=-512; PRAGMA busy_timeout=5000;")?;
+            Ok(c)
+        };
+        let keeper = Connection::open(path)?;
+        keeper.execute_batch("PRAGMA synchronous=NORMAL; PRAGMA cache_size=-256; PRAGMA busy_timeout=5000;")?;
+        Ok(Db { writer: Mutex::new(c), readers: common::sync::Pool::new(vec![reader()?, reader()?, reader()?]), keeper: Mutex::new(keeper) })
     }
+    /// The connection that writes. Also for reading what decides about the write that follows.
     pub fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        guard(&self.writer)
+    }
+    /// A connection that only reads. It sees everything that was written before.
+    pub fn read(&self) -> MutexGuard<'_, Connection> {
+        self.readers.get()
+    }
+    /// Bring everything written so far onto the card. Can take long; not for a thread that answers requests.
+    pub fn settle(&self) -> Result<()> {
+        Ok(guard(&self.keeper).query_row("PRAGMA wal_checkpoint(FULL)", [], |_| Ok(()))?)
+    }
+    /// Every five minutes, if something was written.
+    pub fn keep(self: &Arc<Self>) {
+        let db = Arc::downgrade(self);
+        std::thread::spawn(move || {
+            let mut old = 0;
+            loop {
+                std::thread::sleep(Duration::from_secs(300));
+                let Some(db) = db.upgrade() else { return };
+                let c = guard(&db.keeper);
+                let now = c.query_row("PRAGMA data_version", [], |r| r.get::<_, i64>(0)).unwrap_or(old + 1);
+                // Passive: takes what it can get without making anybody wait.
+                if now != old && c.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(())).is_ok() {
+                    old = now;
+                }
+            }
+        });
     }
     pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
         self.raw(key).and_then(|v| serde_json::from_str(&common::seal::open(&v).ok()?).ok()).unwrap_or_default()
@@ -98,5 +144,44 @@ impl Db {
         let Ok(t) = c.unchecked_transaction() else { return };
         let _ = t.execute("INSERT INTO audit(time,who,address,action,status) VALUES(?1,?2,?3,?4,?5)", params![now(), who, address, action, status]);
         let _ = crate::guard::chain(&t).and_then(|()| t.commit());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn readers_do_not_wait_for_the_writer() {
+        let d = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(&d.path().join("t.db")).unwrap());
+        db.set("a", &1).unwrap();
+        let w = db.lock();
+        w.execute_batch("BEGIN IMMEDIATE; UPDATE kv SET value='2' WHERE key='a';").unwrap();
+        // From other threads, more of them than there are readers.
+        std::thread::scope(|t| {
+            for _ in 0..12 {
+                t.spawn(|| (0..200).for_each(|_| assert_eq!(db.get::<i64>("a"), 1)));
+            }
+        });
+        w.execute_batch("COMMIT").unwrap();
+        drop(w);
+        assert_eq!(db.get::<i64>("a"), 2);
+        assert!(db.read().execute("DELETE FROM kv", []).is_err());
+        db.settle().unwrap();
+    }
+    #[test]
+    fn many_writers_lose_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(&d.path().join("t.db")).unwrap());
+        std::thread::scope(|t| {
+            for n in 0..8 {
+                let db = &db;
+                t.spawn(move || (0..50).for_each(|i| db.audit(&format!("{n}"), "::1", &format!("{i}"), 200)));
+            }
+            t.spawn(|| (0..20).for_each(|_| db.settle().unwrap()));
+        });
+        let n: i64 = db.read().query_row("SELECT count(*) FROM audit", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 400);
+        assert_eq!(crate::guard::problem(&db.read(), &[]).unwrap(), None);
     }
 }

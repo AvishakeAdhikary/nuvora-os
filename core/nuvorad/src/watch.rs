@@ -14,7 +14,6 @@ use std::time::{Duration, Instant, SystemTime};
 use tokio::io::AsyncWriteExt;
 
 const GO2RTC: &str = "http://127.0.0.1:1984/api";
-const DETECT: &str = "http://127.0.0.1:8990/detect";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Watch {
@@ -46,13 +45,13 @@ fn news(before: &Seen, now: &Seen) -> Vec<String> {
 fn folder(camera: &str) -> std::path::PathBuf {
     common::media_dir().join("Cameras").join(camera)
 }
-async fn look(app: &App, camera: &str, w: &Watch) -> Result<(Vec<u8>, Seen)> {
+async fn look(app: &App, camera: &str, w: &Watch) -> Result<(axum::body::Bytes, Seen)> {
     let r = app.http.get(format!("{GO2RTC}/frame.jpeg")).query(&[("src", camera)]).timeout(Duration::from_secs(20)).send().await?;
     if !r.status().is_success() {
         bail!("the camera did not answer");
     }
-    let jpeg = r.bytes().await?.to_vec();
-    let v: Value = app.http.post(DETECT).body(jpeg.clone()).timeout(Duration::from_secs(60)).send().await?.error_for_status()?.json().await?;
+    let jpeg = r.bytes().await?;
+    let v = crate::offload::detect(app, jpeg.clone()).await?;
     let seen = v["objects"]
         .as_array()
         .into_iter()
@@ -89,7 +88,7 @@ fn stamp() -> String {
     unsafe { libc::localtime_r(&t, &mut tm) };
     format!("{:04}-{:02}-{:02} {:02}-{:02}-{:02}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
-async fn event(app: Arc<App>, camera: String, labels: Vec<String>, jpeg: Vec<u8>, speak: bool) {
+async fn event(app: Arc<App>, camera: String, labels: Vec<String>, jpeg: axum::body::Bytes, speak: bool) {
     let dir = folder(&camera);
     let name = format!("{} {}", stamp(), labels.join(" "));
     let r = async {
@@ -129,9 +128,14 @@ pub async fn run(app: Arc<App>) {
     loop {
         tokio::time::sleep(Duration::from_secs(4)).await;
         let all: All = app.db.get("camera_watch");
+        round = round.wrapping_add(1);
+        // A provider is paid for each picture, so it gets one in 32 seconds instead of one in four.
+        if round % 8 != 1 && crate::offload::place(&app, "vision").is_some_and(|p| p.kind == "provider") {
+            continue;
+        }
         last.retain(|k, _| all.get(k).is_some_and(|w| w.on));
         for (camera, w) in all.iter().filter(|(_, w)| w.on) {
-            if round % 900 == 0 {
+            if round % 900 == 1 {
                 tidy(camera, if w.keep_days == 0 { 14 } else { w.keep_days });
             }
             let Ok((jpeg, now)) = look(&app, camera, w).await else { continue };
@@ -145,7 +149,6 @@ pub async fn run(app: Arc<App>) {
                 tokio::spawn(event(app.clone(), camera.clone(), fresh, jpeg, w.speak));
             }
         }
-        round = round.wrapping_add(1);
     }
 }
 

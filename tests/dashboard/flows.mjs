@@ -139,7 +139,7 @@ const look = async () => {
     return (await html.getAttribute("data-theme")) === "light" && (await html.getAttribute("data-nav")) === "rail";
   });
   await step("languages: every page changes and changes back", async () => {
-    for (const [l, word, dir] of [["es", "Ajustes", "ltr"], ["ru", "Настройки", "ltr"], ["ar", "الإعدادات", "rtl"], ["zh-TW", "設定", "ltr"], ["pt-BR", "Configurações", "ltr"], ["en", "Settings", "ltr"]]) {
+    for (const [l, word, dir] of [["es", "Ajustes", "ltr"], ["ru", "Настройки", "ltr"], ["ar", "الإعدادات", "rtl"], ["zh-TW", "設定", "ltr"], ["pt-BR", "Configurações", "ltr"], ["de", "Einstellungen", "ltr"], ["uk", "Налаштування", "ltr"], ["ko", "설정", "ltr"], ["zh-CN", "设置", "ltr"], ["en", "Settings", "ltr"]]) {
       await p.locator("select").filter({ has: p.locator('option[value="zh-TW"]') }).selectOption(l);
       await p.getByRole("heading", { name: word, level: 1, exact: true }).waitFor();
       if ((await html.getAttribute("dir")) !== dir) return Promise.reject(new Error(`${l} is not ${dir}`));
@@ -219,6 +219,40 @@ const second = async () => {
 };
 await Promise.all([files(), second(), terminal(), share()]); await empty();
 await Promise.all([chat(), people(), setup(), controls()]);
+// An app of the owner's own, from a docker command to a running page, and a job of the AI on another machine.
+const own = async () => {
+  const p = await tab("/apps/new"), id = "own-flow-test";
+  const app = () => p.evaluate(async (i) => (await (await fetch("/api/apps")).json()).find((a) => a.id === i), id);
+  await step("own app: a docker command fills in the form", async () => {
+    await p.getByLabel(/docker run command/).fill("docker run -d --name flow-test --privileged -p 18095:80 -e GREETING=hello nginx:1.30-alpine");
+    await p.getByRole("button", { name: "Read", exact: true }).click(); await p.getByText("Different from the original").waitFor();
+    const v = [await p.getByLabel("On this server").inputValue(), await p.getByLabel("In the container", { exact: true }).inputValue(), await p.getByLabel("Image", { exact: true }).inputValue()];
+    return (v[0] === "18095" && v[1] === "80" && v[2].endsWith("nginx:1.30-alpine") && (await p.locator(".notes").textContent()).includes("--privileged")) || Promise.reject(new Error(v.join(" ")));
+  });
+  await step("own app: install it", async () => {
+    await p.getByRole("button", { name: "Install", exact: true }).click(); await p.waitForURL("**/apps/" + id);
+    for (let n = 0; n < 120; n++) { const a = await app(); if (a?.installed && a.state === "running") return; await p.waitForTimeout(1500); }
+    throw new Error(JSON.stringify(await app()));
+  });
+  await step("own app: change it", async () => {
+    await p.goto(BASE + "/apps/" + id); await p.getByRole("link", { name: "Change" }).click(); await p.getByRole("heading", { name: "Change your app" }).waitFor();
+    return (await p.getByLabel(/Variables/).inputValue()) === "GREETING=hello";
+  });
+  await step("own app: remove it", async () => {
+    await p.evaluate((i) => fetch("/api/apps/" + i + "/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ delete_data: true, confirm: "delete" }) }), id);
+    for (let n = 0; n < 40; n++) { if (!(await app())?.installed) return; await p.waitForTimeout(1000); }
+    return false;
+  });
+};
+const places = async () => {
+  const p = await tab("/ai?tab=Where+it+runs");
+  const job = p.locator("li.job").filter({ has: p.getByText("Voices", { exact: true }) });
+  await step("ai places: a server that does not answer is said so, and this one again", async () => {
+    await job.getByLabel("Place").selectOption("wyoming"); await job.getByLabel("Address and port").fill("127.0.0.1:9");
+    await job.getByRole("button", { name: "Save" }).click(); await job.getByRole("button", { name: "Test" }).click(); await job.locator(".note.bad").waitFor({ timeout: 40000 });
+    await job.getByLabel("Place").selectOption(""); await job.getByRole("button", { name: "Save" }).click(); await job.locator(".pill").filter({ hasText: /on this server|not installed/ }).waitFor();
+  });
+};
 const filter = async () => {
   const p = await tab("/apps");
   await step("apps: show only what is installed or running", async () => {
@@ -230,7 +264,7 @@ const filter = async () => {
     }
   });
 };
-for (const f of [doors, palette, filter, arrange, look]) { await empty(); await f(); }
+for (const f of [own, places, doors, palette, filter, arrange, look]) { await empty(); await f(); }
 ok("no script errors and nothing loaded from outside", !errors.length, [...new Set(errors)].join(" | "));
 await b.close();
 console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

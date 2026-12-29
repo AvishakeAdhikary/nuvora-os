@@ -1,7 +1,7 @@
 //! What runs where: every job that can use more than one part of the chip, what the owner chose and what it
 //! really uses now. Also the owner's wake words, and the finer settings of each app.
 use crate::apps::current as app_get;
-use crate::{App, E, R, S, helper, ok};
+use crate::{App, E, R, S, helper, ok, wire};
 use anyhow::{Context, Result};
 use axum::extract::{Path, Query, State};
 use axum::{Json, Router, routing::*};
@@ -13,20 +13,13 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 /// One question to the speech service, over the Wyoming protocol.
 async fn speech(kind: &str, data: Value, seconds: u64) -> Result<Value> {
     let work = async {
-        let mut c = BufReader::new(tokio::net::TcpStream::connect("127.0.0.1:10300").await.context("The voice assistant is not running.")?);
-        c.write_all(format!("{}\n", json!({ "type": kind, "data": data })).as_bytes()).await?;
-        let mut line = String::new();
-        (&mut c).take(1 << 20).read_line(&mut line).await?;
-        let h: Value = serde_json::from_str(&line).context("The voice assistant gave no answer.")?;
-        let n = h["data_length"].as_u64().unwrap_or(0);
-        let mut b = vec![0; n.min(1 << 20) as usize];
-        c.read_exact(&mut b).await?;
-        Ok(serde_json::from_slice(&b)?)
+        let (mut r, mut w) = wire::open(wire::SPEECH).await.context("The voice assistant is not running.")?;
+        wire::write(&mut w, kind, data, &[]).await?;
+        Ok(wire::read(&mut r).await?.context("The voice assistant gave no answer.")?.data)
     };
     tokio::time::timeout(Duration::from_secs(seconds), work).await.context("The voice assistant takes too long to answer.")?
 }
@@ -51,7 +44,7 @@ async fn show(State(app): S) -> R {
             jobs.push(json!({
                 "app": m.id, "app_name": m.name, "installed": inst.is_some(), "running": inst.as_ref().is_some_and(|i| i.enabled), "key": s.key, "label": s.label, "note": s.note,
                 "choices": s.choices, "blocked": s.blocked, "choice": inst.as_ref().and_then(|i| i.settings.get(&s.key)).filter(|v| !v.is_empty()).unwrap_or(&s.default),
-                "on": now["on"], "why": now["why"], "last": now["last"],
+                "on": now["on"], "why": now["why"], "last": now["last"], "away": crate::offload::state(&app, if m.id == "npu-vision" { "vision" } else { &s.key }),
             }));
         }
     }

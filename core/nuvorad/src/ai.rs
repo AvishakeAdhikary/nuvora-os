@@ -1,11 +1,11 @@
 //! Local and remote language models, and image recognition on the NPU.
 use crate::agent::Event;
 use crate::llm::{self, Limits, Msg, Provider};
-use crate::{App, E, R, S, not_found, ok};
+use crate::{App, E, R, S, ok};
 use anyhow::{Context, Result};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::Response;
 use axum::{Extension, Json, Router, routing::*};
 use common::proto::installed;
@@ -42,6 +42,8 @@ async fn status(State(app): S) -> R {
     Ok(Json(json!({
         "local": { "installed": installed("llama").is_some(), "ready": fine(llm), "model": installed("llama").and_then(|i| i.settings.get("model").cloned()), "models": models, "suggested": suggested() },
         "npu": { "installed": installed("npu-vision").is_some(), "ready": fine(npu) },
+        "vision": crate::offload::state(&app, "vision"),
+        "servers": crate::cluster::names(&app),
         "providers": p.iter().map(|p| json!({ "name": p.name, "url": p.url, "model": p.model, "api": if p.anthropic() { "anthropic" } else { "openai" }, "key_set": !p.key.is_empty() })).collect::<Vec<_>>(),
     })))
 }
@@ -89,7 +91,7 @@ async fn delete_model(Path(file): Path<String>) -> R {
 async fn providers(State(app): S, Json(mut new): Json<Vec<Provider>>) -> R {
     let old: Vec<Provider> = app.db.get("ai_providers");
     for p in &mut new {
-        if !p.url.starts_with("https://") && !p.url.starts_with("http://") || p.name.is_empty() || p.name == "local" {
+        if !p.url.starts_with("https://") && !p.url.starts_with("http://") || p.name.is_empty() || p.name == "local" || p.name.starts_with("server:") {
             return Err(anyhow::anyhow!("Each provider needs a name and an http(s) address.").into());
         }
         if !["", "openai", "anthropic"].contains(&p.api.as_str()) {
@@ -200,19 +202,34 @@ fn pass(r: reqwest::Response) -> Result<Response, E> {
     Ok(b.body(Body::from_stream(r.bytes_stream()))?)
 }
 /// OpenAI-compatible API for other programs. Needs an access token with the `ai` scope.
-async fn openai(State(app): S, Path(path): Path<String>, h: HeaderMap, m: axum::http::Method, body: Bytes) -> Result<Response, E> {
-    if !matches!(crate::auth::token(&app, &h), Some((_, w)) if w.rights.level("ai") >= crate::rights::SEE) {
+async fn openai(State(app): S, Path(path): Path<String>, req: axum::extract::Request) -> Result<Response, E> {
+    use axum::extract::FromRequest;
+    if !matches!(crate::auth::token(&app, req.headers()), Some((_, w)) if w.rights.level("ai") >= crate::rights::SEE) {
         return Err(E(StatusCode::UNAUTHORIZED, "Give an access token with the ai scope.".into()));
     }
-    if !["chat/completions", "completions", "embeddings", "models"].contains(&path.as_str()) {
-        return Err(not_found("That address"));
+    let read = req.method() == axum::http::Method::GET;
+    let refused = |e: String| E(StatusCode::BAD_REQUEST, e);
+    match (read, path.as_str()) {
+        (true, "audio/wake") => Ok(crate::offload::wake_for_others(axum::extract::ws::WebSocketUpgrade::from_request(req, &app).await.map_err(|e| refused(e.to_string()))?).await),
+        (false, "audio/transcriptions") => crate::offload::transcriptions(axum::extract::Multipart::from_request(req, &app).await.map_err(|e| refused(e.to_string()))?).await,
+        (false, "audio/speech") => crate::offload::speech(Bytes::from_request(req, &app).await.map_err(|e| refused(e.to_string()))?).await,
+        (false, "vision/detect") => Ok(axum::response::IntoResponse::into_response(crate::offload::look(&app, Bytes::from_request(req, &app).await.map_err(|e| refused(e.to_string()))?).await?)),
+        // Without a language model this server still offers its speech and object detection.
+        (true, "models") => match app.http.get(format!("{LOCAL}/v1/models")).send().await {
+            Ok(r) if r.status().is_success() => pass(r),
+            _ => Ok(axum::response::IntoResponse::into_response(Json(json!({ "object": "list", "data": [] })))),
+        },
+        (_, "chat/completions" | "completions" | "embeddings") => {
+            let to = format!("{LOCAL}/v1/{path}");
+            let body = Bytes::from_request(req, &app).await.map_err(|e| refused(e.to_string()))?;
+            pass(app.http.post(to).header("content-type", "application/json").body(body).send().await.map_err(|_| E(StatusCode::BAD_GATEWAY, "The local model is not running.".into()))?)
+        }
+        _ => Err(crate::offload::unknown()),
     }
-    let req = if m == "GET" { app.http.get(format!("{LOCAL}/v1/{path}")) } else { app.http.post(format!("{LOCAL}/v1/{path}")).header("content-type", "application/json").body(body) };
-    pass(req.send().await.map_err(|_| E(StatusCode::BAD_GATEWAY, "The local model is not running.".into()))?)
 }
-/// Find objects in a picture, on the NPU.
-async fn vision(State(app): S, body: Bytes) -> Result<Response, E> {
-    pass(app.http.post(format!("{NPU}/detect")).body(body).timeout(std::time::Duration::from_secs(30)).send().await.map_err(|_| E(StatusCode::BAD_GATEWAY, "The NPU service is not running.".into()))?)
+/// Find objects in a picture, where the owner chose.
+async fn vision(State(app): S, body: Bytes) -> R {
+    crate::offload::detect(&app, body).await.map(Json).map_err(|e| E(StatusCode::BAD_GATEWAY, format!("{e:#}")))
 }
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
@@ -225,5 +242,5 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/ai/vision", post(vision).layer(axum::extract::DefaultBodyLimit::max(20 << 20)))
 }
 pub fn public_routes() -> Router<Arc<App>> {
-    Router::new().route("/v1/{*path}", get(openai).post(openai))
+    Router::new().route("/v1/{*path}", get(openai).post(openai)).layer(axum::extract::DefaultBodyLimit::max(32 << 20))
 }

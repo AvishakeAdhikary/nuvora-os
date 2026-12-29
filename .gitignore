@@ -2,6 +2,7 @@
 /work/
 /cache/
 target/
+target-threads/
 node_modules/
 dashboard/dist/
 *.img

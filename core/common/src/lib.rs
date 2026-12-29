@@ -7,6 +7,9 @@ pub mod npu;
 pub mod proto;
 pub mod screen;
 pub mod seal;
+pub mod sync;
+pub mod vision;
+pub mod wav;
 
 use std::path::PathBuf;
 

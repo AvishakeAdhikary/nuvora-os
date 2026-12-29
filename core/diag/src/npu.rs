@@ -93,7 +93,7 @@ fn decode(out: &[Vec<f32>], grids: &[(usize, usize)], min: f32) -> Result<Vec<Fo
                 e.iter().enumerate().map(|(b, x)| b as f32 * x).sum::<f32>() / e.iter().sum::<f32>()
             };
             let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
-            all.push(Found { label: LABELS[class], score, bounds: [(x - side(0)) * stride, (y - side(1)) * stride, (x + side(2)) * stride, (y + side(3)) * stride] });
+            all.push(Found { label: common::vision::LABELS[class], score, bounds: [(x - side(0)) * stride, (y - side(1)) * stride, (x + side(2)) * stride, (y + side(3)) * stride] });
         }
     }
     all.sort_by(|a, b| b.score.total_cmp(&a.score));
@@ -146,13 +146,6 @@ pub fn test(picture: Option<&str>) -> Result<Value> {
         "slowest_ms": (times[times.len() - 1] * 10.0).round() / 10.0, "interrupts": irqs, "recognition_checked": picture.is_some(), "found": found.iter().map(Found::json).collect::<Vec<_>>() }))
 }
 
-const LABELS: [&str; 80] = [
-    "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light", "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat",
-    "dog", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee", "skis", "snowboard", "sports ball",
-    "kite", "baseball bat", "baseball glove", "skateboard", "surfboard", "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
-    "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch", "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse",
-    "remote", "keyboard", "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear", "hair drier", "toothbrush",
-];
 
 #[cfg(test)]
 mod tests {

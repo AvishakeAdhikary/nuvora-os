@@ -193,6 +193,47 @@ pub struct Deployment {
     pub memory_mb: u32,
 }
 
+/// One of the owner's own apps: one or more container images that run together.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Own {
+    /// Starts with `own-`.
+    pub id: String,
+    pub name: String,
+    pub summary: String,
+    /// The port of this machine that has its web page. 0: none.
+    pub port: u16,
+    pub ports: Vec<crate::manifest::Map>,
+    pub parts: Vec<OwnPart>,
+    /// For images that are not public.
+    pub registry_user: String,
+    pub registry_password: String,
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnPart {
+    pub name: String,
+    pub image: String,
+    /// Replaces the program that the image starts.
+    pub command: Vec<String>,
+    /// Replaces its arguments.
+    pub args: Vec<String>,
+    pub workdir: String,
+    pub user: String,
+    pub memory_mb: u32,
+    pub env: BTreeMap<String, String>,
+    pub folders: Vec<OwnFolder>,
+    pub after: Vec<String>,
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OwnFolder {
+    /// Name in the app's data, or a folder of the media library (empty: all of it).
+    pub name: String,
+    pub path: String,
+    pub media: bool,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Tuning {
     #[serde(default)]
@@ -323,6 +364,10 @@ pub enum Request {
     RequestLog { lines: u32 },
 
     AppInstall { id: String, settings: BTreeMap<String, String> },
+    /// Make or change one of the owner's own apps and install it.
+    OwnSet { app: Own, new: bool },
+    /// Ask the registry whether the tag of an own app means a newer image now.
+    OwnCheck { id: String },
     AppRemove { id: String, delete_data: bool },
     AppUpdate { id: String },
     AppRollback { id: String },
