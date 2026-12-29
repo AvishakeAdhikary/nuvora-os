@@ -13,7 +13,7 @@ if ! echo "$NVIDIA_SOURCE  $src" | sha256sum -c --status 2>/dev/null; then
   mv "$src.part" "$src"
 fi
 log "building NVIDIA modules $NVIDIA"
-B=$WORK/nvidia; rm -rf "$B"; snap=http://snapshot.debian.org/archive
+B=$WORK/nvidia; rm -rf "$B"; mkdir -p "$WORK"; snap=http://snapshot.debian.org/archive
 mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --include=linux-headers-amd64,gcc,g++,make,xz-utils,kmod \
   --aptopt='Acquire::Check-Valid-Until "false"' --aptopt='Acquire::Retries "10"' --aptopt='APT::Install-Recommends "false"' \
   "$SUITE" "$B" "deb $snap/debian/$SNAPSHOT $SUITE main" "deb $snap/debian/$SNAPSHOT $SUITE-updates main" "deb $snap/debian-security/$SNAPSHOT $SUITE-security main"
