@@ -4,7 +4,7 @@ NuvoraOS itself is GPL-3.0. This lists what it contains or downloads.
 
 ## Read this before you pass an image on
 
-These parts are **not open source**. Nobody has reviewed their terms for redistribution, so the repository and images stay private for now.
+These parts are **not open source**. This repository contains none of them, only the addresses they are downloaded from.
 
 | Part | Where | Terms |
 |---|---|---|
