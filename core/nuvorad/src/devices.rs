@@ -85,7 +85,7 @@ async fn wake() -> R {
     let said = speech("nuvora-status", json!({}), 3).await;
     let w = said.as_ref().map(|s| s["wake"].clone()).unwrap_or_default();
     let set = |k: &str, d: &str| i.settings.get(k).filter(|v| !v.is_empty()).cloned().unwrap_or(d.into());
-    Ok(Json(json!({ "installed": true, "running": said.is_ok(), "words": w["words"], "listening": w["listening"] == true, "last": w["last"], "error": w["error"],
+    Ok(Json(json!({ "installed": true, "running": said.is_ok(), "words": w["words"], "listening": w["listening"] == true, "last": w["last"], "error": w["error"], "practising": w["practising"],
         "settings": { "wake": set("wake", "okay_nabu"), "wake_words": set("wake_words", ""), "wake_level": set("wake_level", "normal") } })))
 }
 #[derive(Deserialize)]

@@ -190,11 +190,12 @@ fn suited<'a>(voices: &'a [Voice], text: &str) -> impl Iterator<Item = &'a Voice
         None => v.language.starts_with("en") || v.language.starts_with("hi"),
     })
 }
-/// A voice says a text several times. It sounds a little different each time, as with people.
+/// A voice says a text several times, in different tones, because the end of a word changes with them.
+/// It sounds a little different each time, as with people.
 fn record(m: &Mouth, v: &Voice, text: &str) -> Vec<(u32, Vec<f32>)> {
-    (0..TIMES).filter_map(|_| {
+    ["", ".", "!", "?"].iter().filter_map(|tone| {
         let (mut rate, mut pcm) = (0, vec![]);
-        m.say(text, v.speaker, 1.0, &mut |r, p| {
+        m.say(&format!("{text}{tone}"), v.speaker, 1.0, &mut |r, p| {
             rate = r;
             pcm.extend_from_slice(p);
             Ok(())
@@ -202,7 +203,6 @@ fn record(m: &Mouth, v: &Voice, text: &str) -> Vec<(u32, Vec<f32>)> {
         Some((rate, pcm))
     }).collect()
 }
-const TIMES: usize = 4;
 
 fn main() -> Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
