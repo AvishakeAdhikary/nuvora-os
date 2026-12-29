@@ -15,6 +15,9 @@ User=nuvora-screen
 Group=nuvora-screen
 SupplementaryGroups=tty
 Environment=TERM=linux
+# Messages of the start and of the kernel go to the log only. On this screen they would be written over the picture.
+ExecStartPre=+/bin/kill -s SIGRTMIN+21 1
+ExecStartPre=+-/bin/dmesg -n 2
 ExecStart=/usr/lib/nuvora/nuvora-console --animate
 StandardInput=tty-force
 StandardOutput=tty
