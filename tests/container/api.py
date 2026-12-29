@@ -1130,8 +1130,12 @@ def machine():
     ok("display: off at first, with settings", p["saved"]["on"] is False and p["saved"]["seconds"] >= 2, p)
     ok("display: brightness has limits", call("PUT", "/api/panel", {**p["saved"], "brightness": 101})[0] == 400)
     ok("display: only known pages", call("PUT", "/api/panel", {**p["saved"], "pages": ["../x"]})[0] == 400)
-    ok("display: without its bus it waits for a restart", call("PUT", "/api/panel", {**p["saved"], "on": True, "brightness": 30})[1].get("restart") is True)
-    ok("display: remembered", call("GET", "/api/panel")[1]["saved"]["brightness"] == 30)
+    r = call("PUT", "/api/panel", {**p["saved"], "on": True, "brightness": 30})
+    if call("GET", "/api/overview")[1]["pc"]:
+        ok("display: a machine without pins says so", r[0] == 400 and "pins" in str(r[1]), r)
+    else:
+        ok("display: without its bus it waits for a restart", r[1].get("restart") is True, r)
+        ok("display: remembered", call("GET", "/api/panel")[1]["saved"]["brightness"] == 30)
     call("PUT", "/api/panel", {**p["saved"], "on": False})
     far = lambda **r: {"dir": "self", "kind": "sftp", "host": "127.0.0.1", "folder": "/data/home/admin", "user": "admin", **r}
     put = lambda r, pw="": call("PUT", "/api/storage/remote", {"remote": r, "password": pw}, timeout=120)

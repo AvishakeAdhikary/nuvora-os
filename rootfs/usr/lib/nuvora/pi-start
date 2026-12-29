@@ -8,7 +8,8 @@ if [ -n "${NUVORA_START_DIR:-}" ]; then T=$NUVORA_START_DIR/$s; mkdir -p "$T"
 else
   case $s in a) n=5 ;; b) n=6 ;; *) exit 1 ;; esac
   # Of the same card as the boot folder. Another NuvoraOS card in a USB reader has the same ids.
-  card=$(lsblk -nro PKNAME "$(findmnt -nro SOURCE --target "$D")" | head -n1)
+  # When several things are mounted there, the last one is what programs see.
+  card=$(lsblk -nro PKNAME "$(findmnt -nro SOURCE --target "$D" | tail -n1)" | head -n1)
   dev=$(lsblk -nrpo NAME,PARTUUID "/dev/$card" | awk -v u="4e55564f-5241-4f53-8000-00000000000$n" 'tolower($2) == u {print $1; exit}')
   [ -n "$dev" ] || { echo "pi-start: the start partition of slot $s was not found" >&2; exit 1; }
   M=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"' EXIT
