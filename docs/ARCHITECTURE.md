@@ -63,7 +63,7 @@ One PipeWire service runs as `nuvora-audio` and stays off until it is switched o
 
 The voice assistant is two parts: a satellite that listens for the wake word, and `nuvora-voice`, which offers speech recognition (NPU, or processor) and speech output to Home Assistant over the Wyoming protocol. Home Assistant understands the commands.
 
-**Own wake words.** The satellite only knows trained wake words. So `nuvora-voice` listens to the same microphone with a small speech model that writes down sounds, compares them with the sounds of the owner's words, and then tells the satellite to start listening, as a button on it would. How a word sounds comes from a pronunciation list, from the built-in voices saying it, and from the owner's own voice after teaching.
+**Own wake words.** The satellite only knows trained wake words. So `nuvora-voice` listens to the same microphone with a small speech model that writes down sounds, compares them with the sounds of the owner's words, and then tells the satellite to start listening, as a button on it would. How a word sounds comes from a pronunciation list, from the built-in voices saying it, and from the owner's own voice after teaching. In the background the voices then say each word again, and versions that are not recognised are learned as well.
 
 **Models on the NPU.** Rockchip's library ends the whole process when it refuses a model. A child process therefore tries each model first and compares its answer with a stored one.
 

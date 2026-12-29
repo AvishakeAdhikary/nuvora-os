@@ -93,9 +93,9 @@ app-opentubex-sync|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on,
 app-ytptube|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
 app-opencode|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
 app-brightbean|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
-apitokens|PC-TESTED|Rust tests: scopes, end date, no access to accounts and tokens
-connlimit|PC-TESTED|`api.py slow`, Rust tests
+apitokens|CI-TESTED|Rust tests: scopes, end date, no access to accounts and tokens
+connlimit|CI-TESTED|`api.py slow`, Rust tests
 owncontainers|Not started|Planned for 0.6
 appgate|Not started|Planned for 0.5, with users and permissions
-app-navidrome|PC-TESTED|`all-apps.sh`: install, sign in, backup, off and on
-app-holyarrs|PC-TESTED|`all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off
+app-navidrome|CI-TESTED|`all-apps.sh`: install, sign in, backup, off and on
+app-holyarrs|CI-TESTED|`all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off

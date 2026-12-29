@@ -4,7 +4,7 @@ Version 0.4.0. **It has not run on a ZERO 3E yet.** Software tests pass; everyth
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 52523573168](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52523573168), commit 5418ab1, 1,087 checks passed and none failed. It covers all 36 apps of 0.3.0, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+Evidence for CI-TESTED: [run 52590307817](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52590307817), commit cde1d40, 1,362 checks passed and none failed. It covers all 38 apps of 0.4.0, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -48,12 +48,12 @@ Evidence for CI-TESTED: [run 52523573168](https://github.com/AvishakeAdhikary/nu
 | Wake word, question, spoken answer | CI-TESTED | "What time is it?" was played into a virtual microphone and the answer was heard, also in Hindi and Bengali. No real microphone was used |
 | Several speakers in step | CI-TESTED | Two virtual speakers in a group, 0.00 ms apart. Real Bluetooth speakers add their own delay, which the Sound page can correct |
 | Bluetooth pairing | UNVERIFIED | Needs a USB Bluetooth adapter: the ZERO 3E has no radio |
-| Own wake words | CI-TESTED | `api.py wake-words`: said into a virtual microphone, with the built-in word off. On the ARM64 machine "Hey Nuvora" was heard at the fourth try, "Shuno Bondhu" at the first. How often they are heard: see below |
+| Own wake words | CI-TESTED | `api.py wake-words`: said into a virtual microphone, with the built-in word off. On the ARM64 machine "Hey Nuvora" and "Shuno Bondhu" were both heard at the first try. How often they are heard: see below |
 | Speech recognition, voices and own wake words on the NPU | UNVERIFIED | Fall back to the processor by themselves. Their speed on the board is unknown |
 
 Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English, Hindi, Bengali or Chinese. Measured on 40 recordings of real people for each language (FLEURS, a PC): 14.8% wrong words in Hindi and 15.9% in Bengali, many of them other spellings. Home Assistant knows fewer kinds of commands in these two languages than in English.
 
-**Own wake words, measured on a PC with computer voices, not people.** Six phrases were said 25 times each, 150 tries in all, always by a voice the model had not learned from. The normal level heard 78%: from 13 of 25 for "Shuno Bondhu" to 24 of 25 for "Okay computer". About 35 minutes of recorded speech, played against two sets of learned words, woke it up by mistake 3 times, so expect about two to three mistakes in each hour of talking near it. The level was chosen with the same recordings, which makes these figures a little kind. An earlier version heard 69% before and 88% after teaching, with the same voice for teaching and testing. A real microphone and real people can give other results, so teach every word you use.
+**Own wake words, measured on a PC with computer voices, not people.** A word is learned from the built-in voices. The system then says it again, and learns from every version it did not recognise. Afterwards it heard 599 of 600 tries at the normal level with voices it knew, over five separate learnings. With voices it had never heard, only 113 of 150 were (75%): from 14 of 25 for "Shuno Bondhu" to 22 of 25 for "Hello kitchen". So teach every word you use with your own voice. Six words were learned three times, and 33 minutes of recorded speech were played against each result. They woke it up by mistake 4, 3 and 0 times, always as the Hindi greeting "नमस्ते घर". Expect about four mistakes in each hour of talking near it, fewer without that word. The level was chosen with the same recordings, which makes these figures a little kind. A real microphone and real people can give other results.
 
 ## Agent and control
 
