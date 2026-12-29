@@ -2,7 +2,7 @@
 
 Version 0.5.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
-Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
+Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. VM-TESTED = the real PC image passed in a virtual machine. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
 Evidence for CI-TESTED: [run 52620378061](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52620378061), commit 296b46e, 1,434 checks passed and none failed. It covers all 38 apps, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
@@ -67,6 +67,19 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 | App limits, environment, configuration editor, kernel values | CI-TESTED | `api.py advanced` |
 | Clock speeds | UNVERIFIED | Need the board |
 
+## PC version
+
+| Part | State | Notes |
+|---|---|---|
+| Start from a stick with Secure Boot on | VM-TESTED | `tests/image/vm.py`. No real PC has started it yet |
+| Install on a drive, from the dashboard and from the text screen | VM-TESTED | Also what must be refused: the wrong word, the drive it runs from, drives that are too small |
+| Update, going back, a kernel that does not load, a version that never gets ready | VM-TESTED | Same test |
+| Disk memory when memory runs out | VM-TESTED | A program that needs more than the memory; its data comes back unchanged and the dashboard goes on answering |
+| Apps | UNVERIFIED | The test of every app on x86-64 is still to run |
+| NVIDIA driver | UNVERIFIED | The open module is built and fits the kernel, and the closed parts unpack. No machine with an NVIDIA card has run it |
+| Language models and video on a graphics card | UNVERIFIED | Needs a real card. Speech, voices and object detection run on the processor |
+| Network, sound and graphics hardware of real PCs | UNVERIFIED | |
+
 ## People and security
 
 | Part | State | Notes |
@@ -95,7 +108,7 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 |---|---|---|
 | Growing to the whole card | CI-TESTED | `tests/image/grow.sh` on loop disks. UNVERIFIED on a real card |
 | Partitions, drives after a restart, moving apps and media | CI-TESTED | `tests/image/drives.sh` on a virtual removable drive, also with the drive pulled out and moves cut off in the middle |
-| Disk memory | PC-TESTED | Set up, used and taken away in `drives.sh`. Its behaviour under real memory pressure has not been measured |
+| Disk memory | PC-TESTED | Set up, used and taken away in `drives.sh`. Under real memory pressure it was tested in a virtual PC, not on a memory card |
 | Memory and processor limits | CI-TESTED | `api.py advanced`: more than the machine has is refused by the server, not only by the slider |
 | Remote drives: SMB, NFS, SFTP | CI-TESTED | `tests/image/remote.sh` against real servers that vanish and change their identity; SFTP also inside the system (`api.py machine`). No NAS product was used |
 | Text console and guided setup | CI-TESTED | `tests/console/run.py` on a pseudo terminal, and a complete setup of a real system on a PC. UNVERIFIED on HDMI and on the board's serial line |
