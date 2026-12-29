@@ -1,0 +1,21 @@
+#!/bin/bash
+# Make the data partition fill the card. Safe to run at any time: it only ever grows the last partition of our
+# own card, and does nothing when there is nothing to gain. Used at every start and by "Grow now".
+set -euo pipefail
+dev=$(readlink -e /dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000d)
+part=${dev##*/}; name=$(basename "$(readlink -f "/sys/class/block/$part/..")"); disk=/dev/$name
+num=$(cat "/sys/class/block/$part/partition")
+at() { echo $(($(cat "/sys/class/block/$part/start") + $(cat "/sys/class/block/$part/size"))); }
+# Another partition behind this one is not ours to move.
+for p in "/sys/class/block/$name/$name"*; do
+  [ "$(cat "$p/start")" -lt "$(at)" ] || { echo "another partition follows the data partition, so it cannot grow" >&2; exit 1; }
+done
+# In sectors of 512 bytes. The end of the card holds a copy of the partition table, and a little is always left over.
+if [ $(($(cat "/sys/class/block/$name/size") - $(at))) -gt $((16 * 2048)) ]; then
+  sfdisk --no-reread --relocate gpt-bak-std "$disk" >/dev/null
+  echo ', +' | sfdisk --no-reread --force -N "$num" "$disk" >/dev/null
+  partx -u -n "$num" "$disk"
+fi
+# Also after an earlier start was cut off between the two steps.
+resize2fs "$dev" 2>&1 | grep -v '^resize2fs [0-9]' || true
+[ "${PIPESTATUS[0]}" = 0 ]

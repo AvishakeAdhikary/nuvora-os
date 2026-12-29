@@ -38,7 +38,7 @@ Open `http://localhost:5180`. It shows sample data, so nothing you change there 
 
 ## Install
 
-You need a ZERO 3E, a microSD card of 32 GB or more, Ethernet and a second computer.
+You need a ZERO 3E, a microSD card of 16 GB or more (32 GB or more if you want many apps), Ethernet and a second computer.
 
 1. Compare the image's SHA-256 with `SHA256SUMS`.
 2. Write `nuvoraos-*.img.xz` to the card with balenaEtcher or Raspberry Pi Imager ("Use custom", no extra settings). **This erases the card.**

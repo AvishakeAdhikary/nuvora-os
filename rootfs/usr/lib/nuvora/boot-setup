@@ -21,16 +21,8 @@ chown root:media /data/media; chmod 2775 /data/media
 [ -z "${new:-}" ] || install -d -o root -g media -m 2775 /data/media/Shared
 install -d -m 700 -o admin -g admin /data/home/admin
 
-if [ ! -e "$S/system/.grown" ]; then
-  dev=$(readlink -f /dev/disk/by-partuuid/4e55564f-5241-4f53-8000-00000000000d)
-  disk=/dev/$(lsblk -no PKNAME "$dev"); num=$(cat "/sys/class/block/${dev##*/}/partition")
-  # Only the last partition of our own card is resized, and only ever made larger.
-  if sfdisk --no-reread --relocate gpt-bak-std "$disk" >/dev/null \
-     && echo ', +' | sfdisk --no-reread --force -N "$num" "$disk" >/dev/null \
-     && partx -u -n "$num" "$disk" && resize2fs "$dev"; then
-    touch "$S/system/.grown"; say "data partition grown to fill the card"
-  else say "could not grow the data partition; will try again at next boot"; fi
-fi
+if out=$(/usr/lib/nuvora/grow-data 2>&1); then say "data partition fills the card. $out"
+else say "could not grow the data partition; will try again at next boot. $out"; fi
 
 if [ ! -e "$S/system/.configured" ]; then
   declare -A c=([hostname]=nuvora [timezone]=UTC [address]="" [gateway]="" [dns]="" [setup_code]="")

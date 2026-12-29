@@ -275,6 +275,10 @@ fn install(path: &Path, sums: &[String], p: &mut Progress) -> Result<Value> {
     if mounted {
         bail!("the second system slot is in use");
     }
+    let room = std::io::Seek::seek(&mut File::open(&real)?, std::io::SeekFrom::End(0))?;
+    if m.root.size > room {
+        bail!("this update needs a system slot of {} MB, but this card has {} MB; write the new image to the card instead", m.root.size >> 20, room >> 20);
+    }
     // From here the other slot is incomplete, so make sure nothing selects it.
     boot_config(&[&format!("default={cur}"), &format!("good={cur}"), "trial=", "tries=0"])?;
     let boot_new = Path::new("/boot").join(format!("{other}.new"));

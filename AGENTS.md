@@ -18,6 +18,7 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 12. Pin every download by version and SHA-256, and record its licence in `THIRD_PARTY.md`.
 13. Updates must never write to the `data` partition's user content.
 14. Keep the build working after every commit.
+15. After a build of a new version has succeeded and its checksums match, remove the older images with `scripts/clean-images.sh`. It keeps the newest version and every file it does not know. Never delete images by hand, and never while the newest one is unchecked.
 
 ## Labels
 
@@ -51,7 +52,9 @@ python3 scripts/render-feature-audit.py --check ../homedroid
 sudo build/build.sh                                 # full image, ARM64 only
 sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
 sudo tests/image/slots.sh out/bin/nuvora-helper     # update, rollback and rescue on a loop disk
+sudo tests/image/grow.sh                            # growing the data partition on loop disks
 sudo tests/container/boot.sh up                     # start the image in a container, then tests/container/api.py
+scripts/clean-images.sh                             # after a good build: keep only the newest checked image
 node scripts/i18n-check.mjs                         # every text in every language
 node tests/dashboard/flows.mjs                      # use the dashboard in a real browser
 tests/hardware/run.sh admin@nuvora.local            # on-board checks

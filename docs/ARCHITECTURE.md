@@ -20,8 +20,8 @@ Decisions are fixed here and change only when a measurement says so.
 | - | bootloader | first 16 MiB | raw | idbloader and U-Boot |
 | 1 | `config` | 16 MiB | FAT | SSH key and settings before first boot, boot logs after |
 | 2 | `boot` | 512 MiB | ext4, bootable attribute | `extlinux/`, and one directory per slot with kernel, initramfs, device tree and overlays |
-| 3 | `root-a` | 4 GiB | ext4 | System slot A |
-| 4 | `root-b` | 4 GiB | ext4 | System slot B |
+| 3 | `root-a` | 2 GiB | ext4 | System slot A |
+| 4 | `root-b` | 2 GiB | ext4 | System slot B |
 | 5 | `data` | rest | ext4 | Everything that must survive an update |
 
 The image ships with a small `data` partition that grows on first boot. Updates write only the inactive root slot and its boot directory. `/data` holds apps, app data, secrets, core state, SSH host keys and the journal.
