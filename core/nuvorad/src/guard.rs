@@ -1,5 +1,5 @@
 //! Tells people about sign-ins that may not be theirs, and shows when the log of changes was altered.
-use crate::auth::{NEAR, ours, random_token, sha};
+use crate::auth::{NEAR, random_token, sha};
 use crate::db::now;
 use crate::{App, R, S, helper};
 use anyhow::Result;
@@ -204,6 +204,6 @@ mod tests {
     fn browsers_have_names() {
         assert_eq!(named("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36 Edg/143.0"), "Edge on Windows");
         assert_eq!(named("curl/8"), "a program");
-        assert!(ours(BROWSER), "apps must not get it");
+        assert!(crate::auth::ours(BROWSER), "apps must not get it");
     }
 }

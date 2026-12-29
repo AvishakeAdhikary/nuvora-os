@@ -5,7 +5,7 @@ summary = "Runs language models on this server with llama.cpp. Pick a model and 
 method = "oci"
 licence = "MIT"
 website = "https://github.com/ggml-org/llama.cpp"
-version = "2026.12-2"
+version = "2026.12-3"
 uid = 2140
 port = 8085
 local = true
@@ -14,7 +14,7 @@ wait = 600
 groups = ["media", "video", "render"]
 ram_mb = [600, 2500]
 disk_mb = 1100
-notice = "Models run on the four processor cores, or as an experiment on the GPU. Rockchip's language model software does not support the NPU of this chip. Download a model on the AI page first."
+notice = "Models run on the processor. On a PC with a graphics card they use its memory first, then normal memory, then the drive. On the Radxa board the GPU is an experiment, and Rockchip's language model software does not support its NPU. Download a model on the AI page first."
 [[setting]]
 key = "model"
 label = "Model file"
@@ -30,15 +30,16 @@ label = "Language model"
 default = "auto"
 choices = ["auto", "gpu", "cpu"]
 device = true
-note = "Automatic uses the processor. The GPU driver is experimental: the model has to pass a short test on it at every new start, otherwise the processor takes over."
+note = "Automatic uses a graphics card with memory of its own, otherwise the processor. A new model has to pass a short test on the GPU first; if it fails, the processor takes over."
 [setting.blocked]
 npu = "Rockchip's language model software supports the RK3588, RK3576 and RK3562, but not the RK3566 in this board."
 [[setting]]
 key = "threads"
 label = "Processor cores for the model"
-default = "4"
-choices = ["1", "2", "3", "4"]
+default = "auto"
+choices = ["auto", "1", "2", "3", "4", "6", "8", "12", "16"]
 advanced = true
+note = "Automatic uses all of them."
 [[setting]]
 key = "parallel"
 label = "Conversations at the same time"
@@ -74,17 +75,28 @@ image = "server"
 workdir = "/app"
 command = ["/bin/sh", "-c", '''
 set -f
-on=cpu why=null
+on=cpu why=null want=$ENGINE
+[ "$THREADS" != auto ] || THREADS=$(nproc)
+# A card with its own memory, as NuvoraOS found it. The small GPUs inside processors are rarely faster.
+if [ "$want" = auto ] && [ -n "${CARD:-}" ]; then want=gpu; fi
 args="--host 127.0.0.1 --ctx-size $CONTEXT --threads $THREADS --parallel $PARALLEL --batch-size $BATCH --cache-type-k $CACHE --cache-type-v $CACHE --flash-attn on --no-webui"
-if [ "$ENGINE" = gpu ]; then
+if [ "$want" = gpu ]; then
   # Mesa keeps its driver for this GPU generation behind this switch.
   export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
-  gpu=$(/app/llama-server --list-devices 2>/dev/null | grep -i 'vulkan[0-9]*:' | grep -vi 'llvmpipe\|lavapipe\|swiftshader' | head -n 1 | sed 's/^ *//; s/:.*//')
+  found=$(/app/llama-server --list-devices 2>/dev/null | grep -i 'vulkan[0-9]*:' | grep -vi 'llvmpipe\|lavapipe\|swiftshader')
+  case ${CARD:-} in nvidia) mine=nvidia ;; amd) mine='amd\|radeon' ;; *) mine=. ;; esac
+  line=$(echo "$found" | grep -i "$mine" | head -n 1); gpu=$(echo "$line" | sed 's/^ *//; s/:.*//') place="--n-gpu-layers 99"
+  if [ -n "${CARD:-}" ]; then
+    # llama.cpp fills the card up to this margin and keeps the rest of the model in normal memory.
+    free=$(echo "$line" | sed -n 's/.*[ (]\([0-9][0-9]*\) MiB free.*/\1/p') margin=768
+    if [ -n "${GPU_MB:-}" ] && [ -n "$free" ] && [ $((free - GPU_MB)) -gt $margin ]; then margin=$((free - GPU_MB)); fi
+    place="--fit on --fit-target $margin"
+  fi
   if [ -z "$gpu" ]; then why='"No driver for the GPU was found."'
   elif [ "$(cat /nuvora/gpu-passed 2>/dev/null)" = "$TESTED" ]; then on=gpu
   else
     printf '{"engine":{"want":"gpu","on":null,"why":"The model is being tested on the GPU."}}' > /nuvora/engine.json
-    /app/llama-server --model "/models/$MODEL" $args --port 8086 --device "$gpu" --n-gpu-layers 99 & p=$!
+    /app/llama-server --model "/models/$MODEL" $args --port 8086 --device "$gpu" $place & p=$!
     why='"The model failed its test on the GPU."' n=0
     while [ $n -lt 150 ] && kill -0 $p 2>/dev/null; do
       if curl -sf -m 5 http://127.0.0.1:8086/health >/dev/null; then
@@ -98,11 +110,12 @@ if [ "$ENGINE" = gpu ]; then
   fi
 fi
 printf '{"engine":{"want":"%s","on":"%s","why":%s}}' "$ENGINE" "$on" "$why" > /nuvora/engine.json
-if [ $on = gpu ]; then place="--device $gpu --n-gpu-layers 99"; else place="--device none"; fi
+if [ $on = gpu ]; then place="--device $gpu $place"; else place="--device none"; fi
 exec /app/llama-server --model "/models/$MODEL" $args --port 8085 $place $EXTRA
 ''']
-env = { MODEL = "{{set.model}}", CONTEXT = "{{set.context}}", ENGINE = "{{set.engine}}", THREADS = "{{set.threads}}", PARALLEL = "{{set.parallel}}", CACHE = "{{set.cache}}", BATCH = "{{set.batch}}", EXTRA = "{{set.extra}}", TESTED = "{{set.model}} 2026.12-2" }
+env = { MODEL = "{{set.model}}", CONTEXT = "{{set.context}}", ENGINE = "{{set.engine}}", THREADS = "{{set.threads}}", PARALLEL = "{{set.parallel}}", CACHE = "{{set.cache}}", BATCH = "{{set.batch}}", EXTRA = "{{set.extra}}", TESTED = "{{set.model}} 2026.12-3" }
 binds = [["@media/Models", "/models"], ["nuvora", "/nuvora"]]
 memory_mb = 4096
 devices = ["char-drm"]
+gpu = true
 prepare = '[ -s "/models/{{set.model}}" ] || { echo "The model {{set.model}} is not downloaded yet. Get it on the AI page."; exit 1; }'

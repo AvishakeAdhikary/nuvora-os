@@ -342,6 +342,10 @@ pub enum Request {
     Relocate { what: String, device: String },
     /// Make the data partition fill the card.
     CardGrow,
+    /// Graphics cards, and the state of NVIDIA's driver.
+    Graphics,
+    /// Switch NVIDIA's driver on or off. Its closed parts are downloaded only with `accept`.
+    GraphicsDriver { on: bool, #[serde(default)] accept: bool },
     /// Drives that this system can be put on.
     InstallTargets,
     /// Erases a drive and puts this system on it. `confirm` must be `erase <device name>`. `data_mb` 0: all that is left.

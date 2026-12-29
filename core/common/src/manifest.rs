@@ -209,6 +209,9 @@ pub struct Service {
     pub after: Vec<String>,
     #[serde(default)]
     pub devices: Vec<String>,
+    /// Gets the driver of a graphics card when the owner has switched it on, and may be given a limit for its memory.
+    #[serde(default)]
+    pub gpu: bool,
     /// May listen on ports below 1024.
     #[serde(default)]
     pub low_ports: bool,
@@ -428,6 +431,8 @@ pub struct Tweak {
     pub swap_mb: u32,
     /// Always stay in real memory.
     pub no_swap: bool,
+    /// Largest part of the graphics memory, for services with `gpu`.
+    pub gpu_mb: u32,
     /// 100 is one full core.
     pub cpu_percent: u32,
     /// Share of the processor when it is busy. Normal is 100.

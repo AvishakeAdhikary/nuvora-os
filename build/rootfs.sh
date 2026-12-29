@@ -50,6 +50,11 @@ for src in "$ROOT/rootfs" "$BOARD_DIR/rootfs"; do
   done
   find "$src" -mindepth 1 -type d -printf '%P\0' | while IFS= read -r -d '' d; do chown 0:0 "$R/$d"; chmod 755 "$R/$d"; done
 done
+if [ -n "${NVIDIA:-}" ]; then
+  tar -C "$R" --keep-directory-symlink -xf "$CACHE/nvidia/current.tar"
+  chroot "$R" depmod "$(ls "$R/lib/modules")"
+  mkdir -p "$R/usr/share/nuvora"; echo "$NVIDIA $NVIDIA_PARTS" > "$R/usr/share/nuvora/nvidia"
+fi
 install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper" "$BIN/nuvora-voice" "$BIN/nuvora-panel" "$BIN/nuvora-console"
 install -Dm755 -t "$R/usr/bin" "$BIN/nuvora-diag"
 mkdir -p "$R/usr/share/nuvora"

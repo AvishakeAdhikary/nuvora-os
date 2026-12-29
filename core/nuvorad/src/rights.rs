@@ -87,7 +87,7 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     (W, "/ai/models", Do("ai")), (W, "/ai/models/{file}", Do("ai")), (W, "/ai/providers", Do("ai")), (W, "/ai/providers/models", Do("ai")),
     (ANY, "/agent", Do("ai")), (W, "/agent/notes", Do("ai")), (R, "/agent/runs", Do("ai")), (ANY, "/agent/tools", Do("ai")), (W, "/agent/try", Do("ai")), (W, "/agent/talks/{id}", See("ai")),
     // System
-    (R, "/services", See("system")), (W, "/services/{unit}/{action}", Do("system")), (ANY, "/devices", Do("system")), (W, "/hardware/test", Do("system")),
+    (R, "/services", See("system")), (W, "/services/{unit}/{action}", Do("system")), (ANY, "/devices", Do("system")), (R, "/graphics", See("system")), (W, "/graphics", Owner), (W, "/hardware/test", Do("system")),
     (ANY, "/settings", Do("system")), (ANY, "/panel", Do("system")), (W, "/power/{what}", Do("system")),
     (R, "/documents", Do("system")), (ANY, "/documents/{collection}/{key}", Do("system")),
     // Other servers are reached with a token that is kept here.
@@ -109,7 +109,7 @@ const CAREFUL: &[(&[Method], &str)] = &[
     (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"), (W, "/mine/access"),
     (W, "/second/start"), (W, "/second"), (W, "/second/codes"), (W, "/passkeys/start"), (W, "/passkeys"), (W, "/passkeys/{id}"), (R, "/confirm"),
     (W, "/vault/key"), (W, "/vault/recover"),
-    (W, "/storage/drive"), (W, "/storage/install"), (W, "/storage/memory"), (W, "/apps/{id}/gate"), (W, "/own"),
+    (W, "/storage/drive"), (W, "/storage/install"), (W, "/graphics"), (W, "/storage/memory"), (W, "/apps/{id}/gate"), (W, "/own"),
     (W, "/updates/upload"), (W, "/updates/install"), (W, "/updates/rollback"), (W, "/updates/token"),
     (R, "/backups/file"), (W, "/backups/restore"), (W, "/terminal"),
 ];

@@ -28,7 +28,7 @@ async fn vision(app: &App) -> Value {
     ask.await.unwrap_or_default()
 }
 async fn show(State(app): S) -> R {
-    let (said, seen, notes, npu) = tokio::join!(speech("nuvora-status", json!({}), 3), vision(&app), helper(Request::Engines), helper(Request::Probe));
+    let (said, seen, notes, npu, cards) = tokio::join!(speech("nuvora-status", json!({}), 3), vision(&app), helper(Request::Engines), helper(Request::Probe), helper(Request::Graphics));
     let (said, notes) = (said.unwrap_or_default(), notes.unwrap_or_default());
     let mut jobs = vec![];
     for m in Manifest::load_all(&common::share_dir().join("applications"))? {
@@ -49,9 +49,12 @@ async fn show(State(app): S) -> R {
         }
     }
     let (gpu, engine) = (hw::gpu(), hw::npu());
+    let cards = cards.unwrap_or_default();
+    // The one with the most memory is the one that does the work.
+    let card = cards["cards"].as_array().into_iter().flatten().max_by_key(|c| c["memory_mb"].as_u64());
     let chip = json!([
         { "id": "npu", "present": engine.present, "load": npu.ok().map(|p| p["npu_load"].clone()) },
-        { "id": "gpu", "present": gpu.present, "load": gpu.load },
+        { "id": "gpu", "present": gpu.present || card.is_some(), "load": gpu.load.map_or_else(|| card.map_or(Value::Null, |c| c["load"].clone()), |l| json!(l)) },
         { "id": "video", "present": hw::root().join("dev/mpp_service").exists(), "load": null },
         { "id": "cpu", "present": true, "load": app.metrics.latest_cpu() },
     ]);
@@ -71,6 +74,20 @@ async fn choose(Json(c): Json<Choice>) -> R {
     }
     helper(Request::AppSettings { id: c.app, settings: [(c.key, c.value)].into(), auto_update: None }).await?;
     ok()
+}
+
+async fn graphics() -> R {
+    Ok(Json(helper(Request::Graphics).await?))
+}
+#[derive(Deserialize)]
+struct Driver {
+    on: bool,
+    #[serde(default)]
+    accept: bool,
+}
+async fn driver(State(app): S, Json(d): Json<Driver>) -> R {
+    let title = if d.on { "Set up the NVIDIA driver" } else { "Remove the NVIDIA driver" };
+    Ok(Json(json!({ "job": app.helper_job(title, "graphics", Request::GraphicsDriver { on: d.on, accept: d.accept }) })))
 }
 
 async fn wake() -> R {
@@ -103,6 +120,10 @@ fn services(m: &Manifest) -> Vec<(String, u32)> {
 }
 async fn limits(Path(id): Path<String>) -> R {
     let (m, i): (Manifest, Installed) = app_get(&id)?;
+    let card = match m.service.iter().any(|s| s.gpu) {
+        true => helper(Request::Graphics).await.map_or(json!(0), |g| g["memory_mb"].clone()),
+        false => json!(0),
+    };
     let list: Vec<Value> = services(&m).into_iter().map(|(name, memory)| {
         let mut t = i.tweaks.get(&name).cloned().unwrap_or_default();
         // Stored encrypted; the browser only learns that there is one.
@@ -110,10 +131,10 @@ async fn limits(Path(id): Path<String>) -> R {
         for k in &hidden {
             t.env.insert(k.clone(), String::new());
         }
-        json!({ "name": name, "memory_mb": memory, "tweak": t, "hidden": hidden })
+        json!({ "name": name, "memory_mb": memory, "tweak": t, "hidden": hidden, "gpu": m.service.iter().any(|s| s.gpu && s.name == name) })
     }).collect();
     let place = crate::system::saved::<common::proto::Places>("places.json").of(&id).cloned();
-    Ok(Json(json!({ "services": list, "place": place, "max": { "memory_mb": common::memory::total_mb(), "swap_mb": common::memory::swap_mb(), "cpu_percent": common::memory::cpu_percent() } })))
+    Ok(Json(json!({ "services": list, "place": place, "max": { "memory_mb": common::memory::total_mb(), "swap_mb": common::memory::swap_mb(), "cpu_percent": common::memory::cpu_percent(), "gpu_mb": card } })))
 }
 #[derive(Deserialize)]
 struct Limit {
@@ -143,6 +164,7 @@ async fn set_file(Path(id): Path<String>, Json(t): Json<Text>) -> Result<Json<Va
 pub fn routes() -> Router<Arc<App>> {
     Router::new()
         .route("/devices", get(show).put(choose))
+        .route("/graphics", get(graphics).put(driver))
         .route("/voice/wake", get(wake))
         .route("/voice/wake/{what}", post(lesson))
         .route("/apps/{id}/advanced", get(limits).put(set_limits))

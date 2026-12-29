@@ -8,7 +8,7 @@ const max = ref({}), list = ref(null), files = ref(null), open = ref(null);
 const text = (t, hidden) => Object.entries(t.env || {}).map(([k, v]) => `${k}=${hidden?.includes(k) ? "" : v}`).join("\n");
 async function load() { const v = await act(() => get(`apps/${p.id}/advanced`)); if (v) max.value = v.max; if (v) list.value = v.services.map((s) => ({ ...s, t: { ...s.tweak }, env: text(s.tweak, s.hidden) })); files.value = await get(`apps/${p.id}/files`).catch(() => []); }
 load();
-const clean = (t) => ({ ...t, memory_mb: +t.memory_mb || 0, swap_mb: t.no_swap ? 0 : +t.swap_mb || 0, cpu_percent: +t.cpu_percent || 0, cpu_weight: +t.cpu_weight || 0, io_weight: +t.io_weight || 0, nice: +t.nice || 0 });
+const clean = (t) => ({ ...t, memory_mb: +t.memory_mb || 0, swap_mb: t.no_swap ? 0 : +t.swap_mb || 0, gpu_mb: +t.gpu_mb || 0, cpu_percent: +t.cpu_percent || 0, cpu_weight: +t.cpu_weight || 0, io_weight: +t.io_weight || 0, nice: +t.nice || 0 });
 async function save(s) {
   const env = Object.fromEntries(s.env.split("\n").map((l) => l.trim()).filter((l) => l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1)]));
   if (await act(() => put(`apps/${p.id}/advanced`, { service: s.name, tweak: { ...clean(s.t), env } }), "Saved")) load();
@@ -20,6 +20,7 @@ async function write() { const o = open.value; if (await act(() => put(`apps/${p
   <Panel v-for="s in list" :key="s.name" :title="list.length > 1 ? `Limits: ${s.name}` : 'Limits'" note="An empty field or 0 keeps what the app comes with. Saving restarts the app."><form class="stack" @submit.prevent="save(s)"><div class="grid" style="--min: 13rem">
       <Limit v-model="s.t.memory_mb" label="Memory limit" unit="MB" :min="32" :max="max.memory_mb" :step="16" :zero="s.memory_mb ? `Comes with ${s.memory_mb} MB.` : 'No limit of its own.'" :note="`This machine has ${max.memory_mb} MB.`" />
       <Limit v-model="s.t.cpu_percent" label="Processor limit" unit="%" :min="5" :max="max.cpu_percent" :step="5" zero="No limit of its own." note="100 is one full core." />
+      <Limit v-if="s.gpu && max.gpu_mb" v-model="s.t.gpu_mb" label="Graphics memory limit" unit="MB" :min="256" :max="max.gpu_mb" :step="128" zero="No limit of its own." note="A model that does not fit goes on in normal memory, then on the drive." />
       <div class="stack tight"><Limit v-model="s.t.swap_mb" label="Largest part in disk memory" unit="MB" :min="16" :max="max.swap_mb" :step="16" :disabled="s.t.no_swap" zero="No limit of its own." note="Also counts compressed memory." /><label class="check"><input v-model="s.t.no_swap" type="checkbox" /> Always stay in real memory</label></div>
       <label class="field"><span>Processor cores</span><input v-model="s.t.cores" class="mono" pattern="[0-9,\-]*" placeholder="0-3" /></label>
       <label class="field"><span>Processor share</span><input v-model="s.t.cpu_weight" type="number" min="0" max="10000" /><small>Counts when it is busy. Normal is 100.</small></label>

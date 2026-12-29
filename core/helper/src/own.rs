@@ -4,7 +4,7 @@
 use crate::unit::{self, Place};
 use crate::{Progress, apps, util};
 use anyhow::{Context, Result, bail};
-use common::manifest::{App, Image, Installed, Map, Method, OWN, OWN_MOST, OWN_STEP, OWN_UID, Service, Setting, Tweak};
+use common::manifest::{App, Image, Installed, Method, OWN, OWN_MOST, OWN_STEP, OWN_UID, Service, Setting, Tweak};
 use common::proto::{Own, OwnPart, installed};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -671,6 +671,7 @@ pub fn maps(app: &App) -> [String; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common::manifest::Map;
     fn sample() -> Own {
         let part = |name: &str, image: &str| OwnPart { name: name.into(), image: image.into(), ..Default::default() };
         let mut web = part("web", "ghcr.io/me/app:2");

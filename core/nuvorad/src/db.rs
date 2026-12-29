@@ -3,7 +3,7 @@
 //! Nobody who reads ever waits for a write. A write itself is quick, because it only reaches the memory of the system:
 //! bringing it onto the card, which can take a second on a slow one, is the work of a thread of its own.
 //! Rule: never ask for the writer while holding a reader. The other way round is allowed.
-use anyhow::Result;
+use anyhow::{Context, Result};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::{Serialize, de::DeserializeOwned};
 use std::path::Path;
@@ -68,7 +68,11 @@ impl Db {
     /// A complete copy in one file, while others go on reading and writing.
     pub fn copy_to(&self, path: &Path) -> Result<()> {
         let _ = std::fs::remove_file(path);
-        self.read().execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
+        // The readers may not write anywhere, not even into a new file.
+        let from = self.read().path().context("the accounts have no file")?.to_owned();
+        let c = Connection::open(from)?;
+        c.busy_timeout(std::time::Duration::from_secs(5))?;
+        c.execute("VACUUM INTO ?1", [path.to_string_lossy()])?;
         use std::os::unix::fs::PermissionsExt;
         Ok(std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?)
     }
@@ -167,6 +171,18 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_copy_is_complete_and_only_for_the_owner() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let (db, to) = (Db::open(&d.path().join("t.db")).unwrap(), d.path().join("copy.db"));
+        db.set("a", &1).unwrap();
+        db.copy_to(&to).unwrap();
+        db.set("a", &2).unwrap();
+        db.copy_to(&to).unwrap();
+        assert_eq!(Db::open(&to).unwrap().get::<i32>("a"), 2);
+        assert_eq!(std::fs::metadata(&to).unwrap().permissions().mode() & 0o777, 0o600);
+    }
     #[test]
     fn readers_do_not_wait_for_the_writer() {
         let d = tempfile::tempdir().unwrap();

@@ -5,6 +5,7 @@ mod backup;
 mod config;
 mod deploy;
 mod drives;
+mod graphics;
 mod home;
 mod install;
 mod mail;
@@ -52,6 +53,7 @@ fn subject(r: &Request) -> String {
         Diagnose => "hardware".into(),
         People { .. } | PersonPassword { .. } | PersonFiles { .. } => "people".into(),
         Reboot | PowerOff => "power".into(),
+        GraphicsDriver { .. } => "graphics".into(),
         UpdateInstall { .. } | UpdateFetch | UpdateRollback | UpdateToken { .. } => "update".into(),
         _ => "system".into(),
     }
@@ -92,6 +94,7 @@ fn main() -> Result<()> {
         ("display", panel::apply().map(drop)),
         ("people", people::apply().map(drop)),
         ("shares", storage::apply_shares(None)),
+        ("graphics card", graphics::at_start()),
         ("apps", apps::apply_all()),
         ("deployments", deploy::apply_all()),
         ("firewall", net::apply_firewall()),
@@ -113,6 +116,7 @@ fn main() -> Result<()> {
     // Programs started from here must not talk to systemd in our name. No other thread runs yet.
     unsafe { std::env::remove_var("NOTIFY_SOCKET") };
     apps::start_enabled();
+    std::thread::spawn(graphics::catch_up);
     std::thread::spawn(audio::watch);
     std::thread::spawn(mail::watch);
     std::thread::spawn(drives::watch);
@@ -181,6 +185,7 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         Probe => return Ok(system::probe()),
         Smart { disk } => return storage::smart(disk),
         InstallTargets => return install::targets(),
+        Graphics => return Ok(graphics::status()),
         AppLogin { id } => return apps::login(id),
         AppFiles { id } => return config::list(id),
         AppFileRead { id, path } => return config::read(id, path),
@@ -234,6 +239,7 @@ fn change(req: Request, p: &mut Progress) -> Result<Value> {
         DriveKeep { device, on } => done(drives::keep(&device, on)),
         Relocate { what, device } => done(drives::relocate(&what, &device, p)),
         CardGrow => done(install::grow()),
+        GraphicsDriver { on, accept } => graphics::switch(on, accept, p),
         Install { device, confirm, seen, data_mb } => install::run(&device, &confirm, seen, data_mb, p),
         PanelSet { panel } => panel::set(panel),
         DiskMemorySet { memory, confirm } => done(swap::set(memory, &confirm)),

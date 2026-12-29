@@ -4,7 +4,7 @@
 # Expects compiled binaries in out/bin and the dashboard in dashboard/dist.
 here=$(dirname "$0")
 . "$here/lib.sh"
-for s in fetch overlays rootfs image bundle; do
+for s in fetch overlays nvidia rootfs image bundle; do
   [ "$s" != overlays ] || [ "$START" = extlinux ] || continue
   bash "$here/$s.sh"
 done

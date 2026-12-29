@@ -1,32 +1,33 @@
 #!/bin/bash
-# Repair the NuvoraOS card of another server, connected through a USB card reader.
+# Repair the NuvoraOS card or drive of another server, connected over USB.
 set -euo pipefail
 usage() { cat <<'X'
-Repair another NuvoraOS card in a USB reader. Start this server from a working card first,
-and connect the reader only after it has started: the board tries USB before its own card slot.
+Repair the NuvoraOS card or drive of another server, connected over USB. Start this server from
+a working one first, and connect the other only after that: a board tries USB before its own card slot.
 
-  sudo nuvora-rescue                          show the connected NuvoraOS cards
+  sudo nuvora-rescue                          show the connected NuvoraOS cards and drives
   sudo nuvora-rescue check DISK               check and repair the file systems
   sudo nuvora-rescue switch DISK              start the other installed version next time
-  sudo nuvora-rescue reinstall DISK FILE      write an .update file to the card; keeps all data
+  sudo nuvora-rescue reinstall DISK FILE      write an .update file to it; keeps all data
   sudo nuvora-rescue reset-login DISK         make a new dashboard setup code at the next start
 
 DISK is a name such as sda. Your apps, files and settings are on the last partition. Only "check"
 touches it. Download FILE from the releases of the GitHub repository.
-To copy files off the card, open Storage in the dashboard and mount it there.
+To copy files off it, open Storage in the dashboard and mount it there.
 X
 }
 die() { echo "nuvora-rescue: $*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || die "run this with sudo"
-ID=4e55564f-5241-4f53-8000-00000000000
-part() { lsblk -rnpo NAME,PARTUUID "/dev/$1" | awk -v u="$ID$2" '$2 == u {print $1; exit}'; }
+# Cards written from an image have the number 8000 in their partition ids, installed drives one of their own.
+id() { lsblk -rno PARTUUID "/dev/$1" | grep -oiPm1 '^4e55564f-5241-4f53-\K[0-9a-f]{4}(?=-00000000000a$)' || true; }
+part() { lsblk -rnpo NAME,PARTUUID "/dev/$1" | awk -v u="4e55564f-5241-4f53-$(id "$1")-00000000000$2" 'tolower($2) == tolower(u) {print $1; exit}'; }
 own=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -1 || true)
 is_card() { [ -b "/dev/$1" ] && [ -n "$(part "$1" 1)" ] && [ -n "$(part "$1" 2)" ] && [ -n "$(part "$1" a)" ] && [ -n "$(part "$1" b)" ]; }
 M=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"' EXIT
 pick() {
   [[ $1 =~ ^[a-z0-9]+$ ]] || die "give a name such as sda"
-  [ "$1" != "$own" ] || die "$1 is the card this server runs from"
-  is_card "$1" || die "$1 is not a NuvoraOS card"
+  [ "$1" != "$own" ] || die "$1 is what this server runs from"
+  is_card "$1" || die "$1 is not a NuvoraOS card or drive"
   ! lsblk -rno MOUNTPOINT "/dev/$1" | grep -q . || die "$1 is in use; eject it in the dashboard first"
 }
 confirm() { # disk text
@@ -48,11 +49,11 @@ case ${1:-} in
         echo "  slot $s: $(sed -n 's/^NUVORA_VERSION=//p' "$M/etc/nuvora-release" 2>/dev/null || echo unknown)"; umount "$M"
       done
     done
-    [ $n = 1 ] || echo "No other NuvoraOS card is connected."
+    [ $n = 1 ] || echo "No other NuvoraOS card or drive is connected."
     echo; usage ;;
   check)
     [ $# = 2 ] || { usage; exit 1; }; pick "$2"
-    confirm "$2" "The file systems on this card will be checked, and errors repaired."
+    confirm "$2" "The file systems on it will be checked, and errors repaired."
     fsck.vfat -a "$(part "$2" 1)" || true; bad=0
     for s in 2 a b d; do
       p=$(part "$2" $s); [ -n "$p" ] && [ "$(blkid -o value -s TYPE "$p")" = ext4 ] || { echo "partition $s: no file system"; continue; }
@@ -62,8 +63,8 @@ case ${1:-} in
   switch)
     [ $# = 2 ] || { usage; exit 1; }; pick "$2"; mount "$(part "$2" 2)" "$M"
     . "$M/slots"; [ "${trial:-$default}" = a ] && o=b || o=a
-    [ -f "$M/$o/vmlinuz" ] || die "this card has no other version"
-    config "default=$o" "good=$o" trial= tries=0; umount "$M"; echo "The card will start slot $o." ;;
+    [ -f "$M/$o/vmlinuz" ] || die "it has no other version"
+    config "default=$o" "good=$o" trial= tries=0; umount "$M"; echo "It will start slot $o." ;;
   reset-login)
     [ $# = 2 ] || { usage; exit 1; }; pick "$2"; mount "$(part "$2" 1)" "$M"; : > "$M/reset-dashboard.txt"; umount "$M"
     echo "After the next start, read the new code from setup-code.txt on the NUVORA drive." ;;
@@ -78,17 +79,18 @@ case ${1:-} in
     v=$(jq -r .version "$W/m"); a=$(part "$2" a)
     confirm "$2" "Version $v will replace the system in slot a. Slot b, your apps and your data stay."
     size=$(jq -r .root.size "$W/m"); [ "$size" -le "$(blockdev --getsize64 "$a")" ] || die "the system does not fit"
-    # A damaged file must not cost the card its working system.
+    # A damaged file must not cost its working system.
     [ "$(get root.ext4.zst | zstd -dcq | sha256sum | cut -d' ' -f1)" = "$(jq -r .root.sha256 "$W/m")" ] || die "the update file is damaged; download it again"
     echo "Writing the system…"; get root.ext4.zst | zstd -dcq | dd of="$a" bs=4M conv=fsync status=none
-    [ "$(head -c "$size" "$a" | sha256sum | cut -d' ' -f1)" = "$(jq -r .root.sha256 "$W/m")" ] || die "the card did not store the system correctly; replace the card"
+    [ "$(head -c "$size" "$a" | sha256sum | cut -d' ' -f1)" = "$(jq -r .root.sha256 "$W/m")" ] || die "the system was not stored correctly; replace the card or drive"
     get boot.tar.zst | zstd -dcq > "$W/boot"
     [ "$(sha256sum "$W/boot" | cut -d' ' -f1)" = "$(jq -r .boot.sha256 "$W/m")" ] || die "the boot files are damaged"
     mount "$(part "$2" 2)" "$M" || die "the boot partition is damaged; run check first"
-    rm -rf "$M/a.new"; mkdir -p "$M/a.new" "$M/extlinux"; tar -C "$M/a.new" --no-same-owner -xf "$W/boot"
+    rm -rf "$M/a.new"; mkdir -p "$M/a.new" "$M/$([ "${NUVORA_START:-extlinux}" = grub ] && echo grub || echo extlinux)"; tar -C "$M/a.new" --no-same-owner -xf "$W/boot"
     rm -rf "$M/a"; mv "$M/a.new" "$M/a"; rm -f "$M/failed-slot"
     [ -f "$M/slots" ] || printf 'default=a\ntrial=\ntries=0\ngood=a\n' > "$M/slots"
+    [ "$(id "$2")" = 8000 ] || id "$2" > "$M/disk-id"
     config default=a good=a trial= tries=0; umount "$M"; sync
-    echo "Version $v is installed. Put the card back and start the server." ;;
+    echo "Version $v is installed. Put it back and start the server." ;;
   *) usage; exit 1 ;;
 esac

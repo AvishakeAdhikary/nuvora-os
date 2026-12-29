@@ -16,7 +16,7 @@ secrets = ["admin"]
 login = { username = "admin", secret = "admin" }
 ram_mb = [200, 450]
 disk_mb = 900
-notice = "Your account and libraries for films, shows and music are ready after installing. Hardware video (RKMPP) is switched on, but Jellyfin does not officially support the RK3566: run the hardware test first."
+notice = "Your account and libraries for films, shows and music are ready after installing. Hardware video is switched on where this machine has it. Jellyfin does not officially support the RK3566 of the Radxa board: run the hardware test there first."
 backup_exclude = ["cache", "config/transcodes"]
 [[setting]]
 key = "video"
@@ -27,7 +27,7 @@ device = true
 note = "Automatic uses the video engine and leaves what you change inside Jellyfin alone."
 [setting.blocked]
 npu = "The NPU only runs neural networks. It cannot convert video."
-gpu = "The GPU of this chip only draws. Video has a unit of its own, the video engine."
+gpu = "Video is converted by a unit of its own, the video engine, also on graphics cards."
 [[image]]
 name = "server"
 reference = "docker.io/jellyfin/jellyfin:12.4"
@@ -40,6 +40,7 @@ env = { JELLYFIN_DATA_DIR = "/config", JELLYFIN_CONFIG_DIR = "/config/config", J
 binds = [["config", "/config"], ["cache", "/cache"], ["nuvora", "/nuvora"], ["@media", "/media"]]
 memory_mb = 1536
 devices = ["char-drm", "char-dma_heap", "/dev/mpp_service", "/dev/rga"]
+gpu = true
 prepare = '''
 mkdir -p /config/config /media/Movies /media/Shows /media/Music
 if [ ! -e /config/config/encoding.xml ] && [ -e /dev/mpp_service ]; then
@@ -54,13 +55,18 @@ cat > /config/config/encoding.xml <<'X'
 </EncodingOptions>
 X
 fi
+# The video engine of this machine: Rockchip, a graphics card from NVIDIA, or one from Intel or AMD.
+hw=none
+if [ -e /dev/mpp_service ]; then hw=rkmpp
+elif [ "${CARD:-}" = nvidia ]; then hw=nvenc
+else case $(readlink /sys/class/drm/renderD128/device/driver) in */i915|*/xe|*/amdgpu) hw=vaapi ;; esac; fi
 f=/config/config/encoding.xml m=/config/config/.nuvora-video want='{{set.video}}'
 kind() { if [ -e "$f" ]; then sed -i "s|<HardwareAccelerationType>[^<]*</HardwareAccelerationType>|<HardwareAccelerationType>$1</HardwareAccelerationType>|" "$f"; else printf '<?xml version="1.0" encoding="utf-8"?>\n<EncodingOptions><HardwareAccelerationType>%s</HardwareAccelerationType></EncodingOptions>\n' "$1" > "$f"; fi; }
 why=null
-if [ "$want" != cpu ] && [ ! -e /dev/mpp_service ]; then why='"This machine has no video engine that is ready for use."'; [ "$want" = auto ] || kind none
+if [ "$want" != cpu ] && [ $hw = none ]; then why='"This machine has no video engine that is ready for use."'; [ "$want" = auto ] || kind none
 elif [ "$want" = cpu ]; then kind none; : > "$m"
-elif [ "$want" = video ]; then kind rkmpp; : > "$m"
-elif [ -e "$m" ]; then kind rkmpp; rm -f "$m"; fi
-if grep -q '<HardwareAccelerationType>rkmpp<' "$f" 2>/dev/null; then on=video; else on=cpu; fi
+elif [ "$want" = video ]; then kind $hw; : > "$m"
+elif [ -e "$m" ] || [ ! -e "$f" ]; then kind $hw; rm -f "$m"; fi
+if [ $hw != none ] && grep -q "<HardwareAccelerationType>$hw<" "$f" 2>/dev/null; then on=video; else on=cpu; fi
 printf '{"video":{"want":"%s","on":"%s","why":%s}}' "$want" "$on" "$why" > /nuvora/engine.json
 '''

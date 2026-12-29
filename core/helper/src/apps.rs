@@ -132,6 +132,10 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
         }
         let image_env = if s.image.is_empty() { BTreeMap::new() } else { image_env(&p.release.join(&s.image)) };
         let r = unit::render(app, s, &p, &vars, &image_env, open.tweaks.get(&s.name))?;
+        let mut r = r;
+        if s.gpu {
+            crate::graphics::join(&mut r, &image_env, open.tweaks.get(&s.name).map_or(0, |t| t.gpu_mb));
+        }
         util::write(&p.run.join(format!("{}.env", s.name)), r.env, 0o600)?;
         if let Some(text) = r.prepare {
             let f = p.run.join(format!("{}.prepare", s.name));
@@ -387,14 +391,14 @@ fn fetch(app: &App, p: &mut Progress) -> Result<()> {
     Ok(())
 }
 
-fn archive(a: &Archive, part: &Path, p: &mut Progress, (from, span): (usize, usize)) -> Result<()> {
-    let tmp = part.join(".download");
+/// Downloads a pinned file. `percent` is where the work as a whole stands meanwhile.
+pub fn download(url: &str, sha256: &str, tmp: &Path, p: &mut Progress, percent: u8) -> Result<()> {
     // Written to a file so that a retry starts clean. A transfer that stops moving is given up after 30 seconds.
     let mut curl = std::process::Command::new("curl")
         .args(["-fsSL", "--connect-timeout", "20", "--speed-limit", "1024", "--speed-time", "30", "--retry", "5", "--retry-delay", "2", "--retry-all-errors"])
         .args(["--proto", "=https", "--proto-redir", "=https", "-o"])
-        .arg(&tmp)
-        .arg(&a.url)
+        .arg(tmp)
+        .arg(url)
         .stderr(std::process::Stdio::piped())
         .spawn()?;
     let status = loop {
@@ -402,18 +406,23 @@ fn archive(a: &Archive, part: &Path, p: &mut Progress, (from, span): (usize, usi
             break s;
         }
         let n = tmp.metadata().map(|m| m.len() >> 20).unwrap_or(0);
-        p.say(format!("Downloaded {n} MB"), Some((from + span / 2) as u8));
+        p.say(format!("Downloaded {n} MB"), Some(percent));
         std::thread::sleep(Duration::from_secs(1));
     };
     if !status.success() {
         let mut why = String::new();
         let _ = curl.stderr.take().unwrap().read_to_string(&mut why);
-        bail!("could not download {}: {}", a.url, why.trim());
+        bail!("could not download {url}: {}", why.trim());
     }
-    let (_, sum) = util::copy_hash(&mut std::fs::File::open(&tmp)?, std::io::sink(), |_| {})?;
-    if sum != a.sha256.to_lowercase() {
-        bail!("{} does not match its pinned SHA-256 (got {sum})", a.url);
+    let (_, sum) = util::copy_hash(&mut std::fs::File::open(tmp)?, std::io::sink(), |_| {})?;
+    if sum != sha256.to_lowercase() {
+        bail!("{url} does not match its pinned SHA-256 (got {sum})");
     }
+    Ok(())
+}
+fn archive(a: &Archive, part: &Path, p: &mut Progress, (from, span): (usize, usize)) -> Result<()> {
+    let tmp = part.join(".download");
+    download(&a.url, &a.sha256, &tmp, p, (from + span / 2) as u8)?;
     let dest = part.join(&a.dest);
     std::fs::create_dir_all(&dest)?;
     let (t, d) = (tmp.to_string_lossy().into_owned(), dest.to_string_lossy().into_owned());
@@ -763,6 +772,17 @@ pub fn rollback(id: &str, p: &mut Progress) -> Result<()> {
     let app = App::load_installed(id, &inst)?;
     switch(&app, &inst, inst.enabled)
 }
+/// Writes the units of an app again and restarts it if it runs.
+pub fn renew(id: &str) -> Result<()> {
+    let (app, inst) = get(id)?;
+    write_units(&app, &inst)?;
+    util::run("systemctl", &["daemon-reload"])?;
+    if is_active(&app) {
+        stop(&app)?;
+        start(&app)?;
+    }
+    Ok(())
+}
 fn is_active(app: &App) -> bool {
     app.unit_names().iter().any(|u| util::run("systemctl", &["is-active", "-q", u]).is_ok())
 }
@@ -831,10 +851,14 @@ fn check_tweak(t: &common::manifest::Tweak) -> Result<()> {
     if t.swap_mb > common::memory::swap_mb() {
         bail!("There are {} MB of compressed and disk memory, so a limit cannot be higher.", common::memory::swap_mb());
     }
+    let card = if t.gpu_mb > 0 { crate::graphics::memory_mb() } else { 0 };
+    if t.gpu_mb > card {
+        bail!("There are {card} MB of graphics memory, so a limit cannot be higher.");
+    }
     if t.cpu_percent > common::memory::cpu_percent() {
         bail!("All cores together are {} %.", common::memory::cpu_percent());
     }
-    if !within(t.memory_mb, 32, memory) || !within(t.cpu_percent, 5, common::memory::cpu_percent()) || !within(t.cpu_weight, 1, 10_000) || !within(t.io_weight, 1, 10_000) || !(-10..=19).contains(&t.nice) {
+    if !within(t.memory_mb, 32, memory) || !within(t.gpu_mb, 256, card) || !within(t.cpu_percent, 5, common::memory::cpu_percent()) || !within(t.cpu_weight, 1, 10_000) || !within(t.io_weight, 1, 10_000) || !(-10..=19).contains(&t.nice) {
         bail!("A number is outside its limits.");
     }
     let count = std::thread::available_parallelism().map_or(1, |n| n.get());
@@ -865,13 +889,7 @@ pub fn tweak(id: &str, service: &str, mut t: common::manifest::Tweak) -> Result<
     }
     if t == Default::default() { inst.tweaks.remove(service) } else { inst.tweaks.insert(service.into(), t) };
     save(id, &inst)?;
-    write_units(&app, &inst)?;
-    util::run("systemctl", &["daemon-reload"])?;
-    if is_active(&app) {
-        stop(&app)?;
-        start(&app)?;
-    }
-    Ok(())
+    renew(id)
 }
 /// Apps from Debian packages bring their own units. Limits are added to them.
 fn write_dropins(app: &App, inst: &Installed) -> Result<()> {
