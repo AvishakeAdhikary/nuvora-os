@@ -239,7 +239,10 @@ const own = async () => {
     return (await p.getByLabel(/Variables/).inputValue()) === "GREETING=hello";
   });
   await step("own app: remove it", async () => {
-    await p.evaluate((i) => fetch("/api/apps/" + i + "/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ delete_data: true, confirm: "delete" }) }), id);
+    // The server refuses as long as the install job still makes its last check.
+    const go = () => p.evaluate(async (i) => { const r = await fetch("/api/apps/" + i + "/remove", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ delete_data: true, confirm: "delete" }) }); return r.ok || (await r.text()); }, id);
+    let r; for (let n = 0; n < 40 && (r = await go()) !== true; n++) await p.waitForTimeout(1000);
+    if (r !== true) throw new Error(r);
     for (let n = 0; n < 40; n++) { if (!(await app())?.installed) return; await p.waitForTimeout(1000); }
     return false;
   });
