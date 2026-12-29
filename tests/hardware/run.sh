@@ -1,5 +1,5 @@
 #!/bin/bash
-# Checks on a real ZERO 3E over SSH. Writes tests/hardware/results/<time>.txt, which docs cite as evidence.
+# Checks on a real board or PC over SSH. Writes tests/hardware/results/<time>.txt, which docs cite as evidence.
 #   run.sh admin@nuvora.local            about two minutes, changes nothing
 #   run.sh admin@nuvora.local --reboots  also restarts the board three times
 # A FAIL here is a finding, not something to work around. Never edit a results file.
@@ -11,8 +11,16 @@ ok() { local n=$1 v; shift; if v=$(run "$@" 2>&1); then say "PASS  $n${v:+  [$(t
 run true || { echo "cannot reach $H with an SSH key" >&2; exit 2; }
 say "NuvoraOS hardware test, $(run '. /etc/nuvora-release; echo $NUVORA_VERSION $NUVORA_COMMIT; uname -r')"
 
-ok "board is a ZERO 3E" 'tr -d "\0" < /proc/device-tree/model | grep "ZERO 3"'
-ok "ARM64 kernel and userspace" '[ "$(uname -m)" = aarch64 ] && [ "$(dpkg --print-architecture)" = arm64 ] && uname -r'
+B=$(run '. /etc/nuvora-release; echo $NUVORA_BOARD')
+model='{ tr -d "\0" < /proc/device-tree/model || cat /sys/class/dmi/id/product_name; } 2>/dev/null'; arch='aarch64 arm64'; parts='cpu gpu'
+case $B in
+  radxa-zero-3e) model="$model | grep 'ZERO 3'"; parts='cpu gpu npu video zerocopy' ;;
+  radxa-rock-5b) model="$model | grep 'ROCK 5B'"; parts='cpu video' ;;  # nothing here can use its graphics chip
+  raspberry-pi) model="$model | grep 'Raspberry Pi'" ;;
+  pc-x86-64) arch='x86_64 amd64' ;;
+esac
+ok "the image fits the machine ($B)" "$model"
+ok "kernel and userspace for the processor" "[ \"\$(uname -m) \$(dpkg --print-architecture)\" = '$arch' ] && uname -r"
 ok "started from a slot" 'grep -o "nuvora.slot=." /proc/cmdline'
 ok "all memory is visible" 'm=$(awk "/MemTotal/{print int(\$2/1024)}" /proc/meminfo); echo "$m MB"; [ "$m" -gt 900 ]'
 ok "no failed services" 'f=$(systemctl --failed --no-legend --plain); echo "$f"; [ -z "$f" ]'
@@ -27,7 +35,7 @@ ok "watchdog is running" 'ls /dev/watchdog* && systemctl show -p RuntimeWatchdog
 ok "kernel reports no faults" 'e=$(sudo dmesg --level=emerg,alert,crit | tail -5); echo "$e"; [ -z "$e" ]'
 ok "SSH refuses passwords" 'sudo sshd -T | grep -i "^passwordauthentication no"'
 ok "dashboard answers" 'curl -fsS -m 5 http://127.0.0.1/api/health'
-for t in cpu gpu npu video zerocopy; do ok "nuvora-diag $t" "sudo nuvora-diag $t"; done
+for t in $parts; do ok "nuvora-diag $t" "sudo nuvora-diag $t"; done
 { echo; echo "--- details"; run 'sudo nuvora-diag all' 2>/dev/null; } >> "$OUT"
 if run 'test -e /data/nuvora/system/apps/jellyfin.json'; then
   ff='R=$(ls -d /data/apps/jellyfin/releases/*/server/rootfs | tail -1); F="sudo chroot $R /usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -loglevel error"; for d in dev proc; do mountpoint -q $R/$d || sudo mount --rbind /$d $R/$d; done; trap "sudo umount -R -l $R/dev $R/proc" EXIT;'

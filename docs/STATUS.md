@@ -80,6 +80,17 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 | Language models and video on a graphics card | UNVERIFIED | Needs a real card. Speech, voices and object detection run on the processor |
 | Network, sound and graphics hardware of real PCs | UNVERIFIED | |
 
+## Other boards
+
+| Image | State | Notes |
+|---|---|---|
+| `raspberry-pi`, `radxa-rock-5b`, `arm64-uefi` | UNVERIFIED on the machines | Built and checked as files. The systems run in a container on ARM64 servers, where the tests of the dashboard, accounts, updates and drives pass. No board has started them, and the test of every app ran with the ZERO 3E image only |
+| Trial start and going back on a Raspberry Pi | CI-TESTED | `tests/image/slots.sh` plays the part of the Pi's firmware as its documentation describes it. The real firmware is UNVERIFIED |
+| Orange Pi 5 and 5 Plus | UNVERIFIED | With `arm64-uefi` and the open UEFI firmware. An image of their own is BLOCKED: no kernel and loader as fixed files with checksums |
+| Vicharak Axon | BLOCKED | No kernel or loader that can be pinned and passed on |
+
+See [PORTING](PORTING.md) for what works on which board.
+
 ## People and security
 
 | Part | State | Notes |
