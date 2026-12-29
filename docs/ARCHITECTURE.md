@@ -58,7 +58,7 @@ The voice assistant is two parts: a satellite that listens for the wake word, an
 
 Off by default. While it is off, Home Assistant's own assistant answers, and nothing below is used by voice.
 
-When it is on, the voice pipeline of Home Assistant sends each sentence to `nuvorad` on 127.0.0.1:10301 (Wyoming protocol, connections from root only). The owner's own commands are compared first. Anything else goes to the chosen model, over the OpenAI or the Anthropic protocol, together with the allowed tools. The model may use tools for a limited number of rounds before it has to answer. Home Assistant's tools come from its own interface for assistants, so it decides which devices are shared.
+When it is on, Home Assistant still handles the sentences it knows by itself, which is fast and needs no model. It sends everything else to `nuvorad` on 127.0.0.1:10301 (Wyoming protocol, connections from root only). There the owner's own commands are compared first. Anything else goes to the chosen model, over the OpenAI or the Anthropic protocol, together with the allowed tools. The model may use tools for a limited number of rounds before it has to answer. Home Assistant's tools come from its own interface for assistants, so it decides which devices are shared.
 
 Switching the agent on or off changes the voice pipeline over by itself.
 

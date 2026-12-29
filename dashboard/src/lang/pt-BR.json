@@ -1053,7 +1053,6 @@
 "Start, stop or restart an app": "Iniciar, parar ou reiniciar um aplicativo",
 "Good morning!": "Bom dia!",
 "Agent": "Agente",
-"Off: Home Assistant answers with its own built-in assistant, as before. On: your commands come first, then a language model that can use tools.": "Desligado: o Home Assistant responde com seu próprio assistente, como antes. Ligado: primeiro os seus comandos, depois um modelo de linguagem que pode usar ferramentas.",
 "The agent answers": "O agente responde",
 "Home Assistant's own assistant answers": "O assistente do próprio Home Assistant responde",
 "No model is chosen yet. Until then only your commands work, and Home Assistant answers the rest.": "Nenhum modelo foi escolhido ainda. Até lá só os seus comandos funcionam, e o Home Assistant responde ao resto.",
@@ -1182,5 +1181,6 @@
 "The model failed its test on the GPU.": "O modelo falhou no teste na GPU.",
 "This machine has no video engine that is ready for use.": "Esta máquina não tem um motor de vídeo pronto para uso.",
 "The model is being tested on the GPU.": "O modelo está sendo testado na GPU.",
-"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "O processador neural executa o reconhecimento de fala, as vozes, suas próprias palavras de ativação e a detecção de objetos. O software da Rockchip para modelos de linguagem não é compatível com ele."
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "O processador neural executa o reconhecimento de fala, as vozes, suas próprias palavras de ativação e a detecção de objetos. O software da Rockchip para modelos de linguagem não é compatível com ele.",
+"Off: Home Assistant answers with its own built-in assistant, as before. On: what it does not understand by itself goes to your commands, then to a language model that can use tools.": "Desligado: o Home Assistant responde com seu próprio assistente, como antes. Ligado: o que ele não entende sozinho vai para os seus comandos e depois para um modelo de linguagem que pode usar ferramentas."
 }

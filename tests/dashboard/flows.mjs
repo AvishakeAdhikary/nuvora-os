@@ -99,11 +99,26 @@ const arrange = async () => {
     await p.getByRole("button", { name: /Show Graphs|^Graphs$/ }).click();
   });
 };
+const controls = async () => {
+  const p = await tab("/performance");
+  await step("performance: every tab opens", async () => {
+    await p.getByRole("heading", { name: "Jobs" }).waitFor(); await p.getByRole("tab", { name: "Speeds" }).click(); await p.getByText("Governor").first().waitFor();
+    await p.getByRole("tab", { name: "Kernel" }).click(); await p.getByText("vm.swappiness").waitFor();
+  });
+  await p.goto(BASE + "/ai"); await p.getByRole("tab", { name: "Agent" }).click();
+  await step("agent: a command is saved, tried and removed", async () => {
+    const own = p.locator("section").filter({ has: p.getByRole("heading", { name: "Your commands" }) });
+    await own.getByRole("button", { name: "Add a command" }).click(); await own.locator("textarea").last().fill("flow test {word}"); await own.locator("fieldset, li").last().locator("select").selectOption("say");
+    await own.locator("fieldset, li").last().locator("input").first().fill("Heard {word}"); await own.getByRole("button", { name: "Save" }).click(); await p.locator(".toasts .good").first().waitFor();
+    await own.getByLabel("Sentence to try").fill("flow test banana"); await own.getByRole("button", { name: "Try" }).click(); await own.getByText("Heard banana").waitFor();
+    await own.getByRole("button", { name: "Remove" }).last().click(); await own.getByRole("button", { name: "Save" }).click();
+  });
+};
 const setup = async () => {
   const p = watch(await (await b.newContext()).newPage(), "setup");
   await step("a wrong password is refused", async () => { await p.goto(BASE); await p.getByLabel("User name").fill(OWNER); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in" }).click(); await p.getByRole("alert").waitFor(); });
 };
-await Promise.all([files(), terminal(), share(), chat(), viewer(), setup()]);
+await Promise.all([files(), terminal(), share(), chat(), viewer(), setup(), controls()]);
 await palette(); await arrange(); await look();
 ok("no script errors and nothing loaded from outside", !errors.length, [...new Set(errors)].join(" | "));
 await b.close();

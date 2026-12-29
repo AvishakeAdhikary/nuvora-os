@@ -27,7 +27,8 @@ while IFS='|' read -r -u 3 one two; do
   both app "$one" "$two"
   case $one in caddy*) t platform || bad=1; t app-update go2rtc || bad=1; t schedules || bad=1; both deploy "static node python" "go bun deno php"
       t extras || bad=1; t vault aria2 || bad=1; second; t --second "$SECOND" cluster aria2 || bad=1; unsecond;;
-    voice*) t sound || bad=1; t smart-speaker || bad=1; t hass-apps || bad=1;;
+    voice*) t sound || bad=1; t smart-speaker || bad=1; t wake-words || bad=1; t chinese || bad=1; t agent || bad=1; t advanced || bad=1; t hass-apps || bad=1;;
+    llama*) t advanced || bad=1;;
     stalwart*) t mail || bad=1; t app go2rtc || bad=1; t cameras || bad=1; t remove go2rtc || bad=1;; esac
   sudo bash boot.sh restart; sleep 5
   # The address can change with a restart.
@@ -40,7 +41,7 @@ caddy samba nfs aria2|go2rtc filex tailscale mosquitto
 adguard cloudflared syncthing qbittorrent|prowlarr radarr sonarr flaresolverr
 stalwart|npu-vision
 jellyfin seerr ytptube|audiobookshelf node-red opencode vaultwarden
-voice|homeassistant
+voice searxng|homeassistant
 llama|n8n opentubex-sync fireshare minecraft
 brightbean|romm
 immich|

@@ -319,14 +319,20 @@ pub fn tool(method: &str, params: &Value) -> Result<Value> {
         bail!("not a tool request");
     }
     let t = token()?;
-    let mut r = agent().post(format!("{BASE}/api/mcp/assist")).header("Authorization", &format!("Bearer {t}")).header("Accept", "application/json").send_json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))?;
-    let code = r.status().as_u16();
-    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+    let ask = || -> Result<(u16, Value)> {
+        let mut r = agent().post(format!("{BASE}/api/mcp/assist")).header("Authorization", &format!("Bearer {t}")).header("Accept", "application/json").send_json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))?;
+        Ok((r.status().as_u16(), r.body_mut().read_json().unwrap_or(Value::Null)))
+    };
+    let (mut code, mut v) = ask()?;
+    // The chat page can use tools while the agent is off, so the connection may not be there yet.
+    if code == 404 && add(&t, "mcp_server", json!({}))? {
+        (code, v) = ask()?;
+    }
     if let Some(e) = v["error"]["message"].as_str() {
         bail!("Home Assistant: {e}");
     }
     if code != 200 {
-        bail!("Home Assistant does not offer its tools yet (HTTP {code}). Turn the agent on again to connect it");
+        bail!("Home Assistant does not offer its tools (HTTP {code})");
     }
     Ok(v["result"].clone())
 }

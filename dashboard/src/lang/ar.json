@@ -1053,7 +1053,6 @@
 "Start, stop or restart an app": "تشغيل تطبيق أو إيقافه أو إعادة تشغيله",
 "Good morning!": "صباح الخير!",
 "Agent": "الوكيل",
-"Off: Home Assistant answers with its own built-in assistant, as before. On: your commands come first, then a language model that can use tools.": "متوقف: يجيب Home Assistant بمساعده المدمج كما كان. مفعّل: أوامرك أولًا، ثم نموذج لغة يمكنه استخدام الأدوات.",
 "The agent answers": "الوكيل يجيب",
 "Home Assistant's own assistant answers": "مساعد Home Assistant الخاص يجيب",
 "No model is chosen yet. Until then only your commands work, and Home Assistant answers the rest.": "لم يُختر نموذج بعد. حتى ذلك الحين تعمل أوامرك فقط، ويجيب Home Assistant عن الباقي.",
@@ -1182,5 +1181,6 @@
 "The model failed its test on the GPU.": "فشل النموذج في اختباره على GPU.",
 "This machine has no video engine that is ready for use.": "لا يملك هذا الجهاز محرك فيديو جاهزًا للاستخدام.",
 "The model is being tested on the GPU.": "يجري اختبار النموذج على GPU.",
-"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "يشغّل المعالج العصبي التعرف على الكلام والأصوات وكلمات التنبيه الخاصة بك وكشف الأشياء. برامج Rockchip لنماذج اللغة لا تدعمه."
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "يشغّل المعالج العصبي التعرف على الكلام والأصوات وكلمات التنبيه الخاصة بك وكشف الأشياء. برامج Rockchip لنماذج اللغة لا تدعمه.",
+"Off: Home Assistant answers with its own built-in assistant, as before. On: what it does not understand by itself goes to your commands, then to a language model that can use tools.": "متوقف: يجيب Home Assistant بمساعده المدمج كما كان. مفعّل: ما لا يفهمه بنفسه يذهب إلى أوامرك، ثم إلى نموذج لغة يمكنه استخدام الأدوات."
 }

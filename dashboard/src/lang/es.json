@@ -1053,7 +1053,6 @@
 "Start, stop or restart an app": "Iniciar, detener o reiniciar una aplicación",
 "Good morning!": "¡Buenos días!",
 "Agent": "Agente",
-"Off: Home Assistant answers with its own built-in assistant, as before. On: your commands come first, then a language model that can use tools.": "Desactivado: Home Assistant responde con su propio asistente, como antes. Activado: primero tus órdenes, luego un modelo de lenguaje que puede usar herramientas.",
 "The agent answers": "Responde el agente",
 "Home Assistant's own assistant answers": "Responde el asistente propio de Home Assistant",
 "No model is chosen yet. Until then only your commands work, and Home Assistant answers the rest.": "Aún no se ha elegido un modelo. Hasta entonces solo funcionan tus órdenes y Home Assistant responde al resto.",
@@ -1182,5 +1181,6 @@
 "The model failed its test on the GPU.": "El modelo no superó su prueba en la GPU.",
 "This machine has no video engine that is ready for use.": "Esta máquina no tiene un motor de vídeo listo para usar.",
 "The model is being tested on the GPU.": "El modelo se está probando en la GPU.",
-"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "El procesador neuronal ejecuta el reconocimiento de voz, las voces, tus propias palabras de activación y la detección de objetos. El software de Rockchip para modelos de lenguaje no es compatible con él."
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "El procesador neuronal ejecuta el reconocimiento de voz, las voces, tus propias palabras de activación y la detección de objetos. El software de Rockchip para modelos de lenguaje no es compatible con él.",
+"Off: Home Assistant answers with its own built-in assistant, as before. On: what it does not understand by itself goes to your commands, then to a language model that can use tools.": "Desactivado: Home Assistant responde con su propio asistente, como antes. Activado: lo que no entiende por sí mismo pasa a tus órdenes y luego a un modelo de lenguaje que puede usar herramientas."
 }

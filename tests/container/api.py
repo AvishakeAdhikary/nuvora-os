@@ -721,7 +721,7 @@ def advanced():
         ok("devices: a part that does not work is replaced, with the reason", j["choice"] == "gpu" and (j["on"] == "gpu" or j["on"] == "cpu" and j["why"]), j)
         print(f"INFO  devices: asked for the GPU, runs on {j['on']}: {j['why']}")
         call("PUT", "/api/devices", {"app": "llama", "key": "engine", "value": "auto"}); wait_running("llama", "on automatic again", 300)
-    i = next((x for x in ("searxng", "caddy", "llama") if app(x)["installed"]), None)
+    i = next((x for x in ("caddy", "llama", "searxng") if app(x)["installed"]), None)
     if i:
         name = call("GET", f"/api/apps/{i}/advanced")[1]["services"][0]["name"]; u = f"nuvora-app-{i}-{name}.service"
         show = lambda *k: dict(l.split("=", 1) for l in sh(f"systemctl show {u} " + " ".join("-p " + x for x in k)).split("\n") if "=" in l)

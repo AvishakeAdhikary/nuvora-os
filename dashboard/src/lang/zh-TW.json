@@ -1053,7 +1053,6 @@
 "Start, stop or restart an app": "啟動、停止或重新啟動應用程式",
 "Good morning!": "早安！",
 "Agent": "代理",
-"Off: Home Assistant answers with its own built-in assistant, as before. On: your commands come first, then a language model that can use tools.": "關閉：Home Assistant 照舊以內建助理回答。開啟：先比對您的指令，再由可以使用工具的語言模型回答。",
 "The agent answers": "由代理回答",
 "Home Assistant's own assistant answers": "由 Home Assistant 自己的助理回答",
 "No model is chosen yet. Until then only your commands work, and Home Assistant answers the rest.": "尚未選擇模型。在此之前只有您的指令有效，其餘由 Home Assistant 回答。",
@@ -1182,5 +1181,6 @@
 "The model failed its test on the GPU.": "模型在 GPU 上未通過測試。",
 "This machine has no video engine that is ready for use.": "這台機器沒有可用的視訊引擎。",
 "The model is being tested on the GPU.": "正在 GPU 上測試模型。",
-"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "神經處理器執行語音辨識、語音、您自己的喚醒詞和物件偵測。Rockchip 的語言模型軟體不支援它。"
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "神經處理器執行語音辨識、語音、您自己的喚醒詞和物件偵測。Rockchip 的語言模型軟體不支援它。",
+"Off: Home Assistant answers with its own built-in assistant, as before. On: what it does not understand by itself goes to your commands, then to a language model that can use tools.": "關閉：Home Assistant 照舊以內建助理回答。開啟：它自己聽不懂的內容會先比對您的指令，再交給可以使用工具的語言模型。"
 }

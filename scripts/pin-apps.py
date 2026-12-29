@@ -68,7 +68,7 @@ def archive(url):
 def to_amd64(url):
     if "filez.com" in url or "rknn-toolkit2" in url:  # no x86-64 form; never loaded there
         return url
-    if "huggingface.co/" in url:
+    if "huggingface.co/" in url or "/nuvora-os/releases/download/build-files/" in url:  # models
         return url
     if "k2-fsa/sherpa-onnx" in url:  # models are the same files everywhere
         return url.replace("-rknn-linux-aarch64-shared", "-linux-x64-shared-lib")

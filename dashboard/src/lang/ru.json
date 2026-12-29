@@ -1053,7 +1053,6 @@
 "Start, stop or restart an app": "Запустить, остановить или перезапустить приложение",
 "Good morning!": "Доброе утро!",
 "Agent": "Агент",
-"Off: Home Assistant answers with its own built-in assistant, as before. On: your commands come first, then a language model that can use tools.": "Выключено: Home Assistant отвечает своим встроенным помощником, как раньше. Включено: сначала ваши команды, затем языковая модель, умеющая пользоваться инструментами.",
 "The agent answers": "Отвечает агент",
 "Home Assistant's own assistant answers": "Отвечает собственный помощник Home Assistant",
 "No model is chosen yet. Until then only your commands work, and Home Assistant answers the rest.": "Модель ещё не выбрана. До этого работают только ваши команды, на остальное отвечает Home Assistant.",
@@ -1182,5 +1181,6 @@
 "The model failed its test on the GPU.": "Модель не прошла проверку на GPU.",
 "This machine has no video engine that is ready for use.": "На этой машине нет готового к работе видеоблока.",
 "The model is being tested on the GPU.": "Модель проверяется на GPU.",
-"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "Нейропроцессор выполняет распознавание речи, голоса, ваши слова пробуждения и обнаружение объектов. Программы Rockchip для языковых моделей его не поддерживают."
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "Нейропроцессор выполняет распознавание речи, голоса, ваши слова пробуждения и обнаружение объектов. Программы Rockchip для языковых моделей его не поддерживают.",
+"Off: Home Assistant answers with its own built-in assistant, as before. On: what it does not understand by itself goes to your commands, then to a language model that can use tools.": "Выключено: Home Assistant отвечает своим встроенным помощником, как раньше. Включено: то, чего он сам не понимает, переходит к вашим командам, а затем к языковой модели, умеющей пользоваться инструментами."
 }
