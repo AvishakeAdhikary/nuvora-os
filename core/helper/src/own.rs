@@ -567,11 +567,12 @@ fn container(app: &App, s: &Service, place: &Place, signal: &str, tweak: Option<
     }
     let crun = "/usr/bin/crun --root /run/nuvora-crun";
     // Programs open /dev/stderr again, which works with a pipe and not with the journal's socket.
-    // crun waits for all of its children, so the two readers must not be among them: they start one level deeper.
+    // crun waits for all of its children and adopts orphans, so the two readers must have left before it starts:
+    // each runs one level deeper, and `wait` ends when the level between is gone.
     let _ = write!(
         o,
         "\n[Service]\nType=exec\nRestart=always\nRestartSec=5\nTimeoutStopSec=30\nKillMode=mixed\nSlice=nuvora-apps.slice\nMemoryHigh={high}M\nMemoryMax={max}M\nTasksMax=2048\nOOMPolicy=stop\nDevicePolicy=closed\nDeviceAllow=char-pts rw\n\
-         ExecStartPre=-{crun} delete -f {id}\nExecStart=/bin/bash -c 'exec {crun} --cgroup-manager=disabled run --bundle {bundle} {id} > >( (exec cat <&3 &) 3<&0 ) 2> >( (exec cat <&3 >&2 &) 3<&0 )'\nExecStop=-{crun} kill {id} {signal}\nExecStopPost=-{crun} delete -f {id}\n",
+         ExecStartPre=-{crun} delete -f {id}\nExecStart=/bin/bash -c 'exec > >( (exec cat <&3 &) 3<&0 ); wait $$!; exec 2> >( (exec cat <&3 >&2 &) 3<&0 ); wait $$!; exec {crun} --cgroup-manager=disabled run --bundle {bundle} {id}'\nExecStop=-{crun} kill {id} {signal}\nExecStopPost=-{crun} delete -f {id}\n",
         high = s.memory_mb * 9 / 10, max = s.memory_mb, bundle = place.run.join(&s.name).display(),
     );
     if let Some(t) = tweak {

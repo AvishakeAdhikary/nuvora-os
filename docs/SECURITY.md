@@ -21,6 +21,8 @@
 | Parts from others | Every test run checks the Rust crates and dashboard packages against the lists of known weaknesses, and fails if one has any |
 | Core | The web service runs without rights. A small root helper accepts a fixed list of typed requests from it, never a command |
 | Apps | One account each, a read-only system, a memory limit, no new rights and a system-call filter. Images and archives are pinned by SHA-256 |
+| Your own containers | An image, a `docker run` command or a Compose file runs without Docker, as numbers that own nothing outside, with a system-call filter and no devices. Requests such as `--privileged` or access to folders of the system are left out, and the dashboard says so. Each app has its own network, from which the inner services of this server cannot be reached. Values that look like passwords are stored encrypted |
+| AI on other machines | Off until you choose it. The dashboard says what is sent for each job and whether it leaves your house. Keys are stored encrypted and never given to the voice service. Your own wake words go only to another NuvoraOS in your network |
 | Updates | Only files whose SHA-256 GitHub lists, over HTTPS, with a release of this project's repository; for this board only, never older than the running version, and read back after writing |
 | Secrets | Generated on the server and stored encrypted (AES-256-GCM). The main key is locked to the board's serial number and a recovery key. The dashboard shows them on request, and each request is logged. The report for bug reports removes addresses and secrets |
 | Agent | Off by default. Reaching every device, making automations, and starting or stopping apps are separate permissions, also off by default. Once a conversation has read a web page, those tools and all other tool servers are locked for it, because a page can carry instructions. Pages in your own network are never read. Keys are stored encrypted and never shown again |
@@ -34,6 +36,8 @@
 
 - **A cloud model for the agent.** What you say, and what its tools return, goes to that provider. Use the local model or your own computer if it must stay in the house.
 - **A model that makes mistakes.** It can misunderstand you and switch the wrong thing. Do not share locks and alarms with assistants in Home Assistant unless you accept that.
+- **AI jobs at a provider.** Whoever does the job hears the recording or sees the picture.
+- **Images of others.** NuvoraOS keeps an own container apart from the system. It does not check what the program does with its data or in your network.
 - **Wake words.** Anyone in the room can use them. Teaching stores the order of the sounds, not a recording, and does not recognise people.
 - **Someone holding the card.** It is not encrypted. Stored passwords are encrypted, so the card alone does not give them away. Your files, the apps' own data and the settings files in which some apps keep their passwords are readable.
 - **Someone holding the board and the card.** The board unlocks its passwords by itself when it starts.

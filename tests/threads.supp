@@ -1,1 +1,11 @@
-# Reports that are no mistakes, each with its reason.
+# Reports that are no mistakes, each with its reason. Only the innermost function counts (race_top), so mistakes in our
+# own code around it still show.
+
+# SQLite: "two or more threads all trying to open databases at the same instant might all reset the PRNG. But multiple
+# resets are harmless."
+race_top:unixOpen
+
+# SQLite: the header of the WAL index is read without a lock. The writer stores it twice with a barrier in between, and a
+# reader that finds two different copies or a wrong checksum takes the lock and reads again (walIndexTryHdr).
+race:walIndexTryHdr
+race:walIndexWriteHdr

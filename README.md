@@ -16,6 +16,7 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 - **Your own wake words:** type up to eight, in English, Hindi or Bengali, and teach them your voice.
 - **An optional agent:** a model of your choice (the local one, or any service with the OpenAI or Anthropic protocol) that controls the home, searches the web, uses other tool servers (MCP) and follows your own commands. It is off until you turn it on; until then Home Assistant's own assistant answers.
 - **Control of the hardware:** choose for each job whether the NPU, GPU, video engine or processor does it, and see what is really used. Clock speeds, kernel values, app limits and configuration files can be changed in the dashboard.
+- **AI where you want it:** speech recognition, voices, own wake words, object detection and the language model can each run on this server, on another NuvoraOS or at a provider. This server takes over if the other one fails.
 - **Sound:** USB and Bluetooth speakers (with a USB adapter), several at once and in step.
 - **Cameras:** live view, and a message with a picture when a person or car appears.
 - **Files and storage:** USB drives with partitions, folders on other computers (SMB, NFS, SFTP), shared folders, a file manager, backups and restore. Apps and media can move to another drive.
@@ -25,8 +26,9 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 - **Network:** firewall, port forwarding, dynamic DNS, Wake-on-LAN, Tailscale, Cloudflare Tunnel, and sites with HTTPS.
 - **Mail:** your own mail server with a setup page for domain, mailboxes and DNS records.
 - **Several servers:** manage them from one dashboard and move apps between them.
+- **Your own containers:** an image, a `docker run` command or a Compose file becomes an app, without Docker.
 - **Your own web apps:** deploy from Git or a ZIP file (Node, Python, Go, PHP, Bun, Deno or static).
-- **Six languages:** English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese.
+- **Ten languages:** English, German, Portuguese, Spanish, Russian, Ukrainian, Arabic, Korean, and Simplified and Traditional Chinese.
 - **Safe updates:** new versions come from this repository's releases. An update goes to a second system slot. If it does not start properly, the board goes back by itself. Your data is never touched.
 
 ## Look at the dashboard first

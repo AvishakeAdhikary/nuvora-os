@@ -53,6 +53,8 @@ The release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases
 | Inter, JetBrains Mono | OFL-1.1 | Dashboard fonts, served from the board |
 | embedded-graphics, embedded-graphics' built-in fonts | MIT or Apache-2.0; fonts public domain | Small display |
 | ratatui, crossterm, tungstenite | MIT; MIT; MIT or Apache-2.0 | Text console |
+| [saphyr-parser](https://github.com/saphyr-rs/saphyr) | MIT or Apache-2.0 | Reading Compose files |
+| [Moby](https://github.com/moby/profiles) list of allowed system calls, commit `9ee3204` | Apache-2.0 | Own containers. Made into `rootfs/usr/share/nuvora/seccomp.json` by `scripts/seccomp.py` |
 | Rust crates | See `core/Cargo.lock`; mostly MIT or Apache-2.0 | Core |
 | [webauthn-rs](https://github.com/kanidm/webauthn-rs) | MPL-2.0 | Passkeys. Used unchanged |
 

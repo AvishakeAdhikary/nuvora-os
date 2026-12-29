@@ -84,9 +84,34 @@ When it is on, Home Assistant still handles the sentences it knows by itself, wh
 
 Switching the agent on or off changes the voice pipeline over by itself.
 
+Home Assistant's interface for assistants also offers prompts and documents. The agent gets its prompt and may read its documents. The dashboard lists the tools, and each one can be switched off.
+
+## AI on other machines
+
+Speech recognition, voices, own wake words and object detection each have a place: this server, another NuvoraOS, a provider with the OpenAI protocol, or a speech server with the Wyoming protocol. `offload.rs` holds the places and the keys. `nuvora-voice` knows no key: it asks `nuvorad` on 127.0.0.1:10302, which sends the sound or text on. If the other side fails or takes too long, this server does the job itself, if that is allowed and the app is installed. Own wake words can only go to another NuvoraOS in the same network, because that sends everything the microphone hears.
+
+Another NuvoraOS answers with a token of the type `ai`, which can do nothing else. It takes four such requests at a time.
+
 ## Home Assistant
 
 This is the one app that needs Docker, because Home Assistant's own apps are containers. Its Docker lives in the app's folder with its own socket and data, and is removed with it. Nothing else uses it.
+
+## Your own containers
+
+`own.rs` in `nuvorad` reads a `docker run` command or a Compose file and turns it into a form. What it leaves out for safety, it says. Nothing of the original text is ever run. `own.rs` in the helper then does the work:
+
+- The image is pinned by its digest and unpacked by `skopeo` and `umoci` with moved user numbers. Root inside the container is a number above 600,000,000 outside that owns nothing else.
+- systemd starts each container with `crun`. There is no daemon. The list of allowed system calls is the one Docker uses (`scripts/seccomp.py`).
+- Each app has its own network with a private address. Its containers find each other by name. The firewall lets them reach the internet and your network, but no inner service of this server and no other own app.
+- A port on the server is a systemd socket that passes connections into that network. UDP goes through the firewall.
+- Each new image is a new release beside the old one, so going back works as with other apps.
+
+## Threads
+
+- Requests are answered by a few threads that never wait for a disk, a password hash or a model. Such work has threads of its own.
+- The database has one connection that writes and three that read. Readers never wait for a writer. A separate thread brings the changes onto the card.
+- In the helper, changes to the same app wait for each other, and all others go on.
+- The locks made for this are in `core/common/src/sync.rs`. `tests/threads.sh` runs them in every order with up to three interruptions (loom) and watches the tests of the services with ThreadSanitizer. `api.py load` uses a running server as 24 people at once. Such tests find mistakes; they cannot prove that there are none.
 
 ## Several machines
 

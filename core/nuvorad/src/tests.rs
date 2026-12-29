@@ -328,6 +328,7 @@ async fn accounts_from_older_versions_keep_their_place() {
         CREATE TABLE tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER);
         INSERT INTO users VALUES(1,'ann','admin','x'),(2,'ben','viewer','x');
         INSERT INTO tokens VALUES(1,'script','h','admin',1,NULL);";
+    db::begin();
     rusqlite::Connection::open(&f).unwrap().execute_batch(old).unwrap();
     // Twice, as after going back to the older version and forward again.
     for _ in 0..2 {
@@ -476,7 +477,7 @@ async fn many_people_at_the_same_time() {
     let managers = t.group(&owner, "manager").await;
     let mut people = vec![];
     for n in 0..6 {
-        people.push(t.person(&owner, &format!("person {n}"), json!([managers])).await);
+        people.push(t.person(&owner, &format!("person{n}"), json!([managers])).await);
     }
     let mut work = tokio::task::JoinSet::new();
     for (n, (id, cookie)) in people.into_iter().enumerate() {
@@ -487,7 +488,7 @@ async fn many_people_at_the_same_time() {
                 let doc = format!("/api/documents/load{n}/{i}");
                 assert_eq!(t.send("PUT", &doc, &me, json!({ "n": n, "i": i })).await.0, 200);
                 assert_eq!(t.send("GET", &doc, &me, Value::Null).await.2, json!({ "n": n, "i": i }), "somebody else's answer");
-                for p in ["/api/overview", "/api/jobs", "/api/me", "/api/apps", "/api/ai/places"] {
+                for p in ["/api/overview", "/api/jobs", "/api/me", "/api/ui"] {
                     assert_eq!(t.send("GET", p, &me, Value::Null).await.0, 200, "{p}");
                 }
                 t.2.jobs.start("load", &format!("load-{n}"), |h| async move {
@@ -497,7 +498,7 @@ async fn many_people_at_the_same_time() {
             }
             // Rights go away while the others keep working.
             assert_eq!(t.send("PUT", &format!("/api/accounts/{id}"), &[("cookie", owner.as_str())], json!({ "disabled": true })).await.0, 200);
-            assert_eq!(t.send("GET", "/api/me", &me, Value::Null).await.0, 401);
+            assert_eq!(t.send("GET", "/api/overview", &me, Value::Null).await.0, 401);
         });
     }
     while let Some(r) = work.join_next().await {

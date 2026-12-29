@@ -1,5 +1,5 @@
 //! The few locks this system builds itself, together in one place so that they can be checked:
-//! `cargo test -p common --features loom --release sync` runs every possible order of the threads.
+//! `tests/threads.sh` runs them with loom, which tries the orders of the threads one after the other.
 #[cfg(feature = "loom")]
 use loom::sync::{Arc, Condvar, Mutex, MutexGuard, atomic::AtomicUsize};
 use std::collections::BTreeMap;

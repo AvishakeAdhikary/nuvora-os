@@ -336,7 +336,7 @@ def load():
                 t = time.time(); r = call(m, p, b, session=sessions[n]); times.append(time.time() - t)
                 if r[0] != 200 or p == doc and m == "GET" and r[1] != value: bad.append((m, p, r[0], str(r[1])[:80]))
         me = call("GET", "/api/me", session=sessions[n])[1]
-        if me.get("name") != f"load{n}": bad.append(("me", me))
+        if me.get("user") != f"load{n}": bad.append(("me", me))
         return bad, times
     start = time.time()
     with ThreadPoolExecutor(PEOPLE) as x: done = list(x.map(one, range(PEOPLE)))
@@ -348,7 +348,7 @@ def load():
     ok("load: nothing crashed", sh("systemctl show -P NRestarts nuvorad nuvora-helper | sort -u").split() == ["0"], sh("journalctl -u nuvorad -n 20 --no-pager"))
     log = call("GET", "/api/audit/check")[1]
     ok("load: the log is whole", log.get("altered_at", "?") is None, str(log)[:200])
-    for i in ids: call("DELETE", f"/api/accounts/{i}")
+    for i in ids: call("DELETE", f"/api/accounts/{i}?files=delete")
     ok("load: everybody is gone again", not [u for u in call("GET", "/api/accounts")[1]["users"] if u["name"].startswith("load")])
 
 def extras():

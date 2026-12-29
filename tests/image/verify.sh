@@ -77,7 +77,7 @@ PY
 )
 if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
 for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/lib/nuvora/nuvora-voice usr/lib/nuvora/nuvora-panel usr/lib/nuvora/nuvora-console usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
-for f in usr/sbin/cryptsetup usr/sbin/mount.cifs usr/sbin/mount.nfs usr/bin/sshfs etc/fuse.conf; do check "has /$f" test -e "$R/$f"; done
+for f in usr/sbin/cryptsetup usr/sbin/mount.cifs usr/sbin/mount.nfs usr/bin/sshfs etc/fuse.conf usr/bin/crun usr/share/nuvora/seccomp.json; do check "has /$f" test -e "$R/$f"; done
 for m in dm-crypt cifs fuse exfat btrfs; do check "kernel module $m" bash -c "find '$R/usr/lib/modules' -name '$m.ko*' | grep -q ."; done
 check "Rockchip's closed NPU runtime is not in the image" bash -c "! find '$R' -xdev -iname '*rknn*.so*' -o -xdev -name 'rknn_server*' | grep -q ."
 w=$R/etc/systemd/system

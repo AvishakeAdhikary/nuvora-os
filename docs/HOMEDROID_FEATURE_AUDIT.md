@@ -116,7 +116,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | BrightBean Studio | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
 | Tokens for scripts | B | 0.4 | CI-TESTED | Rust tests: scopes, end date, never more than the owner, no access to accounts and tokens |
 | Protection against slow connections | B | 0.4 | CI-TESTED | `api.py slow`, Rust tests |
-| Your own containers | C | 0.6 | Not started | Planned for 0.6 |
+| Your own containers | C | 0.6 | PC-TESTED | `api.py own`: a `docker run` command and a Compose file; names, ports, secrets, a newer image, going back, backup and restore; no way to more rights |
 | Dashboard sign-in in front of app pages | C | 0.5 | PC-TESTED | `api.py gate`: permission for each app, WebSocket connections, no session or made-up name reaches the app, closed without the dashboard |
 | Log of root steps | D | N/A | Not applicable |  |
 | Navidrome | B | 0.4 | CI-TESTED | `all-apps.sh`: install, sign in, backup, off and on |
@@ -1480,7 +1480,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** oci
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Dashboard sign-in in front of app pages
 

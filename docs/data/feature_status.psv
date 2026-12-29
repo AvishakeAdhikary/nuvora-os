@@ -95,7 +95,7 @@ app-opencode|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, resta
 app-brightbean|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
 apitokens|CI-TESTED|Rust tests: scopes, end date, never more than the owner, no access to accounts and tokens
 connlimit|CI-TESTED|`api.py slow`, Rust tests
-owncontainers|Not started|Planned for 0.6
+owncontainers|PC-TESTED|`api.py own`: a `docker run` command and a Compose file; names, ports, secrets, a newer image, going back, backup and restore; no way to more rights
 appgate|PC-TESTED|`api.py gate`: permission for each app, WebSocket connections, no session or made-up name reaches the app, closed without the dashboard
 app-navidrome|CI-TESTED|`all-apps.sh`: install, sign in, backup, off and on
 app-holyarrs|CI-TESTED|`all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off

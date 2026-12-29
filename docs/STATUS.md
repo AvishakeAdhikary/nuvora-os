@@ -80,6 +80,15 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 | Sign-in messages, limits, log that shows changes | PC-TESTED | `api.py hardening` |
 | Outside security review | Not done | |
 
+## AI on other machines, own containers
+
+| Part | State | Notes |
+|---|---|---|
+| Speech recognition, voices, own wake words, object detection elsewhere | PC-TESTED | `api.py elsewhere`, against stand-ins for each protocol, also with the other side switched off in the middle. No real provider was used |
+| Home Assistant's tools, prompts and documents for the agent | PC-TESTED | `api.py agent` |
+| Own containers | PC-TESTED | `api.py own` with nginx, PostgreSQL and BusyBox |
+| Threads | PC-TESTED | `tests/threads.sh` (loom and ThreadSanitizer) and `api.py load` |
+
 ## Drives, memory and screens
 
 | Part | State | Notes |

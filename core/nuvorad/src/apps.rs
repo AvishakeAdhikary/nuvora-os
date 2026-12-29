@@ -225,9 +225,13 @@ async fn backup_now(State(app): S, Json(b): Json<Backup>) -> R {
     let m = free(&app, &b.id)?;
     Ok(Json(json!({ "job": app.helper_job(&format!("Back up {}", m.name), &b.id, Request::BackupRun { id: b.id.clone(), dest: b.dest, keep }) })))
 }
+/// An app of the owner's own that was removed. Only its backup still says what it was.
+fn gone(id: &str) -> bool {
+    Manifest::is_own(id) && !Manifest::catalogue_file(id).exists()
+}
 async fn restore(State(app): S, Json(b): Json<Backup>) -> R {
-    let m = free(&app, &b.id)?;
-    Ok(Json(json!({ "job": app.helper_job(&format!("Restore {}", m.name), &b.id, Request::BackupRestore { id: b.id.clone(), dest: b.dest, file: b.file }) })))
+    let name = if gone(&b.id) && !app.jobs.busy(&b.id) { b.id.clone() } else { free(&app, &b.id)?.name };
+    Ok(Json(json!({ "job": app.helper_job(&format!("Restore {name}"), &b.id, Request::BackupRestore { id: b.id.clone(), dest: b.dest, file: b.file }) })))
 }
 
 /// Download one backup, for example to keep it somewhere else.
@@ -246,7 +250,9 @@ async fn backup_file(Query(b): Query<Backup>) -> Result<axum::response::Response
         .body(axum::body::Body::from_stream(tokio_util::io::ReaderStream::new(f)))?)
 }
 async fn backup_upload(Query(b): Query<Backup>, body: axum::body::Body) -> R {
-    Manifest::load(&b.id).map_err(|_| crate::not_found("That app"))?;
+    if !gone(&b.id) {
+        Manifest::load(&b.id).map_err(|_| crate::not_found("That app"))?;
+    }
     let path = crate::platform::upload_file(body, "backup").await?;
     let r = helper(Request::BackupImport { id: b.id, path: path.to_string_lossy().into_owned() }).await;
     let _ = tokio::fs::remove_file(&path).await;

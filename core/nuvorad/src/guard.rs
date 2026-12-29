@@ -157,6 +157,7 @@ pub async fn keep(app: Arc<App>) {
 mod tests {
     use super::*;
     fn log() -> Connection {
+        crate::db::begin();
         let c = Connection::open_in_memory().unwrap();
         c.execute_batch("CREATE TABLE audit(id INTEGER PRIMARY KEY, time INTEGER, who TEXT, address TEXT, action TEXT, status INTEGER); CREATE TABLE audit_chain(id INTEGER PRIMARY KEY, sum TEXT NOT NULL);").unwrap();
         for i in 0..20 {

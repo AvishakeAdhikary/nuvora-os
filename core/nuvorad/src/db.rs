@@ -20,6 +20,15 @@ fn guard(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// SQLite sets itself up at the first connection, and does not take care of two at once.
+pub fn begin() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // SAFETY: may be called at any time; `Once` lets only one thread in and makes the others wait.
+        unsafe { rusqlite::ffi::sqlite3_initialize() };
+    });
+}
+
 pub fn now() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
@@ -57,6 +66,7 @@ impl Db {
         self.read().query_row("SELECT value FROM kv WHERE key=?1", [key], |r| r.get(0)).optional().ok().flatten()
     }
     pub fn open(path: &Path) -> Result<Db> {
+        begin();
         let c = Connection::open(path)?;
         // WAL with normal sync keeps writes to the SD card low.
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-1024;")?;
