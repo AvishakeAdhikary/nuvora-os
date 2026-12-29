@@ -185,7 +185,14 @@ pub async fn keep(app: Arc<App>) {
             Ok(Err(e)) => eprintln!("certificate: {e:#}"),
             _ => {}
         }
-        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+        // The network is often ready a moment after this program. Looking at the addresses costs next to nothing.
+        let now = names();
+        for _ in 0..15 {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if names() != now {
+                break;
+            }
+        }
     }
 }
 
