@@ -9,11 +9,15 @@ R=$WORK/rootfs
 rm -rf "$R"; mkdir -p "$WORK" "$OUT"
 snap=http://snapshot.debian.org/archive
 comps="main contrib non-free non-free-firmware"
-mapfile -t pkgs < <(grep -hvE '^(#|$)' "$ROOT/board/packages.txt" "$BOARD_DIR/packages.txt")
+# What several boards share lies in layers. The board's own files come last, so they win.
+parts=(); for l in $LAYERS; do parts+=("$ROOT/board/layers/$l"); done; parts+=("$BOARD_DIR")
+lists=("$ROOT/board/packages.txt"); for p in "${parts[@]}"; do [ ! -f "$p/packages.txt" ] || lists+=("$p/packages.txt"); done
+mapfile -t pkgs < <(grep -hvE '^(#|$)' "${lists[@]}")
+pref=$BOARD_DIR/backports.pref; [ -f "$pref" ] || pref=$ROOT/board/backports.pref
 include=$(IFS=,; echo "${pkgs[*]}")
 
-# The board has its drivers in the kernel. A PC needs those of every kind of drive.
-[ "$START" = extlinux ] && export MODULES=list || export MODULES=most
+# Boards have the drivers of their card in the kernel. Machines with UEFI need those of every kind of drive.
+[ "$START" = grub ] && export MODULES=most || export MODULES=list
 log "bootstrapping Debian $SUITE at $SNAPSHOT"
 mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --include="$include" \
   --aptopt='Acquire::Check-Valid-Until "false"' --aptopt='Acquire::Retries "10"' \
@@ -21,7 +25,7 @@ mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --include="$inc
   --dpkgopt='path-exclude=/usr/share/man/*' --dpkgopt='path-exclude=/usr/share/locale/*' \
   --dpkgopt='path-exclude=/usr/share/doc/*' --dpkgopt='path-include=/usr/share/doc/*/copyright' \
   --setup-hook='mkdir -p "$1/etc/initramfs-tools/conf.d"; printf "MODULES=%s\nCOMPRESS=gzip\n" "$MODULES" > "$1/etc/initramfs-tools/conf.d/nuvora"' \
-  --setup-hook="install -Dm644 '$BOARD_DIR/backports.pref' \"\$1/etc/apt/preferences.d/nuvora\"" \
+  --setup-hook="install -Dm644 '$pref' \"\$1/etc/apt/preferences.d/nuvora\"" \
   "$SUITE" "$R" \
   "deb $snap/debian/$SNAPSHOT $SUITE $comps" \
   "deb $snap/debian/$SNAPSHOT $SUITE-updates $comps" \
@@ -29,15 +33,11 @@ mmdebstrap --mode=root --variant=minbase --architectures="$ARCH" --include="$inc
   "deb $snap/debian/$SNAPSHOT $SUITE-backports main"
 
 mkdir "$R/tmp/v"
-if [ "$BOARD" = radxa-zero-3e ]; then
-  log "installing vendor packages"
-  for p in linux-image librga2 librockchip-mpp1 librockchip-vpu0 rockchip-mpp-demos rockchip-udev radxa-udev; do
-    cp "$CACHE/vendor/$p.deb" "$R/tmp/v/"
-  done
-  # Only the compiled detection model is wanted, not the demo programs the package depends on.
-  dpkg-deb -x "$CACHE/vendor/rknn-model-zoo.deb" "$R"
-fi
-for src in "$ROOT/rootfs" "$BOARD_DIR/rootfs"; do
+for p in ${VENDOR_PACKAGES:-}; do cp "$CACHE/vendor/$p.deb" "$R/tmp/v/"; done
+# Only the files are wanted, not the demo programs these packages depend on.
+for p in ${VENDOR_FILES:-}; do dpkg-deb -x "$CACHE/vendor/$p.deb" "$R"; done
+srcs=("$ROOT/rootfs"); for p in "${parts[@]}"; do [ ! -d "$p/rootfs" ] || srcs+=("$p/rootfs"); done
+for src in "${srcs[@]}"; do
   cp -a "$src/." "$R/"
   # Files from a Windows checkout have no useful modes, so set them here.
   find "$src" -type f -printf '%P\0' | while IFS= read -r -d '' f; do
@@ -56,6 +56,7 @@ if [ -n "${NVIDIA:-}" ]; then
   mkdir -p "$R/usr/share/nuvora"; echo "$NVIDIA $NVIDIA_PARTS" > "$R/usr/share/nuvora/nvidia"
 fi
 install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvorad" "$BIN/nuvora-helper" "$BIN/nuvora-voice" "$BIN/nuvora-panel" "$BIN/nuvora-console"
+[ "$START" != pi ] || install -Dm755 -t "$R/usr/lib/nuvora" "$BIN/nuvora-tryboot"
 install -Dm755 -t "$R/usr/bin" "$BIN/nuvora-diag"
 mkdir -p "$R/usr/share/nuvora"
 cp -r "$WEB" "$R/usr/share/nuvora/dashboard"
@@ -70,6 +71,7 @@ NUVORA_KERNEL=${KERNEL:-$(ls "$R/lib/modules")}
 NUVORA_SNAPSHOT=$SNAPSHOT
 NUVORA_COMMIT=${COMMIT:-unknown}
 X
+[ -z "${PANEL_BUS:-}" ] || printf 'NUVORA_PANEL_OVERLAY=%s\nNUVORA_PANEL_BUS="%s"\n' "$PANEL_OVERLAY" "$PANEL_BUS" >> "$R/etc/nuvora-release"
 
 mount -t proc proc "$R/proc"
 trap 'umount "$R/proc" 2>/dev/null || true' EXIT

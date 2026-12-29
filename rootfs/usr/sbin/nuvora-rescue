@@ -23,8 +23,9 @@ id() { lsblk -rno PARTUUID "/dev/$1" | grep -oiPm1 '^4e55564f-5241-4f53-\K[0-9a-
 part() { lsblk -rnpo NAME,PARTUUID "/dev/$1" | awk -v u="4e55564f-5241-4f53-$(id "$1")-00000000000$2" 'tolower($2) == tolower(u) {print $1; exit}'; }
 own=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" 2>/dev/null | head -1 || true)
 is_card() { [ -b "/dev/$1" ] && [ -n "$(part "$1" 1)" ] && [ -n "$(part "$1" 2)" ] && [ -n "$(part "$1" a)" ] && [ -n "$(part "$1" b)" ]; }
-M=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"' EXIT
+M=$(mktemp -d); C=$(mktemp -d); trap 'umount "$M" "$C" 2>/dev/null || true; rmdir "$M" "$C"' EXIT
 pick() {
+  disk=$1
   [[ $1 =~ ^[a-z0-9]+$ ]] || die "give a name such as sda"
   [ "$1" != "$own" ] || die "$1 is what this server runs from"
   is_card "$1" || die "$1 is not a NuvoraOS card or drive"
@@ -34,7 +35,11 @@ confirm() { # disk text
   local answer
   lsblk -do NAME,SIZE,MODEL "/dev/$1"; echo "$2"; read -rp "Type $1 to continue: " answer; [ "$answer" = "$1" ] || die "nothing was changed"
 }
-config() { /usr/lib/nuvora/boot-config "$M" "$@"; }
+config() {
+  # A Raspberry Pi keeps the name of the slot on the NUVORA partition.
+  if [ -d "$M/pi" ]; then mount "$(part "$disk" 1)" "$C"; NUVORA_CONFIG=$C /usr/lib/nuvora/boot-config "$M" "$@"; umount "$C"
+  else /usr/lib/nuvora/boot-config "$M" "$@"; fi
+}
 case ${1:-} in
   "")
     n=0
@@ -73,7 +78,7 @@ case ${1:-} in
     f=$(realpath "$3"); get() { tar -xOf "$f" "./$1"; }
     # shellcheck source=/dev/null
     . "${NUVORA_RELEASE:-/etc/nuvora-release}"
-    W=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"; rm -rf "$W"' EXIT
+    W=$(mktemp -d); trap 'umount "$M" "$C" 2>/dev/null || true; rmdir "$M" "$C"; rm -rf "$W"' EXIT
     get manifest.json > "$W/m"
     [ "$(jq -r .board "$W/m")" = "$NUVORA_BOARD" ] || die "the file is for another board"
     v=$(jq -r .version "$W/m"); a=$(part "$2" a)
@@ -86,7 +91,7 @@ case ${1:-} in
     get boot.tar.zst | zstd -dcq > "$W/boot"
     [ "$(sha256sum "$W/boot" | cut -d' ' -f1)" = "$(jq -r .boot.sha256 "$W/m")" ] || die "the boot files are damaged"
     mount "$(part "$2" 2)" "$M" || die "the boot partition is damaged; run check first"
-    rm -rf "$M/a.new"; mkdir -p "$M/a.new" "$M/$([ "${NUVORA_START:-extlinux}" = grub ] && echo grub || echo extlinux)"; tar -C "$M/a.new" --no-same-owner -xf "$W/boot"
+    rm -rf "$M/a.new"; mkdir -p "$M/a.new" "$M/${NUVORA_START:-extlinux}"; tar -C "$M/a.new" --no-same-owner -xf "$W/boot"
     rm -rf "$M/a"; mv "$M/a.new" "$M/a"; rm -f "$M/failed-slot"
     [ -f "$M/slots" ] || printf 'default=a\ntrial=\ntries=0\ngood=a\n' > "$M/slots"
     [ "$(id "$2")" = 8000 ] || id "$2" > "$M/disk-id"

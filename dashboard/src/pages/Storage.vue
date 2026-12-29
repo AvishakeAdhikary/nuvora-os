@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
-import { owner, pc, useLoad, busy } from "../lib/store.js";
+import { owner, npu, pc, useLoad, busy } from "../lib/store.js";
 import { act, get, post, put } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { bytes, deg } from "../lib/format.js";
@@ -99,7 +99,7 @@ async function save() {
         <template v-else><label class="field"><span>Place</span><select v-model="mem.place"><option value="" disabled>Choose a place</option><option v-for="s in spots" :key="s.id" :value="s.id">{{ s.name }}</option></select></label>
           <Limit v-if="spot && !spot.part" v-model="mem.size" label="Size" unit="MB" :min="data.memory.smallest_mb" :max="spot.max" :step="64" :note="`Up to ${spot.max} MB here.`" />
           <p v-if="mem.place === 'card' && !pc" class="note">Memory cards are slow and wear out from constant writing. A USB drive is the better place. On the card it can have at most 4 GB.</p></template>
-        <p v-if="!pc" class="small dim">The NPU and GPU of this board work in real memory only. Disk memory helps them by moving other programs out of the way.</p>
+        <p v-if="npu" class="small dim">The NPU and GPU of this board work in real memory only. Disk memory helps them by moving other programs out of the way.</p>
         <div class="row"><button v-if="data.memory.saved.on" class="btn end" @click="setMemory(false)">Switch off</button><button v-if="spots.length" class="btn primary" :class="{ end: !data.memory.saved.on }" :disabled="!spot" @click="setMemory(true)">{{ data.memory.saved.on ? "Save" : "Switch on" }}</button></div></div></Panel>
     <Panel title="Shared folders" note="Folders in the media library or on external drives, for other computers on your network."><template #actions><button class="btn" :disabled="!data" @click="editShares">Edit</button></template>
       <p v-if="data && !data.samba && !data.nfs" class="note">Install <RouterLink to="/apps/samba">Samba</RouterLink> for Windows, macOS and phones, or <RouterLink to="/apps/nfs">NFS</RouterLink> for Linux.</p>

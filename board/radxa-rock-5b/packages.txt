@@ -1,0 +1,1 @@
+# Everything this board needs beyond board/packages.txt comes from vendor.lock.

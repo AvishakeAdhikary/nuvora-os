@@ -6,8 +6,8 @@ After=nuvora-helper.service
 User=nuvora-screen
 Group=nuvora-screen
 SupplementaryGroups=i2c
-# Controller of the bus on the pins. Other buses of this board carry the power chip and are never opened.
-Environment=NUVORA_PANEL_BUS=fe5c0000
+# NUVORA_PANEL_BUS is the controller of the bus on the pins. Other buses carry the power chip and are never opened.
+EnvironmentFile=/etc/nuvora-release
 ExecStart=/usr/lib/nuvora/nuvora-panel
 RuntimeDirectory=nuvora-panel
 Restart=on-failure

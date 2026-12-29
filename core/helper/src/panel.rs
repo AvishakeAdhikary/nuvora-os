@@ -6,8 +6,10 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 const UNIT: &str = "nuvora-panel.service";
-/// Radxa's name for the bus on pins 3 (SDA) and 5 (SCL) of the ZERO 3.
-const OVERLAY: &str = "rk3568-i2c3-m0";
+/// What switches on the bus on pins 3 (SDA) and 5 (SCL) of this board. None: it has no such pins, like a PC.
+fn overlay_name() -> Option<String> {
+    common::release("NUVORA_PANEL_OVERLAY")
+}
 const LIST: &str = "/boot/overlays-owner";
 
 fn check(p: &Panel) -> Result<()> {
@@ -21,11 +23,12 @@ fn check(p: &Panel) -> Result<()> {
 }
 /// True when the boot files changed.
 fn overlay(on: bool) -> Result<bool> {
+    let Some(name) = overlay_name() else { return Ok(false) };
     let f = Path::new(LIST);
     let now = std::fs::read_to_string(f).unwrap_or_default();
-    let mut names: Vec<&str> = now.split_whitespace().filter(|n| *n != OVERLAY).collect();
+    let mut names: Vec<&str> = now.split_whitespace().filter(|n| *n != name).collect();
     if on {
-        names.push(OVERLAY);
+        names.push(&name);
     }
     let new = names.join(" ");
     if new == now.trim() || !Path::new("/boot/slots").exists() {
@@ -36,10 +39,8 @@ fn overlay(on: bool) -> Result<bool> {
     Ok(true)
 }
 fn bus() -> bool {
-    // Only the unit knows which bus belongs to this board, so it is asked instead of repeating the number here.
-    let unit = std::fs::read_to_string(format!("/usr/lib/systemd/system/{UNIT}")).unwrap_or_default();
-    let name = unit.lines().find_map(|l| l.strip_prefix("Environment=NUVORA_PANEL_BUS=")).unwrap_or("none").to_owned();
-    common::hw::list("/sys/bus/i2c/devices").iter().any(|d| std::fs::canonicalize(format!("/sys/bus/i2c/devices/{d}/of_node")).is_ok_and(|p| p.ends_with(format!("i2c@{name}"))))
+    let names = common::release("NUVORA_PANEL_BUS").unwrap_or_default();
+    common::hw::list("/sys/bus/i2c/devices").iter().any(|d| std::fs::canonicalize(format!("/sys/bus/i2c/devices/{d}/of_node")).is_ok_and(|p| names.split_whitespace().any(|n| p.ends_with(format!("i2c@{n}")))))
 }
 /// Start or stop the display as saved. False: a restart is needed first.
 pub fn apply() -> Result<bool> {
@@ -61,6 +62,9 @@ pub fn apply() -> Result<bool> {
 }
 pub fn set(p: Panel) -> Result<Value> {
     check(&p)?;
+    if p.on && overlay_name().is_none() {
+        bail!("this machine has no pins for a small display");
+    }
     let old: Panel = util::load("panel.json");
     overlay(p.on)?;
     // The direction and the chip are only set when the display starts.

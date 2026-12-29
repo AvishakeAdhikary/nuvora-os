@@ -20,6 +20,8 @@ part() { # partuuid -> device
   return 1
 }
 mkdir -p /nvb /nvc
+# Where a Raspberry Pi keeps the file that names the slot to start
+export NUVORA_CONFIG=/nvc
 modprobe -q vfat; modprobe -q nls_cp437; modprobe -q nls_ascii; modprobe -q nls_iso8859-1
 if c=$(part 4e55564f-5241-4f53-$id-000000000001) && mount -t vfat -o rw "$c" /nvc 2>/dev/null; then
   [ ! -f /nvc/boot-log.txt ] || mv -f /nvc/boot-log.txt /nvc/boot-log-previous.txt
@@ -40,7 +42,24 @@ if b=$(part 4e55564f-5241-4f53-$id-000000000002) && mount -t ext4 -o rw "$b" /nv
     fi
     printf 'There is no other version to switch to\r\n' >> /nvc/boot-log.txt
   fi
-  if [ -n "$trial" ] && [ "$slot" = "$trial" ]; then
+  if [ -d /nvb/pi ]; then
+    # On a Raspberry Pi the firmware starts another slot only once, when it is asked right before the restart. So the
+    # good slot counts the trials and asks. It gets here again by itself when a trial fails, whatever the reason was.
+    if [ -n "$trial" ] && [ "$slot" = "$good" ] && [ "$slot" != "$trial" ]; then
+      if [ "$tries" -gt 0 ]; then
+        # Only when the count was stored. Otherwise this would go round and round.
+        if /usr/lib/nuvora/boot-config /nvb "tries=$((tries - 1))"; then
+          echo "nuvora: trying slot $trial, $((tries - 1)) left"
+          umount /nvb; umount /nvc; sync; nuvora-tryboot
+        fi
+      else
+        echo "nuvora: slot $trial never became healthy, staying with slot $good"
+        /usr/lib/nuvora/boot-config /nvb "default=$good" trial= tries=0
+        printf 'Slot %s failed; staying with slot %s\r\n' "$trial" "$good" >> /nvc/boot-log.txt
+        echo "$trial" > /nvb/failed-slot
+      fi
+    fi
+  elif [ -n "$trial" ] && [ "$slot" = "$trial" ]; then
     if [ "$tries" -gt 0 ]; then
       /usr/lib/nuvora/boot-config /nvb "tries=$((tries - 1))"
       echo "nuvora: trial boot of slot $slot, $((tries - 1)) left"

@@ -1,0 +1,1 @@
+rootwait rw console=tty1 consoleblank=0 loglevel=4 cgroup_enable=cpuset cgroup_enable=memory cgroup_memory=1 swapaccount=1 psi=1 lsm=landlock,lockdown,yama,integrity,apparmor,bpf apparmor=1 security=apparmor panic=10

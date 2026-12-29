@@ -42,6 +42,9 @@ jobs:
         include:
           - { board: radxa-zero-3e, on: ubuntu-24.04-arm }
           - { board: pc-x86-64, on: ubuntu-24.04 }
+          - { board: arm64-uefi, on: ubuntu-24.04-arm }
+          - { board: raspberry-pi, on: ubuntu-24.04-arm }
+          - { board: radxa-rock-5b, on: ubuntu-24.04-arm }
     name: image ${{ matrix.board }}
     runs-on: ${{ matrix.on }}
     env: { BOARD: "${{ matrix.board }}" }
@@ -72,12 +75,14 @@ jobs:
           mkdir -p /tmp/audit && tar -xzf /tmp/audit.tgz -C /tmp/audit --strip-components=1
           /tmp/audit/cargo-audit audit --file core/Cargo.lock
           (cd dashboard && npm audit --audit-level=moderate)
+      - name: The description of the board
+        run: python3 scripts/check-boards.py --links "$BOARD"
       - name: Core (Debian 12, so it matches the image)
         run: |
           mkdir -p .cargo-cache out/bin
           docker run --rm -v "$PWD:/src" -v "$PWD/.cargo-cache:/usr/local/cargo/registry" -w /src/core rust:1-bookworm \
             sh -c 'apt-get update -qq && apt-get install -y -qq zstd openssh-client >/dev/null && cargo test --release --locked --workspace && cargo build --release --locked'
-          sudo cp core/target/release/{nuvorad,nuvora-helper,nuvora-diag,nuvora-voice,nuvora-panel,nuvora-console} out/bin/
+          sudo cp core/target/release/{nuvorad,nuvora-helper,nuvora-diag,nuvora-voice,nuvora-panel,nuvora-console,nuvora-tryboot} out/bin/
           python3 scripts/pin-apps.py --check
       - name: Image
         run: |
@@ -107,7 +112,7 @@ jobs:
           V=$(cat VERSION); for how in "" --console; do sudo python3 tests/image/vm.py "out/nuvoraos-$V-$BOARD.img" "out/nuvoraos-$V-$BOARD.update" $how; done
       - name: Update, rollback and forced failure on a loop disk
         run: |
-          sudo bash tests/image/slots.sh out/bin/nuvora-helper
+          sudo bash tests/image/slots.sh out/bin/nuvora-helper "$([ "$BOARD" = raspberry-pi ] && echo pi || echo extlinux)"
           sudo bash tests/image/grow.sh
       - name: Partitions, moving data and disk memory on a virtual drive
         run: |

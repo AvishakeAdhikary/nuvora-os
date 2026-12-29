@@ -1,4 +1,0 @@
-Explanation: PipeWire 1.x is needed for speaker groups that stay in time. Everything else stays on stable.
-Package: src:pipewire src:wireplumber
-Pin: release n=bookworm-backports
-Pin-Priority: 990

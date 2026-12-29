@@ -15,6 +15,16 @@ Decisions are fixed here and change only when a measurement says so.
 
 A folder in `board/` describes each machine: `board.env` says processor type, start method and partitions, and the rest holds what differs. The build scripts and tests read it. The table above is the ZERO 3E. A PC uses Debian's own kernel, shim and GRUB, all signed for Secure Boot.
 
+`board/layers/` holds what several machines share. There are three ways of starting, chosen by `START`:
+
+| `START` | Machines | Chooses the slot | Trial start of a new version |
+|---|---|---|---|
+| `extlinux` | ZERO 3E, ROCK 5B | `extlinux.conf`, read by U-Boot | The new slot counts its own starts and goes back after three |
+| `grub` | PC, ARM with UEFI | `grub.cfg`, read by Debian's signed GRUB | The same. GRUB also counts, and takes the other slot when a kernel cannot be loaded |
+| `pi` | Raspberry Pi | `autoboot.txt` on the first partition, read by the Pi's firmware | The firmware starts the other slot once when asked right before a restart. The good slot counts and asks, so any failure ends in the good slot |
+
+On a Raspberry Pi each slot has a FAT partition with its start files, because the firmware reads nothing else. `pi-start` copies them there from `/boot`.
+
 ## Card layout of the ZERO 3E
 
 | # | Name | Size | Format | Purpose |

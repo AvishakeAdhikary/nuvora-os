@@ -66,5 +66,5 @@ pub fn notify_ready() {
 /// Values from `/etc/nuvora-release`.
 pub fn release(key: &str) -> Option<String> {
     let text = std::fs::read_to_string(dir("NUVORA_RELEASE", "/etc/nuvora-release")).ok()?;
-    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(str::to_owned)
+    text.lines().find_map(|l| l.strip_prefix(key)?.strip_prefix('=')).map(|v| v.trim_matches('"').to_owned())
 }

@@ -1,16 +1,10 @@
-# Everything a PC needs beyond board/packages.txt
+# Everything a PC needs beyond board/packages.txt and the uefi layer
 linux-image-amd64
-shim-signed
 grub-efi-amd64-signed
-# Writes the start entry of the firmware when the system is installed on a drive
-efibootmgr
-# Network cards, graphics and processors that need files from their makers (Debian non-free-firmware)
-firmware-misc-nonfree
-firmware-realtek
+# More network cards, graphics and processors that need files from their makers (Debian non-free-firmware)
 firmware-iwlwifi
 firmware-atheros
 firmware-bnx2
 firmware-amd-graphics
 intel-microcode
 amd64-microcode
-pciutils

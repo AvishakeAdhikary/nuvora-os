@@ -1,0 +1,3 @@
+# Everything these machines need beyond board/packages.txt and the uefi layer
+linux-image-arm64
+grub-efi-arm64-signed

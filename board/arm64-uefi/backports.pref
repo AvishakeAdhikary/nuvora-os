@@ -1,0 +1,9 @@
+Explanation: PipeWire 1.x is needed for speaker groups that stay in time.
+Package: src:pipewire src:wireplumber
+Pin: release n=bookworm-backports
+Pin-Priority: 990
+
+Explanation: Many ARM boards are only supported by a newer kernel. Its signed form comes from another source package.
+Package: src:linux src:linux-signed-arm64 src:firmware-nonfree
+Pin: release n=bookworm-backports
+Pin-Priority: 990

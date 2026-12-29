@@ -1,12 +1,12 @@
 #!/bin/bash
 # A/B updates from start to finish on a small loop disk with the real partition ids: the shipped initramfs
 # script, boot-config, boot-ok and helper binary, but without starting a kernel. Needs root.
-#   slots.sh HELPER_BINARY
+#   slots.sh HELPER_BINARY [pi]      pi: with the start files and trial starts of a Raspberry Pi
 set -euo pipefail
-ROOT=$(cd "$(dirname "$0")/../.." && pwd); HELPER=$(realpath "${1:?helper binary}")
-if [ -z "${INNER:-}" ]; then INNER=1 exec unshare -m -n --propagation private bash "$0" "$HELPER"; fi
+ROOT=$(cd "$(dirname "$0")/../.." && pwd); HELPER=$(realpath "${1:?helper binary}"); MODE=${2:-extlinux}
+if [ -z "${INNER:-}" ]; then INNER=1 exec unshare -m -n --propagation private bash "$0" "$HELPER" "$MODE"; fi
 T=$(mktemp -d); export T; L=; H=
-cleanup() { [ -z "${G:-}" ] || kill "$G" 2>/dev/null || true; [ -z "$H" ] || kill "$H" 2>/dev/null || true; cd /; umount /boot 2>/dev/null || true; [ -z "$L" ] || losetup -d "$L"; rm -rf "$T"; }
+cleanup() { [ -z "${G:-}" ] || kill "$G" 2>/dev/null || true; [ -z "$H" ] || kill "$H" 2>/dev/null || true; cd /; umount /boot "$T/cfg" 2>/dev/null || true; [ -z "$L" ] || losetup -d "$L"; rm -rf "$T"; }
 trap cleanup EXIT
 bad=0
 ok() { local n=$1; shift; if "$@" >/dev/null 2>&1; then echo "PASS  $n"; else echo "FAIL  $n"; bad=1; fi; }
@@ -21,14 +21,17 @@ size=16M, uuid=${P}1
 size=64M, uuid=${P}2
 size=32M, uuid=${P}a
 size=32M, uuid=${P}b
+size=16M, uuid=${P}5
+size=16M, uuid=${P}6
 X
 L=$(losetup -f --show -P "$T/disk"); udevadm settle 2>/dev/null || true
-mkfs.vfat "${L}p1" >/dev/null; mkfs.ext4 -q "${L}p2"
+mkfs.vfat "${L}p1" >/dev/null; mkfs.ext4 -q "${L}p2"; mkfs.vfat "${L}p5" >/dev/null; mkfs.vfat "${L}p6" >/dev/null
 mkdir -p /boot /dev/disk "$T/bin" "$T/state/state/updates" "$T/share" "$T/run" "$T/pay" /usr/lib/nuvora
 mount -t tmpfs tmpfs /dev/disk; mkdir /dev/disk/by-partuuid
 for n in 1:1 2:2 3:a 4:b; do ln -s "${L}p${n%:*}" "/dev/disk/by-partuuid/$P${n#*:}"; done
 mount -t tmpfs tmpfs /usr/lib/nuvora; cp "$ROOT"/rootfs/usr/lib/nuvora/* /usr/lib/nuvora/; chmod +x /usr/lib/nuvora/*
-mount "${L}p2" /boot; mkdir -p /boot/a/dtbo /boot/extlinux
+mount "${L}p2" /boot; mkdir -p /boot/a/dtbo "/boot/$MODE"
+export NUVORA_CONFIG=$T/cfg; mkdir "$NUVORA_CONFIG"; mount "${L}p1" "$NUVORA_CONFIG"
 for f in vmlinuz initrd.img board.dtb; do echo one > /boot/a/$f; done; echo quiet > /boot/a/cmdline; : > /boot/a/overlays
 printf 'default=a\ntrial=\ntries=0\ngood=a\n' > /boot/slots; /usr/lib/nuvora/boot-config /boot
 
@@ -85,7 +88,7 @@ G=$!; for _ in $(seq 50); do [ -s "$T/port" ] && break; sleep 0.1; done
 # Pretend to have started from a slot running a version
 cp /proc/cmdline "$T/cmdline"; mount --bind "$T/cmdline" /proc/cmdline
 export NUVORA_RELEASE=$T/release NUVORA_SHARE=$T/share
-running() { echo "quiet nuvora.slot=$1" > "$T/cmdline"; printf 'NUVORA_VERSION=%s\nNUVORA_BOARD=testboard\nNUVORA_COMMIT=x\n' "$2" > "$T/release"; }
+running() { echo "quiet nuvora.slot=$1" > "$T/cmdline"; printf 'NUVORA_VERSION=%s\nNUVORA_BOARD=testboard\nNUVORA_COMMIT=x\nNUVORA_START=%s\n' "$2" "$MODE" > "$T/release"; }
 NUVORA_STATE=$T/state NUVORA_SHARE=$T/share NUVORA_RUN=$T/run NUVORA_APPS=$T/apps NUVORA_GITHUB=http://127.0.0.1:$(cat "$T/port") "$HELPER" > "$T/helper.log" 2>&1 & H=$!
 for _ in $(seq 50); do [ -S "$T/run/helper.sock" ] && break; sleep 0.1; done
 ask() { python3 - "$T/run/helper.sock" "$1" <<'Y'
@@ -99,16 +102,41 @@ Y
 }
 install() { ask "{\"op\":\"update_install\",\"file\":\"$T/state/state/updates/$1.update\"}"; }
 refused() { ! install "$1"; }
-# One start of the machine: U-Boot follows extlinux, then the initramfs script runs. Prints the slot and what happened.
+# One start of the machine: U-Boot follows extlinux, then the initramfs script runs. SLOT is what then goes on.
+# The firmware of a Raspberry Pi follows autoboot.txt, and reads the command line from the start partition of the slot.
 printf '#!/bin/sh\necho "$@" > "$T/rebooted"\nkill $PPID\n' > "$T/bin/reboot"
 printf '#!/bin/sh\n[ "$1" != reboot ] || touch "$T/asked"\nexit ${HEALTHY:-0}\n' | tee "$T/bin/curl" "$T/bin/systemctl" "$T/bin/mountpoint" >/dev/null
+printf '#!/bin/sh\ntouch "$T/tryboot"\nkill $PPID\n' > "$T/bin/nuvora-tryboot"
 printf '#!/bin/sh\n:\n' > "$T/bin/sleep"; chmod +x "$T"/bin/*
+fw() { # all or tryboot: the slot that autoboot.txt names
+  mkdir -p "$T/f"; mount "${L}p1" "$T/f"; sed -n "/^\[$1\]/,/^boot_partition/s/^boot_partition=//p" "$T/f/autoboot.txt" | tr 23 ab; umount "$T/f"
+}
+script() {
+  NUVORA_DISKS="${L#/dev/}*" PATH=$T/bin:$PATH sh "$ROOT/rootfs/etc/initramfs-tools/scripts/local-premount/nuvora-slot" > "$T/initramfs.log" 2>&1 || true
+  if mountpoint -q /nvb; then umount /nvb; fi; if mountpoint -q /nvc; then umount /nvc; fi
+}
+start_() { # slot: the firmware loads it
+  local n=5; [ "$1" = a ] || n=6
+  mount -o ro "${L}p$n" "$T/f"; cp "$T/f/cmdline.txt" "$T/cmdline"; umount "$T/f"; SLOT=$(sed -n 's/.*nuvora.slot=\(.\).*/\1/p' "$T/cmdline")
+}
+boot_pi() {
+  rm -f "$T/rebooted" "$T/tryboot"; umount /boot "$NUVORA_CONFIG"; start_ "$(fw all)"; script
+  if [ -e "$T/tryboot" ]; then start_ "$(fw tryboot)"; script; fi
+  mount "${L}p2" /boot; mount "${L}p1" "$NUVORA_CONFIG"
+}
 boot() {
+  [ "$MODE" != pi ] || { boot_pi; return; }
   local s; s=$(sed -n 's/^default //p' /boot/extlinux/extlinux.conf); echo "quiet nuvora.slot=$s" > "$T/cmdline"; rm -f "$T/rebooted"
   umount /boot; NUVORA_DISKS="${L#/dev/}*" PATH=$T/bin:$PATH sh "$ROOT/rootfs/etc/initramfs-tools/scripts/local-premount/nuvora-slot" > "$T/initramfs.log" 2>&1 || true
   mountpoint -q /nvb && umount /nvb; mount "${L}p2" /boot; SLOT=$s
 }
-next() { [ "$(sed -n 's/^default //p' /boot/extlinux/extlinux.conf)" = "$1" ]; }
+next() {
+  if [ "$MODE" = pi ]; then
+    # shellcheck disable=SC1091
+    ( trial=''; tries=0; . /boot/slots; [ -z "$trial" ] || [ "$tries" = 0 ] || { [ "$(fw all)" != "$1" ] && [ "$(fw tryboot)" = "$1" ]; exit; }; [ "$(fw all)" = "$1" ] ); return
+  fi
+  [ "$(sed -n 's/^default //p' /boot/extlinux/extlinux.conf)" = "$1" ]
+}
 
 running a 1.5.0
 ok "private repository without a token is explained" sh -c "$(declare -f ask); ask '{\"op\":\"update_check\"}' | grep -q 'access token'"
@@ -137,10 +165,12 @@ ok "slot a starts next, on trial" next a
 for i in 1 2 3; do boot; ok "failing start $i is slot a" [ "$SLOT" = a ]; done
 if PATH=$T/bin:$PATH HEALTHY=1 /usr/lib/nuvora/boot-ok >/dev/null 2>&1; then r=1; else r=0; fi; ok "unhealthy slot is not accepted" [ $r = 0 ]
 ok "unhealthy slot restarts the machine" test -f "$T/asked"
-boot; ok "after three failures the script restarts the machine" test -f "$T/rebooted"
+boot
+if [ "$MODE" = pi ]; then ok "after three failures the good slot stays, without another restart" test ! -e "$T/tryboot"
+else ok "after three failures the script restarts the machine" test -f "$T/rebooted"; fi
 ok "slot b starts next" next b
 ok "the failed slot is recorded" has '^a$' /boot/failed-slot
-ok "the FAT drive says so" sh -c "mkdir -p $T/c && mount -o ro ${L}p1 $T/c && grep -q 'Slot a failed' $T/c/boot-log.txt; r=\$?; umount $T/c; exit \$r"
+ok "the FAT drive says so" sh -c "mkdir -p $T/c && mount ${L}p1 $T/c && grep -q 'Slot a failed' $T/c/boot-log.txt; r=\$?; umount $T/c; exit \$r"
 boot; ok "slot b is running again" [ "$SLOT" = b ]; ok "no restart loop" test ! -f "$T/rebooted"
 running b 2.0.0; ok "go back by hand" ask '{"op":"update_rollback"}'; ok "slot a is next, on trial" next a
 
@@ -152,7 +182,7 @@ mount "${L}p1" "$T/c"; ok "the file is used once" test ! -e "$T/c/use-other-vers
 ok "the version before stays the fallback" has '^good=b$' /boot/slots
 
 # Rescue from another running system
-umount /boot; D=${L#/dev/}
+umount /boot "$NUVORA_CONFIG"; D=${L#/dev/}
 rescue() { bash "$ROOT/rootfs/usr/sbin/nuvora-rescue" "$@"; }
 yes_() { echo "$D" | rescue "$@" 2>&1 | tee "$T/last"; return "${PIPESTATUS[1]}"; }
 no_() { ! echo no | rescue "$@"; }
@@ -168,6 +198,9 @@ on "rescue: slot a is next" next a; on "rescue: slot b is kept" has 2.0.0 /boot/
 ok "rescue: check" yes_ check "$D"
 ok "rescue: new login code" rescue reset-login "$D"
 mount "${L}p1" "$T/c"; ok "rescue: asks for a new code" test -e "$T/c/reset-dashboard.txt"; umount "$T/c"
+if [ "$MODE" = pi ]; then
+  mount -o ro "${L}p5" "$T/f"; ok "the start partition has the files of its slot" sh -c "[ \"\$(cat $T/f/vmlinuz)\" = 3.0.0 ] && ! ls $T/f | grep -q '\.new\$'"; umount "$T/f"
+fi
 mount "${L}p2" /boot; ok "rescue: a card in use is refused" sh -c "! bash $ROOT/rootfs/usr/sbin/nuvora-rescue switch $D"
 ok "rescue: other disks are refused" sh -c "! bash $ROOT/rootfs/usr/sbin/nuvora-rescue switch sda"
 [ $bad = 0 ] || cat "$T/last" 2>/dev/null

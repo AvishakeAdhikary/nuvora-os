@@ -1,0 +1,8 @@
+# What every machine that starts with UEFI needs. The loaders are Debian's own, signed for Secure Boot.
+shim-signed
+# Writes the start entry of the firmware when the system is installed on a drive
+efibootmgr
+# Network cards that need files from their makers (Debian non-free-firmware)
+firmware-misc-nonfree
+firmware-realtek
+pciutils

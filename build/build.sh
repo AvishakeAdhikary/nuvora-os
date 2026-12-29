@@ -1,5 +1,5 @@
 #!/bin/bash
-# Full image build: BOARD=radxa-zero-3e (the default) or another folder of board/.
+# Full image build: BOARD=radxa-zero-3e (the default) or another folder of board/ with a board.env.
 # Needs root and a Debian or Ubuntu machine with the same processor type as the board.
 # Expects compiled binaries in out/bin and the dashboard in dashboard/dist.
 here=$(dirname "$0")

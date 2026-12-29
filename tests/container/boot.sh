@@ -35,11 +35,16 @@ case ${1:-up} in
       start; exit
     fi
     [ "$(dpkg --print-architecture)" = "$ARCH" ] || die "needs a native $ARCH machine"
-    # With UEFI there is one more partition in front.
-    n=2; [ "$START" = extlinux ] || n=3
+    # With UEFI there is one more partition in front, on a Raspberry Pi there are two.
+    n=2; case $START in grub) n=3 ;; pi) n=4 ;; esac
     L=$(losetup -r -f --show -P "$IMG")
     mount -o ro,noload "${L}p$((n + 1))" "$T/root"
     mount -t overlay overlay -o "lowerdir=$T/root,upperdir=$T/upper,workdir=$T/work" "$T/merged"
+    if [ "$START" = pi ]; then
+      # There is no card in the container, so the start files go to a folder.
+      mkdir -p "$T/merged/etc/systemd/system/nuvora-helper.service.d"
+      printf '[Service]\nEnvironment=NUVORA_START_DIR=/boot/start\n' > "$T/merged/etc/systemd/system/nuvora-helper.service.d/container.conf"
+    fi
     mount -o ro,noload "${L}p$n" /mnt; cp -a /mnt/. "$T/boot/"; umount /mnt
     mcopy -s -n -i "$IMG@@$(((FIRST_PART_MIB + ${EFI_MIB:-0}) * 1048576))" ::/ "$T/config/" || true
     echo "/data/log/journal /var/log/journal none bind,x-systemd.requires-mounts-for=/data 0 0" > "$T/fstab"

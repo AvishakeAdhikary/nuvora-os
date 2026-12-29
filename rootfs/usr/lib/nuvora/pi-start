@@ -1,0 +1,24 @@
+#!/bin/sh
+# pi-start BOOTDIR SLOT: copy the start files of a slot to the partition that the firmware of a Raspberry Pi reads
+# them from. Only what changed is written, and each file is complete before it takes its place.
+# NUVORA_START_DIR is a folder with a/ and b/ to use instead of the partitions, for the image build.
+set -eu
+D=$1 s=$2 M=''
+if [ -n "${NUVORA_START_DIR:-}" ]; then T=$NUVORA_START_DIR/$s; mkdir -p "$T"
+else
+  case $s in a) n=5 ;; b) n=6 ;; *) exit 1 ;; esac
+  # Of the same card as the boot folder. Another NuvoraOS card in a USB reader has the same ids.
+  card=$(lsblk -nro PKNAME "$(findmnt -nro SOURCE --target "$D")" | head -n1)
+  dev=$(lsblk -nrpo NAME,PARTUUID "/dev/$card" | awk -v u="4e55564f-5241-4f53-8000-00000000000$n" 'tolower($2) == u {print $1; exit}')
+  [ -n "$dev" ] || { echo "pi-start: the start partition of slot $s was not found" >&2; exit 1; }
+  M=$(mktemp -d); trap 'umount "$M" 2>/dev/null || true; rmdir "$M"' EXIT
+  mount -t vfat -o umask=0077 "$dev" "$M"; T=$M
+fi
+( cd "$D/$s" && find . -type f ) | while IFS= read -r f; do
+  # These are for boot-config, which has already turned them into cmdline.txt and config.txt.
+  case $f in ./cmdline|./overlays.list) continue ;; esac
+  cmp -s "$D/$s/$f" "$T/$f" && continue
+  mkdir -p "$T/$(dirname "$f")"; cp "$D/$s/$f" "$T/$f.new"; sync "$T/$f.new"; mv "$T/$f.new" "$T/$f"
+done
+( cd "$T" && find . -type f ) | while IFS= read -r f; do [ -f "$D/$s/$f" ] || rm -f "$T/$f"; done
+sync

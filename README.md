@@ -5,9 +5,9 @@
 
 # NuvoraOS
 
-A home-server operating system for the **Radxa ZERO 3E** (RK3566, ARM64) and for **ordinary PCs** (x86-64 with UEFI). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware and for graphics cards. Apps run directly under systemd. There is no emulation and no Android layer. Docker comes only with Home Assistant, whose own apps need it.
+A home-server operating system for the **Radxa ZERO 3E** (RK3566, ARM64) and for **ordinary PCs** (x86-64 with UEFI), with images for the [Raspberry Pi 4 and 5, the ROCK 5B and ARM machines with UEFI](docs/PORTING.md). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware and for graphics cards. Apps run directly under systemd. There is no emulation and no Android layer. Docker comes only with Home Assistant, whose own apps need it.
 
-> **Status: not yet run on a real board or a real PC.** The images build and pass their tests: the board's system on ARM64 machines, the PC version in a virtual machine. Starting on the ZERO 3E, and all hardware acceleration, still need testing. See [STATUS](docs/STATUS.md).
+> **Status: not yet run on a real board or a real PC.** The images build and pass their tests: the board's system on ARM64 machines, the PC version in a virtual machine. The images for other boards are the least tested. Starting on the ZERO 3E, and all hardware acceleration, still need testing. See [STATUS](docs/STATUS.md).
 
 ## What it does
 

@@ -1,12 +1,12 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { state, can, pc, useLoad, busy } from "../lib/store.js";
+import { state, can, npu, useLoad, busy } from "../lib/store.js";
 import { act, get, post } from "../lib/api.js";
 import { bytes, pct, deg, rate, when } from "../lib/format.js";
 const route = useRoute(), router = useRouter();
 const all = ["Processor", "Memory", "GPU", "NPU", "Video", "Temperatures", "Tests"];
-const tabs = computed(() => all.filter((t) => !pc.value || t !== "NPU"));
+const tabs = computed(() => all.filter((t) => npu.value || t !== "NPU"));
 const tab = computed({ get: () => (tabs.value.includes(route.query.tab) ? route.query.tab : all[0]), set: (t) => router.replace({ query: { tab: t } }) });
 const { data: h } = useLoad("hardware", 5), { data: apps } = useLoad("services", 10);
 const o = computed(() => ({ ...state.over, ...state.live }));
@@ -38,7 +38,7 @@ function facts(v, at = "") {
       <div class="grid"><Panel title="Now"><dl class="facts"><dt>Total</dt><dd>{{ bytes(m.total) }}</dd><dt>Available</dt><dd>{{ bytes(m.available) }}</dd><dt>File cache</dt><dd>{{ bytes(m.cached) }}</dd><dt>Swap in use</dt><dd>{{ bytes(m.swap_total - m.swap_free) }} of {{ bytes(m.swap_total) }}</dd><dt>Compressed swap</dt><dd>{{ m.zram ? `${bytes(m.zram.stored)} held in ${bytes(m.zram.compressed)}` : "off" }}</dd><dt>Reserved for video (CMA)</dt><dd>{{ m.cma_total ? `${bytes(m.cma_total - m.cma_free)} of ${bytes(m.cma_total)}` : "none" }}</dd><dt>Waiting for memory</dt><dd>{{ pct(m.pressure) }}</dd></dl></Panel>
         <Panel title="Largest services"><ul class="list"><li v-for="s in top" :key="s.unit"><span class="grow break small">{{ s.description || s.unit }}</span><span class="mono num">{{ bytes(s.memory) }}</span></li></ul></Panel></div>
     </template>
-    <Panel v-if="tab === 'GPU'" title="GPU" :note="pc ? 'Draws graphics and, with the right driver, runs models.' : 'The Mali-G52 draws graphics. There is no screen on a server, so little uses it; video goes through separate hardware.'">
+    <Panel v-if="tab === 'GPU'" title="GPU" :note="!npu ? 'Draws graphics and, with the right driver, runs models.' : 'The Mali-G52 draws graphics. There is no screen on a server, so little uses it; video goes through separate hardware.'">
       <Meter label="GPU load" :value="gpu?.load ?? undefined" :text="pct(gpu?.load)" /><dl class="facts" style="margin-top: 1rem"><dt>Found</dt><dd>{{ yes(gpu?.present) }}</dd><dt>Driver</dt><dd>{{ gpu?.driver || "none loaded" }}</dd><dt>Speed</dt><dd>{{ gpu?.mhz ? `${gpu.mhz} of ${gpu.max_mhz} MHz` : "not available" }}</dd><dt>Governor</dt><dd>{{ gpu?.governor || "not available" }}</dd><dt>Device files</dt><dd>{{ h?.gpu.nodes?.join(", ") || "none" }}</dd></dl></Panel>
     <Panel v-if="tab === 'NPU'" title="NPU" note="The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.">
       <Meter label="NPU load" :value="npu?.load ?? undefined" :text="pct(npu?.load)" /><dl class="facts" style="margin-top: 1rem"><dt>Found</dt><dd>{{ yes(npu?.engine?.present) }}</dd><dt>Driver</dt><dd>{{ npu?.driver || "none loaded" }}</dd><dt>Runtime installed</dt><dd>{{ yes(npu?.runtime) }}</dd><dt>Speed</dt><dd>{{ npu?.engine?.mhz ? `${npu.engine.mhz} of ${npu.engine.max_mhz} MHz` : "not available" }}</dd></dl></Panel>

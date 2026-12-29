@@ -1,0 +1,3 @@
+# name version sha256 licence url
+linux-image 6.12.119-1+rpt1 cd2797a363d00789acd20187f08f1e582efb4a6b15824496bfef53d4e359606f GPL-2.0 https://github.com/AvishakeAdhikary/nuvora-os/releases/download/build-files/linux-image-6.12.119.rpt-rpi-v8_6.12.119-1.rpt1_arm64.deb
+raspi-firmware 1.20260915-1 38f17381b60ffdfdb2aa51a2e365f26f3e4df8d0dbbb8a9e9c5a86de48085c29 Broadcom-redistributable https://github.com/AvishakeAdhikary/nuvora-os/releases/download/build-files/raspi-firmware_1.20260915-1.bookworm_all.deb

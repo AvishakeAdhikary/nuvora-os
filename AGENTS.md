@@ -1,6 +1,6 @@
 # Working on NuvoraOS
 
-NuvoraOS is a Debian-based home-server operating system for the Radxa ZERO 3E (RK3566, ARM64) and for ordinary PCs with UEFI (x86-64). Each has a folder in `board/` and an image of its own. Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md).
+NuvoraOS is a Debian-based home-server operating system for the Radxa ZERO 3E (RK3566, ARM64), for ordinary PCs with UEFI (x86-64) and for other ARM64 boards. Each has a folder in `board/` and an image of its own; [docs/PORTING.md](docs/PORTING.md) lists them and says how to add one. Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md).
 
 ## Rules
 
@@ -36,7 +36,8 @@ NuvoraOS is a Debian-based home-server operating system for the Radxa ZERO 3E (R
 | Path | Contents |
 |---|---|
 | `board/packages.txt` | Debian packages of every image |
-| `board/radxa-zero-3e/`, `board/pc-x86-64/` | What differs: `board.env` (processor, start method, partitions), more packages, vendor files, boot configuration |
+| `board/layers/`, `board/config/` | Files that several boards share, and the text files on the NUVORA drive |
+| `board/<id>/` | What differs: `board.env` (processor, start method, partitions), more packages, vendor files, boot configuration |
 | `build/` | Image build, run as root on Debian or Ubuntu with the processor type of the board. `BOARD=` chooses it |
 | `rootfs/` | Files copied into the image |
 | `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag`, `nuvora-voice`, `nuvora-console` (text screen), `nuvora-panel` (OLED) |
@@ -65,6 +66,7 @@ sudo tests/container/boot.sh up                     # start the image in a conta
 scripts/clean-images.sh                             # after a good build: keep only the newest checked image
 node scripts/i18n-check.mjs                         # every text in every language
 node tests/dashboard/flows.mjs                      # use the dashboard in a real browser
+python3 scripts/check-boards.py                     # every board description, without building
 tests/hardware/run.sh admin@nuvora.local            # on-board checks
 ```
 

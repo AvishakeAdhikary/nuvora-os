@@ -214,10 +214,11 @@ pub fn words(path: &str) -> Vec<String> {
 pub fn devfreq(marker: &str) -> Option<String> {
     list("/sys/class/devfreq").into_iter().find(|d| d.contains(marker)).map(|d| format!("/sys/class/devfreq/{d}"))
 }
-fn engine(marker: &str, platform: &str) -> Engine {
+fn engine(marker: &str, platform: &[&str]) -> Engine {
     let df = devfreq(marker);
     let hz = |f: &str| df.as_ref().and_then(|d| num::<u64>(&format!("{d}/{f}"))).map(|h| (h / 1_000_000) as u32);
-    let node = format!("/sys/bus/platform/devices/{platform}");
+    // The first number is the address, which differs from chip to chip.
+    let node = format!("/sys/bus/platform/devices/{}", list("/sys/bus/platform/devices").into_iter().find(|d| platform.iter().any(|p| d.ends_with(p))).unwrap_or_default());
     let driver = fs::read_link(root().join(node.trim_start_matches('/')).join("driver"))
         .ok()
         .and_then(|p| Some(p.file_name()?.to_string_lossy().into_owned()));
@@ -234,10 +235,10 @@ fn engine(marker: &str, platform: &str) -> Engine {
     }
 }
 pub fn gpu() -> Engine {
-    engine("gpu", "fde60000.gpu")
+    engine("gpu", &[".gpu", ".v3d"])
 }
 pub fn npu() -> Engine {
-    engine("npu", "fde40000.npu")
+    engine("npu", &[".npu"])
 }
 /// Rockchip's NPU library. It is not part of the image: the apps that use the NPU bring it along.
 pub fn npu_runtime() -> Option<String> {

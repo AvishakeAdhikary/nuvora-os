@@ -24,6 +24,8 @@ pub async fn overview(app: &App) -> Value {
     v["kernel"] = json!(hw::kernel());
     // A PC has no pins, no NPU of its own and no memory card.
     v["pc"] = json!(hw::starts_with_grub());
+    // The models for the NPU are made for the chip of this board. Other chips with an NPU cannot run them.
+    v["npu"] = json!(common::release("NUVORA_BOARD").as_deref() == Some("radxa-zero-3e"));
     v["slot"] = json!(hw::slot());
     v["space"] = json!({ "data": hw::space(&common::apps_dir()), "system": hw::space("/".as_ref()) });
     v["reboot_needed"] = app.metrics.probe.read().unwrap()["reboot_needed"].clone();

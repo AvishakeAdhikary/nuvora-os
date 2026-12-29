@@ -7,7 +7,7 @@ ok() { echo "PASS  $1"; }
 bad() { echo "FAIL  $1"; fail=1; }
 check() { local n=$1; shift; if "$@" >/dev/null 2>&1; then ok "$n"; else bad "$n"; fi; }
 part() { dd if="$IMG" of="$T/$1" bs=1M skip="$2" count="$3" conv=sparse status=none; }
-c=$((FIRST_PART_MIB + ${EFI_MIB:-0})); b=$((c + CONFIG_MIB)); ra=$((b + BOOT_MIB)); d=$((ra + 2 * ROOT_MIB))
+c=$((FIRST_PART_MIB + ${EFI_MIB:-0})); b=$((c + CONFIG_MIB + 2 * ${START_MIB:-0})); ra=$((b + BOOT_MIB)); d=$((ra + 2 * ROOT_MIB))
 part config "$c" "$CONFIG_MIB"; part boot "$b" "$BOOT_MIB"; part root "$ra" "$ROOT_MIB"; part data "$d" "$DATA_MIB"
 cat_() { debugfs -R "cat $2" "$T/$1" 2>/dev/null; }
 has() { debugfs -R "stat $2" "$T/$1" 2>/dev/null | grep -q Inode; }
@@ -41,21 +41,37 @@ check "boot partition has the bootable attribute" bash -c "sfdisk --part-attrs '
 # Boot files
 cat_ boot /extlinux/extlinux.conf > "$T/extlinux"
 check "extlinux points at slot a by PARTUUID" grep -q "root=/dev/disk/by-partuuid/$ROOT_A_PARTUUID nuvora.slot=a" "$T/extlinux"
-check "NPU overlay is applied at boot" grep -q "fdtoverlays .*rk3568-npu-enable.dtbo" "$T/extlinux"
+[[ $OVERLAYS_ENABLED != *npu* ]] || check "NPU overlay is applied at boot" grep -q "fdtoverlays .*rk3568-npu-enable.dtbo" "$T/extlinux"
 debugfs -R "dump /a/vmlinuz $T/vmlinuz" "$T/boot" 2>/dev/null; debugfs -R "dump /a/board.dtb $T/dtb" "$T/boot" 2>/dev/null
 debugfs -R "dump /a/dtbo/rk3568-npu-enable.dtbo $T/npu.dtbo" "$T/boot" 2>/dev/null
 check "kernel is an uncompressed ARM64 Image" test "$(dd if="$T/vmlinuz" bs=1 skip=56 count=4 status=none)" = "ARMd"
-check "device tree is for the ZERO 3E" bash -c "fdtget '$T/dtb' / compatible | grep -q 'radxa,zero-3e\|radxa,zero3'"
-if fdtoverlay -i "$T/dtb" -o "$T/merged" "$T/npu.dtbo" 2>/dev/null; then
+check "device tree is for $BOARD_NAME" bash -c "fdtget '$T/dtb' / compatible | grep -qwF '$DT_COMPATIBLE'"
+if [[ $OVERLAYS_ENABLED != *npu* ]]; then :
+elif fdtoverlay -i "$T/dtb" -o "$T/merged" "$T/npu.dtbo" 2>/dev/null; then
   check "NPU node is enabled after the overlay" test "$(fdtget "$T/merged" /npu@fde40000 status)" = okay
 else bad "NPU overlay applies to the device tree"; fi
 # The small display: its unit names the bus by address, and the overlay has to switch on that very bus.
-debugfs -R "dump /a/dtbo/rk3568-i2c3-m0.dtbo $T/i2c.dtbo" "$T/boot" 2>/dev/null
-bus=$(debugfs -R "cat /usr/lib/systemd/system/nuvora-panel.service" "$T/root" 2>/dev/null | sed -n 's/^Environment=NUVORA_PANEL_BUS=//p')
-check "display: the bus on pins 3 and 5 is i2c@$bus" test "$(fdtget "$T/dtb" /__symbols__ i2c3)" = "/i2c@$bus"
+debugfs -R "dump /a/dtbo/$PANEL_OVERLAY.dtbo $T/i2c.dtbo" "$T/boot" 2>/dev/null
+bus=$(debugfs -R "cat /etc/nuvora-release" "$T/root" 2>/dev/null | sed -n 's/^NUVORA_PANEL_BUS="\(.*\)"$/\1/p'); label=${PANEL_OVERLAY#*-}
+check "display: the bus on pins 3 and 5 is i2c@$bus" test "$(fdtget "$T/dtb" /__symbols__ "${label%-*}")" = "/i2c@$bus"
 if fdtoverlay -i "$T/dtb" -o "$T/merged-i2c" "$T/i2c.dtbo" 2>/dev/null; then
   check "display: the overlay switches the bus on" test "$(fdtget "$T/merged-i2c" "/i2c@$bus" status)" = okay
 else bad "display: the overlay applies to the device tree"; fi
+elif [ "$START" = pi ]; then
+# Raspberry Pi: what the firmware reads, on the first partition and on the start partition of slot a.
+s=$((c + CONFIG_MIB)); part start-a "$s" "$START_MIB"; part start-b "$((s + START_MIB))" "$START_MIB"; mkdir "$T/sa"
+for i in 1 2 3; do check "partition $i is of a type that the firmware reads" bash -c "sfdisk --part-type '$IMG' $i | grep -qiE 'EBD0A0A2-B9E5-4433-87C0-68B6B72699C7|C12A7328-F81F-11D2-BA4B-00A0C93EC93B'"; done
+for p in config start-a start-b; do check "$p has a clean FAT file system" fsck.vfat -n "$T/$p"; done
+mcopy -s -n -i "$T/start-a" "::*" "$T/sa/" 2>/dev/null || true; mcopy -n -i "$T/config" ::autoboot.txt "$T/autoboot" 2>/dev/null || true
+check "autoboot.txt names slot a, for trials as well" test "$(tr -d '\r' < "$T/autoboot" | grep -v '^#' | xargs)" = "[all] tryboot_a_b=1 boot_partition=2 [tryboot] boot_partition=2"
+check "cmdline.txt points at slot a by PARTUUID" grep -q "^root=/dev/disk/by-partuuid/$ROOT_A_PARTUUID nuvora.slot=a" "$T/sa/cmdline.txt"
+check "cmdline.txt is one line" test "$(wc -l < "$T/sa/cmdline.txt")" = 1
+for f in $(sed -n 's/^kernel=//p; s/^initramfs \([^ ]*\).*/\1/p' "$T/sa/config.txt") start4.elf fixup4.dat bcm2711-rpi-4-b.dtb bcm2711-rpi-400.dtb bcm2711-rpi-cm4.dtb bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb bcm2712-rpi-500.dtb bcm2712-rpi-cm5-cm5io.dtb overlays/overlay_map.dtb overlays/vc4-kms-v3d.dtbo overlays/vc4-kms-v3d-pi5.dtbo; do check "start partition has $f" test -s "$T/sa/$f"; done
+check "kernel is an uncompressed ARM64 Image" test "$(dd if="$T/sa/vmlinuz" bs=1 skip=56 count=4 status=none)" = "ARMd"
+check "the graphics overlay is switched on" grep -q '^dtoverlay=vc4-kms-v3d$' "$T/sa/config.txt"
+check "initramfs can ask for a trial start" test -x "$T/ird/usr/bin/nuvora-tryboot"
+check "display: Pi 4 has the bus" bash -c "fdtget -l '$T/sa/bcm2711-rpi-4-b.dtb' /soc | grep -q '^i2c@${PANEL_BUS% *}$'"
+check "display: Pi 5 has the bus" bash -c "dtc -q -I dtb -O dts '$T/sa/bcm2712-rpi-5-b.dtb' | grep -q 'i2c@${PANEL_BUS#* } {'"
 else
 # UEFI: Debian's signed loader, unchanged, and a menu that goes on without a person when a kernel cannot be loaded.
 part efi "$FIRST_PART_MIB" "$EFI_MIB"; cat_ boot /grub/grub.cfg > "$T/grub.cfg"
@@ -109,7 +125,7 @@ PY
 if [ -z "$foreign" ]; then ok "every ELF file is for $ARCH"; else bad "ELF files for another processor: $foreign"; fi
 for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/lib/nuvora/nuvora-voice usr/lib/nuvora/nuvora-panel usr/lib/nuvora/nuvora-console usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html; do check "has /$f" test -e "$R/$f"; done
 for f in usr/sbin/cryptsetup usr/sbin/mount.cifs usr/sbin/mount.nfs usr/bin/sshfs etc/fuse.conf usr/bin/crun usr/share/nuvora/seccomp.json; do check "has /$f" test -e "$R/$f"; done
-if [ "$START" = extlinux ]; then check "has Rockchip's video library" test -e "$R/usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1"; fi
+if [[ ${VENDOR_PACKAGES:-} == *mpp* ]]; then check "has Rockchip's video library" test -e "$R/usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1"; fi
 if [ -n "${NVIDIA:-}" ]; then
   for m in nvidia nvidia-uvm nvidia-modeset; do check "NVIDIA's open module $m" bash -c "find '$R/usr/lib/modules' -name '$m.ko' | grep -q ."; done
   check "NVIDIA's closed parts are not in the image" bash -c "! find '$R' -xdev \( -name 'libnvidia-*' -o -name 'libcuda*' -o -name 'gsp_*.bin' -path '*nvidia*' \) | grep -q ."

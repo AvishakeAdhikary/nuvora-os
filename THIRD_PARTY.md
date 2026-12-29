@@ -10,13 +10,14 @@ These parts are **not open source**. This repository contains none of them, only
 |---|---|---|
 | RKNN runtime (`librknnrt.so`) | Not in the image. The apps Object detection and Voice assistant download it from Rockchip | [RKNN SDK licence](https://github.com/airockchip/rknn-toolkit2/blob/master/LICENSE). It does not clearly allow passing the file on, so do not add it to an image |
 | First bootloader stage and trusted firmware | In the image | Rockchip binaries. [Their licence](https://github.com/rockchip-linux/rkbin/blob/master/LICENSE) allows copying and distributing them |
+| Raspberry Pi start firmware (`raspi-firmware`: `start4.elf`, `fixup4.dat`) | In the Raspberry Pi image | [Broadcom's licence](https://github.com/raspberrypi/firmware/blob/master/boot/LICENCE.broadcom): may be passed on unchanged, for use with a Raspberry Pi only. The text lies beside the files |
 | NVIDIA driver 620.73.04: libraries and GSP firmware | Not in the image. A PC downloads it from NVIDIA when you switch the driver on | [NVIDIA driver licence](https://www.nvidia.com/en-us/drivers/nvidia-license/linux/). You accept it in the dashboard |
-| Firmware for network, graphics and processors | In the PC image, from Debian's `non-free-firmware`: `firmware-misc-nonfree`, `firmware-realtek`, `firmware-iwlwifi`, `firmware-atheros`, `firmware-bnx2`, `firmware-amd-graphics`, `intel-microcode`, `amd64-microcode` | Each maker's own terms, which allow passing the files on unchanged. They are in `/usr/share/doc/<package>/copyright` |
+| Firmware for network, graphics and processors | In the images for UEFI machines, from Debian's `non-free-firmware`: `firmware-misc-nonfree`, `firmware-realtek`, `firmware-iwlwifi`, `firmware-atheros`, `firmware-bnx2`, `firmware-amd-graphics`, `intel-microcode`, `amd64-microcode` | Each maker's own terms, which allow passing the files on unchanged. They are in `/usr/share/doc/<package>/copyright` |
 | YOLOv8 model weights | In the image | AGPL-3.0, from Ultralytics through Rockchip's model zoo |
 
-## In the image from Radxa and Rockchip
+## In the images for Radxa boards, from Radxa and Rockchip
 
-Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`. Radxa deletes older packages from its server, so the ones under open licences are kept in the release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases/tag/build-files) of this repository.
+Pinned by SHA-256 in the `vendor.lock` of each board. `rknn-model-zoo` is only on the ZERO 3E. Radxa deletes older packages from its server, so the ones under open licences are kept in the release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases/tag/build-files) of this repository.
 
 | Package | Version | Licence |
 |---|---|---|
@@ -31,6 +32,13 @@ Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`. Radxa deletes older pack
 | rockchip-udev | 0.4.2-5 | GPL-2.0 |
 | radxa-udev | 0.1.4 | GPL-3.0 |
 | rknn-model-zoo | 1.6.0-1 | GPL-3.0+AGPL-3.0-weights |
+
+## In the image for the Raspberry Pi
+
+| Package | Version | Licence |
+|---|---|---|
+| linux-image | 6.12.119-1+rpt1 | GPL-2.0. Source: package `linux` of the same version at [archive.raspberrypi.com](https://archive.raspberrypi.com/debian/pool/main/l/linux/) and [github.com/raspberrypi/linux](https://github.com/raspberrypi/linux) |
+| raspi-firmware | 1.20260915-1 | Broadcom, see above |
 
 ## In the PC image
 

@@ -4,6 +4,7 @@ import { get } from "./api.js";
 export const state = reactive({ plain: false, me: null, live: null, over: null, points: [], jobs: [], alerts: [], online: true, toasts: [] });
 /** An ordinary PC: no pins, no Rockchip chip and no memory card. */
 export const pc = computed(() => !!state.over?.pc);
+export const npu = computed(() => state.over?.npu !== false);
 export const owner = computed(() => !!state.me?.rights?.owner);
 /** Whether this account may see (1) or change (2) an area. The server decides again on every request. */
 export const can = (area, level = 1) => owner.value || (state.me?.rights?.areas?.[area] || 0) >= level;
