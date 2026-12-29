@@ -7,7 +7,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
-use axum::{Json, Router, routing::*};
+use axum::{Extension, Json, Router, routing::*};
 use common::proto::installed;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -130,18 +130,19 @@ struct Said {
     content: String,
 }
 /// Streams the answer the way OpenAI does, whatever the provider speaks. Tool use comes as `{"tool": …}` between.
-async fn chat(State(app): S, Json(b): Json<Chat>) -> Result<Response, E> {
+async fn chat(State(app): S, Extension(w): crate::auth::Me, Json(b): Json<Chat>) -> Result<Response, E> {
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Event>();
     let p = crate::agent::provider(&app, &b.provider)?;
     if b.messages.is_empty() {
         return Err(anyhow::anyhow!("Write something first.").into());
     }
+    let w = w.ok_or(E(StatusCode::UNAUTHORIZED, "Sign in first.".into()))?;
     let work = async move {
         if b.tools {
             let mut s: crate::agent::Settings = app.db.get("agent");
             s.provider = p.name;
             let text = b.messages.last().map(|m| m.content.clone()).unwrap_or_default();
-            crate::agent::run(&app, &s, crate::agent::Ask { talk: &format!("chat {}", b.talk), text: &text, voice: false, language: "" }, Some(&tx)).await.map(drop)
+            crate::agent::run(&app, &s, crate::agent::Ask { talk: &format!("chat {} {}", w.id, b.talk), text: &text, voice: false, language: "", rights: Some(&w.rights) }, Some(&tx)).await.map(drop)
         } else {
             let sys: Vec<&str> = b.messages.iter().filter(|m| m.role == "system").map(|m| m.content.as_str()).collect();
             let msgs: Vec<Msg> = b.messages.iter().filter(|m| m.role != "system").map(|m| if m.role == "user" { Msg::User(m.content.clone()) } else { Msg::Assistant { text: m.content.clone(), calls: vec![], raw: Value::Null } }).collect();
@@ -200,7 +201,7 @@ fn pass(r: reqwest::Response) -> Result<Response, E> {
 }
 /// OpenAI-compatible API for other programs. Needs an access token with the `ai` scope.
 async fn openai(State(app): S, Path(path): Path<String>, h: HeaderMap, m: axum::http::Method, body: Bytes) -> Result<Response, E> {
-    if !matches!(crate::auth::token(&app, &h), Some((_, s)) if s == "ai" || s == "admin") {
+    if !matches!(crate::auth::token(&app, &h), Some((_, w)) if w.rights.level("ai") >= crate::rights::SEE) {
         return Err(E(StatusCode::UNAUTHORIZED, "Give an access token with the ai scope.".into()));
     }
     if !["chat/completions", "completions", "embeddings", "models"].contains(&path.as_str()) {

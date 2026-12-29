@@ -1,8 +1,9 @@
 //! Long operations with progress, and everything that happens on a schedule.
+use crate::rights::{DO, Rights};
 use crate::{App, R, S};
 use anyhow::Result;
 use axum::extract::State;
-use axum::{Json, Router, routing::get};
+use axum::{Extension, Json, Router, routing::get};
 use common::proto::{Request, call};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -102,8 +103,25 @@ impl App {
         self.jobs.start(title, subject, |h| async move { h.helper(req).await })
     }
 }
-async fn list(State(app): S) -> R {
-    Ok(Json(json!(app.jobs.list.lock().unwrap().iter().rev().collect::<Vec<_>>())))
+impl Job {
+    /// The job as this person may see it: not at all, without its result, or with it.
+    pub fn seen_by(&self, r: &Rights) -> Option<Job> {
+        let level = match self.subject.as_str() {
+            "update" => r.level("updates"),
+            "ai-model" => r.level("ai"),
+            "sound" | "sound-test" | "voice-link" | "announce" | "routine" => r.level("home"),
+            "media" => r.level("apps").max(r.level("storage")),
+            "hardware" => r.level("system"),
+            s if s.starts_with("deploy-") => r.level("sites"),
+            s if s.starts_with("move-") => r.level("system"),
+            s => r.app(s),
+        };
+        (level > 0).then(|| if level < DO { Job { result: Value::Null, ..self.clone() } } else { self.clone() })
+    }
+}
+async fn list(State(app): S, Extension(w): crate::auth::Me) -> R {
+    let r = w.map(|w| w.rights).unwrap_or_default();
+    Ok(Json(json!(app.jobs.list.lock().unwrap().iter().rev().filter_map(|j| j.seen_by(&r)).collect::<Vec<_>>())))
 }
 pub fn routes() -> Router<Arc<App>> {
     Router::new().route("/jobs", get(list))

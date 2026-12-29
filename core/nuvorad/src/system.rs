@@ -4,7 +4,7 @@ use anyhow::Result;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::response::sse::{Event, KeepAlive, Sse};
-use axum::{Json, Router, routing::*};
+use axum::{Extension, Json, Router, routing::*};
 use common::hw;
 use common::proto::{Action, DiskMemory, Drive, Panel, Places, Request, Share, Tuning};
 use futures_util::{Stream, StreamExt};
@@ -34,22 +34,24 @@ async fn history(State(app): S, Query(q): Query<HashMap<String, String>>) -> R {
     Ok(Json(json!(app.metrics.history(q.get("range").is_some_and(|r| r == "day")))))
 }
 /// Live updates: readings every two seconds and job progress.
-async fn events(State(app): S) -> Sse<impl Stream<Item = Result<Event, axum::Error>>> {
+async fn events(State(app): S, Extension(w): crate::auth::Me) -> Result<Sse<impl Stream<Item = Result<Event, axum::Error>>>, E> {
+    let w = w.ok_or(E(axum::http::StatusCode::UNAUTHORIZED, "Sign in first.".into()))?;
+    let rights = w.rights.clone();
     let live = futures_util::stream::unfold(app.metrics.live.subscribe(), |mut rx| async move {
         rx.changed().await.ok()?;
         let v = rx.borrow_and_update().clone();
         Some((Event::default().event("live").json_data(v), rx))
     });
-    let jobs = futures_util::stream::unfold(app.jobs.events.subscribe(), |mut rx| async move {
+    let jobs = futures_util::stream::unfold((app.jobs.events.subscribe(), rights), |(mut rx, rights)| async move {
         loop {
             match rx.recv().await {
-                Ok(j) => return Some((Event::default().event("job").json_data(j), rx)),
+                Ok(j) => if let Some(j) = j.seen_by(&rights) { return Some((Event::default().event("job").json_data(j), (rx, rights))) },
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => return None,
             }
         }
     });
-    Sse::new(futures_util::stream::select(live, jobs)).keep_alive(KeepAlive::default())
+    Ok(Sse::new(futures_util::stream::select(live, jobs).take_until(Box::pin(crate::auth::until_changed(app.clone(), w)))).keep_alive(KeepAlive::default()))
 }
 
 async fn hardware(State(app): S) -> R {
@@ -355,7 +357,11 @@ struct Settings {
     notify: Option<Value>,
     locale: Option<String>,
 }
-async fn set_settings(State(app): S, Json(b): Json<Settings>) -> R {
+async fn set_settings(State(app): S, Extension(w): crate::auth::Me, Json(b): Json<Settings>) -> R {
+    // An SSH key signs in as the administrator of the whole system.
+    if b.ssh_keys.is_some() && !w.is_some_and(|w| w.rights.owner && w.person()) {
+        return Err(E(axum::http::StatusCode::FORBIDDEN, "Only an owner can change the SSH keys.".into()));
+    }
     if b.hostname.is_some() || b.timezone.is_some() {
         helper(Request::HostSet { hostname: b.hostname, timezone: b.timezone }).await?;
     }

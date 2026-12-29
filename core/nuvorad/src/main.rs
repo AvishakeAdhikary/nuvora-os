@@ -18,6 +18,7 @@ mod metrics;
 mod nettools;
 mod network;
 mod platform;
+mod rights;
 mod routines;
 mod serve;
 mod share;
@@ -47,6 +48,13 @@ pub struct App {
     pub rooms: share::Rooms,
     pub http: reqwest::Client,
     pub agent: agent::Memory,
+    /// Counts up when anybody's rights change, so that live connections end and start again.
+    pub access: tokio::sync::watch::Sender<u64>,
+}
+impl App {
+    pub fn access_changed(&self) {
+        self.access.send_modify(|n| *n += 1);
+    }
 }
 pub type S = axum::extract::State<Arc<App>>;
 
@@ -152,6 +160,7 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
         limits: Default::default(),
         rooms: Default::default(),
         agent: Default::default(),
+        access: Default::default(),
         http: reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(std::time::Duration::from_secs(10)).build()?,
     }))
 }

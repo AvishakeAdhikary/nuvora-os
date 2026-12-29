@@ -2,7 +2,7 @@
 //! Each side only needs an access token of the other one, made on its Security page.
 use crate::{App, E, R, S, not_found, ok};
 use anyhow::{Context, Result, bail};
-use axum::Json;
+use axum::{Extension, Json};
 use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::{Method, StatusCode};
@@ -36,7 +36,7 @@ async fn list(State(app): S) -> R {
                 Ok(r) => r.json::<Value>().await.unwrap_or_default(),
                 Err(_) => Value::Null,
             };
-            json!({ "name": n.name, "url": n.url, "status": v, "manage": me["role"] == "admin" })
+            json!({ "name": n.name, "url": n.url, "status": v, "manage": me["role"] == "admin" || me["rights"]["areas"]["apps"] == 2 })
         }
     });
     Ok(Json(json!(futures_util::future::join_all(asks).await)))
@@ -200,10 +200,11 @@ struct Move {
     #[serde(default)]
     to: String,
 }
-async fn move_app(State(app): S, Json(m): Json<Move>) -> R {
+async fn move_app(State(app): S, Extension(w): crate::auth::Me, Json(m): Json<Move>) -> R {
     if m.from == m.to {
         return Err(anyhow::anyhow!("Choose two different servers.").into());
     }
+    let user = w.map(|w| w.id);
     let local = crate::auth::random_token();
     let side = |name: &str| -> Result<Side, E> {
         Ok(if name.is_empty() {
@@ -219,7 +220,7 @@ async fn move_app(State(app): S, Json(m): Json<Move>) -> R {
     let a = app.clone();
     // The subject differs from the app's id: the steps on this machine are jobs of their own.
     Ok(Json(json!({ "job": app.jobs.start(&format!("Move {name} to {}", to.name), &format!("move-{id}"), |h| async move {
-        a.db.lock().execute("INSERT INTO tokens(name,hash,scope,created) VALUES('moving an app',?1,'admin',?2)", rusqlite::params![crate::auth::sha(&local), crate::db::now()])?;
+        a.db.lock().execute("INSERT INTO tokens(name,hash,scope,created,expires,user) VALUES('moving an app',?1,'admin',?2,?2+86400,?3)", rusqlite::params![crate::auth::sha(&local), crate::db::now(), user])?;
         let r = transfer(&h, &from, &to, &id).await;
         a.db.lock().execute("DELETE FROM tokens WHERE hash=?1", [crate::auth::sha(&local)])?;
         r

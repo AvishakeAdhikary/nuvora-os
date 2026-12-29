@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
-static TICKETS: Mutex<Vec<(String, Instant)>> = Mutex::new(vec![]);
+static TICKETS: Mutex<Vec<(String, Instant, Who)>> = Mutex::new(vec![]);
 
 #[derive(Deserialize)]
 struct Open {
@@ -36,8 +36,8 @@ async fn open(State(app): S, Extension(w): Extension<Option<Who>>, Extension(ip)
     }
     let t = crate::auth::random_token();
     let mut v = TICKETS.lock().unwrap();
-    v.retain(|(_, at)| at.elapsed() < Duration::from_secs(30));
-    v.push((t.clone(), Instant::now()));
+    v.retain(|(_, at, _)| at.elapsed() < Duration::from_secs(30));
+    v.push((t.clone(), Instant::now(), w));
     Ok(Json(json!({ "ticket": t })))
 }
 #[derive(Deserialize)]
@@ -46,15 +46,17 @@ struct Q {
     cols: u16,
     rows: u16,
 }
-async fn socket(Query(q): Query<Q>, ws: WebSocketUpgrade) -> Result<Response, E> {
-    {
+async fn socket(State(app): S, Query(q): Query<Q>, ws: WebSocketUpgrade) -> Result<Response, E> {
+    let w = {
         let mut v = TICKETS.lock().unwrap();
-        let i = v.iter().position(|(t, at)| *t == q.ticket && at.elapsed() < Duration::from_secs(30));
-        v.remove(i.ok_or(E(StatusCode::FORBIDDEN, "Open the terminal again.".into()))?);
-    }
+        let i = v.iter().position(|(t, at, _)| *t == q.ticket && at.elapsed() < Duration::from_secs(30));
+        v.remove(i.ok_or(E(StatusCode::FORBIDDEN, "Open the terminal again.".into()))?).2
+    };
     Ok(ws.on_upgrade(move |s| async move {
-        if let Err(e) = run(s, q.cols, q.rows).await {
-            eprintln!("terminal: {e:#}");
+        tokio::select! {
+            r = run(s, q.cols, q.rows) => if let Err(e) = r { eprintln!("terminal: {e:#}") },
+            // Signed out, or no longer allowed.
+            _ = crate::auth::until_changed(app, w) => {}
         }
     }))
 }

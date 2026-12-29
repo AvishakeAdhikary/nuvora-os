@@ -1,8 +1,9 @@
 //! App catalogue, installs, backups and app databases.
+use crate::rights::{DO, SEE};
 use crate::{App, E, R, S, helper, ok};
 use anyhow::Result;
 use axum::extract::{Path, Query, State};
-use axum::{Json, Router, routing::*};
+use axum::{Extension, Json, Router, routing::*};
 use common::manifest::{App as Manifest, Installed, Method};
 use common::proto::{Request, installed};
 use serde::Deserialize;
@@ -76,8 +77,14 @@ pub async fn all() -> Result<Vec<Value>> {
         })
         .collect())
 }
-async fn list() -> R {
-    Ok(Json(json!(all().await?)))
+async fn list(Extension(w): crate::auth::Me) -> R {
+    let r = w.map(|w| w.rights).unwrap_or_default();
+    let mut v = all().await?;
+    v.retain(|a| r.app(a["id"].as_str().unwrap_or("")) >= SEE);
+    for a in v.iter_mut().filter(|a| r.app(a["id"].as_str().unwrap_or("")) < DO && a["installed"].is_object()) {
+        a["installed"]["settings"] = json!({});
+    }
+    Ok(Json(json!(v)))
 }
 #[derive(Deserialize)]
 struct Install {

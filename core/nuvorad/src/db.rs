@@ -16,6 +16,8 @@ const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER NOT NULL, seen INTEGER NOT NULL, agent TEXT NOT NULL, address TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER, expires INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, rights TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS members(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, grp INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, PRIMARY KEY(user, grp));
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, who TEXT NOT NULL, address TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
@@ -43,10 +45,17 @@ impl Db {
         // WAL with normal sync keeps writes to the SD card low.
         c.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-1024;")?;
         c.execute_batch(SCHEMA)?;
-        // Tokens made before 0.4 have no end.
-        if c.prepare("SELECT expires FROM tokens").is_err() {
-            c.execute_batch("ALTER TABLE tokens ADD COLUMN expires INTEGER NOT NULL DEFAULT 0")?;
+        for (table, column, kind) in [
+            ("tokens", "expires", "INTEGER NOT NULL DEFAULT 0"),
+            ("tokens", "user", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+            ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "must_change", "INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            if c.prepare(&format!("SELECT {column} FROM {table}")).is_err() {
+                c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind}"))?;
+            }
         }
+        crate::auth::bring_forward(&c)?;
         Ok(Db(Mutex::new(c)))
     }
     pub fn lock(&self) -> MutexGuard<'_, Connection> {

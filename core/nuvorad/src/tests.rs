@@ -122,7 +122,7 @@ async fn viewers_and_tokens_have_limits() {
     assert_eq!(v["result"]["isError"], true);
     let admin = make("admin").await;
     assert_eq!(t.send("GET", "/api/settings", &[("authorization", &admin)], Value::Null).await.0, 200);
-    for (m, p) in [("POST", "/api/tokens"), ("DELETE", "/api/tokens/1"), ("GET", "/api/accounts"), ("POST", "/api/accounts"), ("POST", "/api/vault/key")] {
+    for (m, p) in [("POST", "/api/tokens"), ("DELETE", "/api/tokens/1"), ("GET", "/api/mine"), ("POST", "/api/groups"), ("GET", "/api/accounts"), ("POST", "/api/accounts"), ("POST", "/api/vault/key")] {
         assert_eq!(t.send(m, p, &[("authorization", &admin)], json!({ "name": "more", "scope": "admin" })).await.0, 403, "{m} {p}");
     }
     // A token that has ended is as good as none.
@@ -180,4 +180,157 @@ async fn the_dashboard_is_served() {
     let t = T::new(7);
     let (c, _, b) = t.send("GET", "/apps/jellyfin", &[], Value::Null).await;
     assert_eq!((c, b), (200, json!("<title>page</title>")));
+}
+
+impl T {
+    /// A new account in these groups, signed in.
+    async fn person(&self, owner: &str, name: &str, groups: Value) -> (i64, String) {
+        let (c, _, b) = self.send("POST", "/api/accounts", &[("cookie", owner)], json!({ "name": name, "password": "a password 1", "groups": groups })).await;
+        assert_eq!(c, 200, "{b}");
+        let (_, h, _) = self.send("POST", "/api/login", &[], json!({ "name": name, "password": "a password 1" })).await;
+        (b["id"].as_i64().unwrap(), h["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned())
+    }
+    async fn group(&self, owner: &str, kind: &str) -> i64 {
+        let (_, _, v) = self.send("GET", "/api/accounts", &[("cookie", owner)], Value::Null).await;
+        v["groups"].as_array().unwrap().iter().find(|g| g["kind"] == kind).unwrap()["id"].as_i64().unwrap()
+    }
+}
+
+/// Every group, and nobody at all, against every address. Refused requests never reach the program.
+#[tokio::test]
+async fn every_group_against_every_address() {
+    use crate::rights::*;
+    let t = T::new(20);
+    let c = t.owner().await;
+    let mut people = vec![("nobody", None, String::new())];
+    for (kind, _, rights) in built_in().into_iter().skip(1) {
+        let g = t.group(&c, kind).await;
+        people.push((kind, Some(rights), t.person(&c, kind, json!([g])).await.1));
+    }
+    let mut n = (0, 0);
+    for (methods, path, need) in TABLE {
+        for m in methods.iter().filter(|m| *m != "HEAD") {
+            let real = path.replace("{id}", "17").replace("{action}", "restart").replace("{*path}", "apps").replace(['{', '}'], "x");
+            for (who, rights, cookie) in &people {
+                let allowed = match rights {
+                    Some(r) => r.allows(*need, Some("17"), true),
+                    None => *need == Need::Open,
+                };
+                // What is allowed would really act on this machine, so only refusals are sent, and open doors that only read.
+                if allowed {
+                    n.0 += 1;
+                    continue;
+                }
+                let h: &[(&str, &str)] = if cookie.is_empty() { &[] } else { &[("cookie", cookie)] };
+                let (code, _, b) = t.send(m.as_str(), &format!("/api{real}"), h, json!({})).await;
+                assert_eq!(code, if cookie.is_empty() { 401 } else { 403 }, "{who} {m} {real}: {b}");
+                n.1 += 1;
+            }
+        }
+    }
+    assert!(n.0 > 100 && n.1 > 250, "{n:?}");
+    assert_eq!(t.send("GET", "/api/forgotten", &[("cookie", &c)], Value::Null).await.0, 404);
+}
+
+#[tokio::test]
+async fn nobody_can_raise_their_own_rights() {
+    let t = T::new(21);
+    let c = t.owner().await;
+    let own = [("cookie", c.as_str())];
+    let (owners, managers) = (t.group(&c, "owner").await, t.group(&c, "manager").await);
+    // Somebody who may manage users, but little else.
+    let desk = json!({ "name": "Front desk", "rights": { "areas": { "users": 2, "files": 1 }, "apps": { "jellyfin": 2 } } });
+    let g = t.send("POST", "/api/groups", &own, desk.clone()).await.2["id"].as_i64().unwrap();
+    let (id, d) = t.person(&c, "desk", json!([g])).await;
+    let me = [("cookie", d.as_str())];
+    let boss = t.send("GET", "/api/accounts", &me, Value::Null).await.2["users"][0]["id"].as_i64().unwrap();
+    for (m, p, b) in [
+        ("PUT", format!("/api/accounts/{id}"), json!({ "groups": [owners] })),
+        ("PUT", format!("/api/accounts/{id}"), json!({ "groups": [g, managers] })),
+        ("POST", "/api/accounts".into(), json!({ "name": "helper", "password": "a password 1", "groups": [managers] })),
+        ("PUT", format!("/api/groups/{g}"), json!({ "name": "x", "rights": { "areas": { "users": 2, "files": 2 } } })),
+        ("PUT", format!("/api/groups/{g}"), json!({ "name": "x", "rights": { "owner": true } })),
+        ("PUT", format!("/api/groups/{managers}"), json!({ "name": "x", "rights": {} })),
+        ("POST", "/api/groups".into(), json!({ "name": "x", "rights": { "apps": { "samba": 1 } } })),
+        ("PUT", format!("/api/accounts/{boss}"), json!({ "password": "taken over 1" })),
+        ("PUT", format!("/api/accounts/{boss}"), json!({ "disabled": true })),
+        ("DELETE", format!("/api/accounts/{boss}"), Value::Null),
+        ("DELETE", format!("/api/groups/{owners}"), Value::Null),
+        ("PUT", format!("/api/accounts/{id}"), json!({ "password": "without the old one" })),
+        ("GET", "/api/vault/key".into(), Value::Null),
+    ] {
+        let (code, _, r) = t.send(m, &p, &me, b).await;
+        assert!([403, 404].contains(&code), "{m} {p}: {code} {r}");
+    }
+    // Refused changes leave nothing behind.
+    let (_, _, v) = t.send("GET", "/api/accounts", &own, Value::Null).await;
+    assert_eq!((v["users"].as_array().unwrap().len(), v["groups"].as_array().unwrap().len()), (2, 5), "{v}");
+    assert_eq!(v["users"][1]["groups"], json!([g]));
+    // What they may do works.
+    let (code, _, b) = t.send("POST", "/api/accounts", &me, json!({ "name": "guest", "password": "a password 1", "groups": [g] })).await;
+    assert_eq!(code, 200, "{b}");
+    assert_eq!(t.send("PUT", "/api/groups/9999", &own, json!({ "name": "x", "rights": {} })).await.0, 404);
+    assert_eq!(t.send("POST", "/api/groups", &own, json!({ "name": "y", "rights": { "areas": { "root": 2 } } })).await.0, 400);
+}
+
+#[tokio::test]
+async fn the_last_owner_stays_and_changes_count_at_once() {
+    let t = T::new(22);
+    let c = t.owner().await;
+    let own = [("cookie", c.as_str())];
+    let (owners, viewers) = (t.group(&c, "owner").await, t.group(&c, "viewer").await);
+    let me = t.send("GET", "/api/accounts", &own, Value::Null).await.2["users"][0]["id"].as_i64().unwrap();
+    for (m, b) in [("DELETE", Value::Null), ("PUT", json!({ "groups": [viewers] })), ("PUT", json!({ "disabled": true })), ("PUT", json!({ "groups": [] }))] {
+        assert_eq!(t.send(m, &format!("/api/accounts/{me}"), &own, b).await.0, 409, "{m}");
+    }
+    let (two, d) = t.person(&c, "second", json!([owners])).await;
+    let other = [("cookie", d.as_str())];
+    let (_, _, tok) = t.send("POST", "/api/tokens", &other, json!({ "name": "x", "scope": "admin" })).await;
+    let tok = format!("Bearer {}", tok["token"].as_str().unwrap());
+    let bearer = [("authorization", tok.as_str())];
+    assert_eq!(t.send("GET", "/api/settings", &bearer, Value::Null).await.0, 200);
+    // A live connection of the second owner ends when they are made a viewer.
+    let w = crate::auth::who(&t.2, &[(axum::http::header::COOKIE, d.parse().unwrap())].into_iter().collect()).unwrap();
+    let end = tokio::spawn(crate::auth::until_changed(t.2.clone(), w));
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!end.is_finished());
+    assert_eq!(t.send("PUT", &format!("/api/accounts/{two}"), &own, json!({ "groups": [viewers] })).await.0, 200);
+    tokio::time::timeout(std::time::Duration::from_secs(2), end).await.unwrap().unwrap();
+    // The session and the token go down with their owner's rights.
+    assert_eq!((t.send("GET", "/api/settings", &other, Value::Null).await.0, t.send("GET", "/api/settings", &bearer, Value::Null).await.0), (403, 403));
+    assert_eq!(t.send("GET", "/api/overview", &bearer, Value::Null).await.0, 200);
+    // An account that is switched off is out at once, with its tokens.
+    assert_eq!(t.send("PUT", &format!("/api/accounts/{two}"), &own, json!({ "disabled": true })).await.0, 200);
+    assert_eq!((t.send("GET", "/api/overview", &other, Value::Null).await.0, t.send("GET", "/api/overview", &bearer, Value::Null).await.0), (401, 401));
+    assert_eq!(t.send("POST", "/api/login", &[], json!({ "name": "second", "password": "a password 1" })).await.0, 401);
+    // A new password from somebody else has to be changed before anything else.
+    assert_eq!(t.send("PUT", &format!("/api/accounts/{two}"), &own, json!({ "disabled": false, "password": "from the owner" })).await.0, 200);
+    let (_, h, _) = t.send("POST", "/api/login", &[], json!({ "name": "second", "password": "from the owner" })).await;
+    let n = h["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+    let n = [("cookie", n.as_str())];
+    assert_eq!(t.send("GET", "/api/overview", &n, Value::Null).await.0, 403);
+    assert_eq!(t.send("POST", "/api/password", &n, json!({ "current": "from the owner", "new": "from the owner" })).await.0, 400);
+    assert_eq!(t.send("POST", "/api/password", &n, json!({ "current": "from the owner", "new": "my own choice" })).await.0, 200);
+    assert_eq!(t.send("GET", "/api/overview", &n, Value::Null).await.0, 200);
+}
+#[tokio::test]
+async fn accounts_from_older_versions_keep_their_place() {
+    dir();
+    let f = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+    let old = "CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, role TEXT NOT NULL, hash TEXT NOT NULL);
+        CREATE TABLE sessions(token TEXT PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, created INTEGER NOT NULL, seen INTEGER NOT NULL, agent TEXT NOT NULL, address TEXT NOT NULL);
+        CREATE TABLE tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER);
+        INSERT INTO users VALUES(1,'ann','admin','x'),(2,'ben','viewer','x');
+        INSERT INTO tokens VALUES(1,'script','h','admin',1,NULL);";
+    rusqlite::Connection::open(&f).unwrap().execute_batch(old).unwrap();
+    // Twice, as after going back to the older version and forward again.
+    for _ in 0..2 {
+        let d = db::Db::open(&f).unwrap();
+        let c = d.lock();
+        let kinds: Vec<(String, String)> = c.prepare("SELECT u.name,g.kind FROM members m JOIN users u ON u.id=m.user JOIN groups g ON g.id=m.grp ORDER BY u.id").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().flatten().collect();
+        assert_eq!(kinds, [("ann".into(), "owner".into()), ("ben".into(), "viewer".into())]);
+        assert_eq!(c.query_row("SELECT user FROM tokens", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+        // The older version still reads and writes its own columns.
+        c.execute("INSERT OR IGNORE INTO users(name,role,hash) VALUES('ben','viewer','y')", []).unwrap();
+    }
 }
