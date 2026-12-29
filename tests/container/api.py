@@ -33,8 +33,11 @@ def trust(base):
         try:
             with urllib.request.urlopen(base + "/nuvora-ca.crt", timeout=3) as f:
                 c.load_verify_locations(cadata=f.read().decode())
-                # The dashboard's own port. On 443 a restart of Caddy would cut the tests off.
-                return base.replace("http://", "https://") + ":8443", c
+            # The dashboard's own port. On 443 a restart of Caddy would cut the tests off.
+            # After a restart it takes a few seconds until the certificate has the new address.
+            safe = base.replace("http://", "https://") + ":8443"
+            urllib.request.urlopen(safe + "/api/health", timeout=3, context=c).close()
+            return safe, c
         except (OSError, ssl.SSLError):
             time.sleep(1)
     sys.exit("no certificate from " + base)
@@ -436,11 +439,9 @@ def vault(i):
         sh(f"mkdir -p /run/systemd/system/nuvora-helper.service.d; echo {serial} > /run/test-serial; printf '[Service]\\nEnvironment=NUVORA_BOARD_SERIAL=/run/test-serial\\n' > /run/systemd/system/nuvora-helper.service.d/test.conf; systemctl daemon-reload; rm -f /run/nuvora/key; systemctl restart nuvora-helper; systemctl restart nuvorad")
         up()
     def up():
-        for _ in range(30):
-            try:
-                if call("GET", "/api/health")[0] == 200: return
-            except OSError: pass
-            time.sleep(1)
+        # While the passwords are locked, the dashboard shows a temporary certificate.
+        global TLS
+        time.sleep(1); TLS = trust(PLAIN)[1]
     board("other-board-1")
     ok("passwords: locked on another board", call("GET", "/api/vault")[1]["locked"] and call("POST", f"/api/apps/{i}/login")[0] >= 400, call("GET", "/api/vault"))
     ok("passwords: the dashboard says so", any(x["page"] == "security" for x in call("GET", "/api/alerts")[1]))
@@ -931,7 +932,8 @@ def elsewhere():
     put = lambda job, **k: call("PUT", "/api/ai/places", {"job": job, "place": {"kind": "", "to": "", "model": "", "voice": "", "fallback": False, **k}})
     place = lambda job: next(j for j in call("GET", "/api/ai/places")[1]["jobs"] if j["job"] == job)
     runs = lambda: wyoming(10300, "nuvora-status", {})["data"].get("jobs", {})
-    memory = lambda: int(sh("systemctl show -P MemoryCurrent nuvora-app-voice-speech").strip() or 0) >> 20
+    # What the program holds itself, without files that the system merely keeps at hand.
+    memory = lambda: int(sh("sed -n 's/^anon //p' /sys/fs/cgroup$(systemctl show -P ControlGroup nuvora-app-voice-speech)/memory.stat").strip() or 0) >> 20
     ask = lambda lang="en": sh(f"python3 -c {shlex.quote(ASK)} {lang}").strip()
     r = call("PUT", "/api/ai/providers", [{"name": "One", "url": me, "key": fake_model.KEY, "model": "fake-small", "api": "openai"}, {"name": "Two", "url": me, "key": fake_model.KEY, "model": "fake-large", "api": "anthropic"}])
     ok("elsewhere: two providers", r[0] == 200, r[1])

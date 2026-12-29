@@ -347,6 +347,21 @@ async fn wake(app: &App, p: &Place, words: &str, r: &mut (impl tokio::io::AsyncB
     let mut ws = tokio_tungstenite::WebSocketStream::from_raw_socket(a, tokio_tungstenite::tungstenite::protocol::Role::Client, None).await;
     use tokio_tungstenite::tungstenite::Message as M;
     ws.send(M::text(words)).await?;
+    // No sound is sent before the other side is ready, so this has to be waited for here. Loading a model takes a while.
+    let ready = async {
+        loop {
+            if let M::Text(x) = ws.next().await.with_context(|| format!("{} ended the connection", t.name))?.map_err(|e| anyhow::anyhow!("{}: {e}", t.name))? {
+                let v: Value = serde_json::from_str(&x).unwrap_or_default();
+                match v["error"].as_str() {
+                    Some(e) => bail!("{}: {e}", t.name),
+                    None if v["ready"] == true => return Ok(v),
+                    None => {}
+                }
+            }
+        }
+    };
+    let v = tokio::time::timeout(Duration::from_secs(50), ready).await.with_context(|| format!("{} did not get ready", t.name))??;
+    wire::write(w, "nuvora-ready", v, &[]).await?;
     let mut quiet = Instant::now();
     // Sound arrives ten times in a second. That is often enough to look at what came back.
     while let Some(e) = wire::read(r).await? {
@@ -361,8 +376,7 @@ async fn wake(app: &App, p: &Place, words: &str, r: &mut (impl tokio::io::AsyncB
                 if let Some(e) = v["error"].as_str() {
                     bail!("{}: {e}", t.name);
                 }
-                let kind = if v["ready"] == true { "nuvora-ready" } else { "nuvora-heard" };
-                wire::write(w, kind, v, &[]).await?;
+                wire::write(w, "nuvora-heard", v, &[]).await?;
             }
         }
         // The other side says that it is there every five seconds.
