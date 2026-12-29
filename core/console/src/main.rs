@@ -14,11 +14,10 @@ use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use ui::{DIM, RED, Ui, bold, chrome};
+use ui::{DIM, END, RED, Ui, bold, chrome};
 
-static END: AtomicBool = AtomicBool::new(false);
 extern "C" fn end(_: libc::c_int) {
     END.store(true, Ordering::Relaxed);
 }
@@ -36,7 +35,7 @@ fn main() {
     };
     let r = run(&mut ui);
     ui.stop();
-    if let Err(e) = r {
+    if let Err(e) = r.or_else(|e| if END.load(Ordering::Relaxed) { Ok(()) } else { Err(e) }) {
         eprintln!("{e:#}");
         std::process::exit(1);
     }
@@ -46,28 +45,33 @@ fn run(ui: &mut Ui) -> Result<()> {
         animate(ui)?;
     }
     let mut api = api::Api::default();
+    let r = serve(ui, &mut api);
+    // Nobody stays signed in behind a program that has ended.
+    api.sign_out();
+    r
+}
+fn serve(ui: &mut Ui, api: &mut api::Api) -> Result<()> {
     let mut left = false;
     while !END.load(Ordering::Relaxed) {
         let code = screen::shared().filter(|s| s.setup).and_then(|_| screen::setup_code());
         if let (Some(c), false) = (&code, left) {
-            if !setup::run(ui, &mut api, c)? {
+            if !setup::run(ui, api, c)? {
                 left = true;
                 continue;
             }
-            menu::run(ui, &mut api)?;
+            menu::run(ui, api)?;
         }
         if status(ui, code.as_deref())? {
             match &code {
                 Some(_) => left = false,
                 None => {
-                    if menu::sign_in(ui, &mut api)? {
-                        menu::run(ui, &mut api)?;
+                    if menu::sign_in(ui, api)? {
+                        menu::run(ui, api)?;
                     }
                 }
             }
         }
     }
-    api.sign_out();
     Ok(())
 }
 /// Until the dashboard is there. After two minutes the state matters more than the logo.

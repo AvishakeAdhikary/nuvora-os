@@ -38,7 +38,7 @@ const sample = computed(() => { const r = rows.value, s = Math.max(1, Math.floor
       <svg v-if="rows.length > 1" :width="w" :height="H + 2" aria-hidden="true">
         <line v-for="y in [top, (H + top) / 2, H]" :key="y" x1="0" :x2="w" :y1="y" :y2="y" class="grid-line" />
         <path :d="`${line}L${w} ${H}L0 ${H}Z`" class="area" /><path :d="line" class="line" />
-        <template v-if="seen"><line :x1="place[at][0]" :x2="place[at][0]" y1="0" :y2="H" class="cross" /><circle :cx="place[at][0]" :cy="place[at][1]" r="4" class="dot" /></template>
+        <template v-if="seen"><line :x1="place[at][0]" :x2="place[at][0]" y1="0" :y2="H" class="cross" /><circle :cx="place[at][0]" :cy="place[at][1]" r="4" class="dot" /></template><circle v-else :key="rows.at(-1).time" :cx="place.at(-1)[0] - 4" :cy="place.at(-1)[1]" r="3" class="beat" />
       </svg>
       <p v-else class="empty">{{ rows.length ? "Collecting readings…" : "No readings" }}</p>
     </div>
@@ -50,6 +50,8 @@ const sample = computed(() => { const r = rows.value, s = Math.max(1, Math.floor
 figure { margin: 0; display: grid; gap: 0.4rem; min-width: 0; position: relative; }
 .plot { height: 98px; min-width: 0; overflow: hidden; touch-action: pan-y; } svg { display: block; }
 .grid-line { stroke: var(--border); } .line { fill: none; stroke: var(--signal-soft); stroke-width: 2; stroke-linejoin: round; } .area { fill: var(--signal-faint); }
-.cross { stroke: var(--border-strong); } .dot { fill: var(--signal-soft); stroke: var(--background); stroke-width: 2; } .axis { color: var(--subtle-foreground); font-size: 0.76rem; }
+.cross { stroke: var(--border-strong); } .dot { fill: var(--signal-soft); stroke: var(--background); stroke-width: 2; } .beat { fill: var(--signal-soft); transform-box: fill-box; transform-origin: center; animation: beat 0.9s ease-out; } @keyframes beat { from { transform: scale(2.4); opacity: 0.25; } }
+.plot path { animation: draw 0.7s ease-out backwards; } @keyframes draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.axis { color: var(--subtle-foreground); font-size: 0.76rem; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 </style>

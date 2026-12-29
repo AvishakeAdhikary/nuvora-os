@@ -4,6 +4,7 @@ import { useLoad, busy } from "../lib/store.js";
 import { act, get, post, put } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { bytes, deg } from "../lib/format.js";
+import Remotes from "../ui/Remotes.vue";
 const { data, error, load } = useLoad("storage", 20);
 const flat = (d) => [d, ...(d.children || []).flatMap(flat)];
 const drives = computed(() => (data.value?.drives || []).filter((d) => d.type === "disk" && !d.name.startsWith("zram")));
@@ -85,6 +86,7 @@ async function save() {
       <div v-if="d.system && data.card_unused != null" class="row small" style="margin-top: 0.8rem"><span class="dim grow">{{ data.card_unused > 16777216 ? `${bytes(data.card_unused)} of this card are not used yet.` : "NuvoraOS uses the whole card." }}</span><button v-if="data.card_unused > 16777216" class="btn primary" @click="drive({ do: 'grow' }, 'NuvoraOS uses the whole card now')">Grow now</button></div>
     </Panel>
     <p v-if="data && !drives.length" class="empty">No drives found.</p>
+    <Remotes />
     <Panel v-if="data" title="Where apps and media live" note="Moving copies everything, compares the copy with the original, and only then deletes the original. What uses it stops for that time.">
       <p v-if="busy('media')" class="stack"><Meter label="Move the media library" :value="busy('media').percent ?? undefined" :warn="101" text="" :sub="busy('media').message" /></p>
       <ul class="list"><li v-for="w in ['media', ...data.apps]" :key="w"><strong v-if="w === 'media'" class="grow">Media library</strong><strong v-else class="mono grow">{{ w }}</strong><span class="pill" :class="{ plain: !data.places[w] }">{{ place(w) }}</span><button class="btn" :disabled="!!busy(w) || (!homes.length && !data.places[w])" @click="moving = { what: w, to: data.places[w] ? '' : homes[0]?.name }">Move</button></li></ul>

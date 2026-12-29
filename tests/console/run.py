@@ -211,7 +211,8 @@ def faults():
     for size in ((80, 24), (132, 50)):
         s = Screen(*size); wizard(s, True); s.send(ENTER)
         ok(f"{size[0]}x{size[1]}: a failure is explained", s.until("broken on purpose")); s.send(ENTER)
-        ok("and one can try again", s.until("Name of the server")); s.end()
+        ok("and one can try again", s.until("Name of the server"))
+        t = time.time(); ok("ends at once, whatever is open", s.end() == 0 and time.time() - t < 1.5)
     # Small and odd windows must not end the program.
     for size in ((40, 10), (20, 5), (240, 67)):
         s = Screen(*size); s.read(0.8); s.send(ENTER, DOWN, ENTER)

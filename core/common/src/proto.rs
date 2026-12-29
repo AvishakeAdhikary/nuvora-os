@@ -84,6 +84,34 @@ pub struct Drive {
     #[serde(default)]
     pub label: String,
 }
+/// A folder on another computer, mounted at `/media/DIR`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Remote {
+    pub dir: String,
+    /// `smb`, `nfs` or `sftp`.
+    pub kind: String,
+    pub host: String,
+    /// 0 for the usual one.
+    pub port: u16,
+    pub folder: String,
+    pub user: String,
+    pub domain: String,
+    /// What the owner confirmed for an SFTP server.
+    pub host_key: String,
+    pub read_only: bool,
+    /// Refuse an SMB connection that others could read.
+    pub encrypt: bool,
+    /// Also show it inside the media library, where apps can see it.
+    pub library: bool,
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RemoteState {
+    pub on: bool,
+    pub error: Option<String>,
+    pub space: Option<crate::hw::Space>,
+}
 /// Apps, and `media` for the library, that live on a remembered drive, with its uuid.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Places(pub BTreeMap<String, String>);
@@ -273,6 +301,10 @@ pub enum Request {
     Relocate { what: String, device: String },
     /// Make the data partition fill the card.
     CardGrow,
+    /// Without a password the saved one stays.
+    RemoteSet { remote: Remote, password: Option<String> },
+    RemoteRemove { dir: String },
+    RemoteIdentity { host: String, port: u16 },
     PanelSet { panel: Panel },
     DiskMemorySet { memory: DiskMemory, #[serde(default)] confirm: String },
     Shares { shares: Vec<Share>, password: Option<String> },

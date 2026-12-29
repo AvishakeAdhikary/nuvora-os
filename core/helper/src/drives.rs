@@ -463,6 +463,10 @@ pub fn relocate(what: &str, to: &str, p: &mut Progress) -> Result<()> {
     if what != "media" {
         apps::get(what)?;
     }
+    // The move copies the library and then deletes the original. That must never reach files of another computer.
+    if what == "media" && crate::remote::known().iter().any(|r| r.library) {
+        bail!("the media library shows a remote drive; switch that off first");
+    }
     ready(what)?;
     let live = live(what);
     let from = places().of(what).cloned();

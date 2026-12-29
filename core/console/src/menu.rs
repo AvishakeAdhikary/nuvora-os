@@ -250,7 +250,7 @@ fn pump(ws: &mut Socket) -> Result<()> {
             }
         }
         // Somebody walked away from an open shell.
-        if idle.elapsed() > crate::ui::IDLE * 3 {
+        if idle.elapsed() > crate::ui::IDLE * 3 || crate::ui::END.load(std::sync::atomic::Ordering::Relaxed) {
             return Ok(());
         }
     }

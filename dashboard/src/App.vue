@@ -75,7 +75,7 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
     </dialog>
   </template>
   <Ask />
-  <div class="toasts" role="status" aria-live="polite"><div v-for="t in state.toasts" :key="t.id" class="panel" :class="t.kind"><span class="pill" :class="t.kind">{{ t.kind === "bad" ? "Problem" : "Done" }}</span> <span class="break clamp">{{ t.text }}</span></div></div>
+  <TransitionGroup name="toast" tag="div" class="toasts" role="status" aria-live="polite"><div v-for="t in state.toasts" :key="t.id" class="panel" :class="t.kind"><span class="pill" :class="t.kind">{{ t.kind === "bad" ? "Problem" : "Done" }}</span> <span class="break clamp">{{ t.text }}</span></div></TransitionGroup>
 </template>
 <style scoped>
 .skip { position: fixed; inset-inline-start: 1rem; top: -4rem; z-index: 50; background: var(--popover); padding: 0.7rem 1rem; border-radius: 9px; } .skip:focus { top: 0.6rem; }
@@ -88,13 +88,14 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
 nav { position: sticky; top: 3.5rem; height: calc(100dvh - 3.5rem); overflow-y: auto; padding: 1rem 0.7rem 2rem; border-inline-end: 1px solid var(--border); scrollbar-width: thin; }
 nav .hud { display: block; padding: 1.1rem 0.75rem 0.4rem; }
 nav a { display: flex; align-items: center; gap: 0.7rem; min-height: 2.35rem; padding: 0 0.75rem; border-radius: 9px; font: 450 0.86rem/1.2 var(--mono); color: var(--muted-foreground); text-decoration: none; }
-nav a:hover { color: var(--foreground); background: var(--muted); } nav a.on { color: var(--foreground); background: var(--muted); box-shadow: inset 2px 0 var(--signal); } nav svg, .palette svg { width: 1.05rem; height: 1.05rem; flex: none; }
+nav a { transition: color 0.15s, background 0.15s, box-shadow 0.2s; } nav a:hover { color: var(--foreground); background: var(--muted); } nav a.on { color: var(--foreground); background: var(--muted); box-shadow: inset 2px 0 var(--signal); } nav svg, .palette svg { width: 1.05rem; height: 1.05rem; flex: none; }
 main { padding: 1.6rem clamp(0.9rem, 3vw, 2.2rem) 5rem; min-width: 0; max-width: 88rem; outline: 0; }
 .menu { display: none; }
 .palette { padding: 0.8rem; margin-top: 12vh; } .palette ul { margin-top: 0.6rem; } .palette li { border: 0; padding: 0; } .palette button { display: flex; align-items: center; gap: 0.7rem; width: 100%; min-height: 2.6rem; padding: 0 0.8rem; font: 450 0.9rem var(--mono); color: var(--muted-foreground); background: none; border: 0; border-radius: 9px; cursor: pointer; } .palette button.on { background: var(--muted); color: var(--foreground); }
 .clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; } .toasts { position: fixed; z-index: 60; inset-inline-end: 0.9rem; bottom: 0.9rem; display: grid; gap: 0.5rem; width: min(26rem, calc(100vw - 1.8rem)); pointer-events: none; } .toasts .panel { background: var(--popover); padding: 0.8rem; font-size: 0.88rem; display: flex; gap: 0.7rem; align-items: center; }
+.toast-enter-active, .toast-leave-active, .toast-move { transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s; } .toast-enter-from, .toast-leave-to { opacity: 0; transform: translateY(0.8rem); } .toast-leave-active { position: absolute; inset-inline: 0; bottom: 0; }
 @media (max-width: 960px) {
   .shell { grid-template-columns: minmax(0, 1fr); } .menu { display: inline-flex; }
-  nav { display: none; position: fixed; inset: 3.5rem 0 0; z-index: 15; height: auto; background: var(--background); border: 0; } nav.open { display: block; } nav a { min-height: 2.8rem; }
+  nav { display: none; position: fixed; inset: 3.5rem 0 0; z-index: 15; height: auto; background: var(--background); border: 0; } nav.open { display: block; animation: rise 0.2s ease-out; } nav a { min-height: 2.8rem; }
 }
 </style>

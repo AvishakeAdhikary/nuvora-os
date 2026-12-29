@@ -182,6 +182,35 @@ enum DriveOp {
     Keep { device: String, on: bool },
     Grow,
 }
+/// Room and reachability of remote drives, as last seen by the helper. Asking the folder itself could hang.
+pub fn remotes() -> std::collections::BTreeMap<String, common::proto::RemoteState> {
+    std::fs::read(common::run_dir().join("remotes.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+async fn remote_list() -> R {
+    let live = remotes();
+    let v: Vec<Value> = saved::<Vec<common::proto::Remote>>("remotes.json").into_iter().map(|r| json!({ "state": live.get(&r.dir), "remote": r })).collect();
+    Ok(Json(json!(v)))
+}
+#[derive(Deserialize)]
+struct NewRemote {
+    remote: common::proto::Remote,
+    password: Option<String>,
+}
+async fn remote_set(Json(n): Json<NewRemote>) -> R {
+    Ok(Json(helper(Request::RemoteSet { remote: n.remote, password: n.password }).await?))
+}
+async fn remote_remove(Path(dir): Path<String>) -> R {
+    Ok(Json(helper(Request::RemoteRemove { dir }).await?))
+}
+#[derive(Deserialize)]
+struct Server {
+    host: String,
+    #[serde(default)]
+    port: u16,
+}
+async fn remote_identity(Json(s): Json<Server>) -> R {
+    Ok(Json(helper(Request::RemoteIdentity { host: s.host, port: s.port }).await?))
+}
 async fn drive(Json(op): Json<DriveOp>) -> R {
     Ok(Json(
         helper(match op {
@@ -251,6 +280,9 @@ pub async fn alerts(app: &App) -> Vec<Value> {
         if !gone.is_empty() {
             add("bad", format!("The drive {} is not connected. It holds: {}.", k.dir, gone.join(", ")), "storage");
         }
+    }
+    for (dir, r) in remotes().into_iter().filter(|(_, r)| r.error.is_some()) {
+        add("warn", format!("The remote drive {dir} is not connected: {}.", r.error.unwrap_or_default()), "storage");
     }
     if saved::<DiskMemory>("disk-memory.json").on && hw::disk_memory().is_none() {
         add("warn", "Disk memory is switched on, but its drive is not connected.".into(), "storage");
@@ -494,6 +526,9 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/services/{unit}/{action}", post(service_action))
         .route("/storage", get(storage))
         .route("/storage/drive", post(drive))
+        .route("/storage/remote", get(remote_list).put(remote_set))
+        .route("/storage/remote/{dir}", delete(remote_remove))
+        .route("/storage/remote-identity", post(remote_identity))
         .route("/storage/move", post(relocate))
         .route("/storage/memory", put(disk_memory))
         .route("/storage/smart/{disk}", get(smart))

@@ -11,7 +11,9 @@ let filled = false;
 watch(data, (d) => { if (!filled && d) { filled = true; Object.assign(f, d.schedule || {}); Object.assign(auto, d.autoupdate || {}); } });
 const mine = computed(() => (apps.value || []).filter((a) => a.installed && a.has_data));
 const flat = (d) => [d, ...(d.children || []).flatMap(flat)];
-const places = computed(() => (storage.value?.drives || []).flatMap(flat).flatMap((p) => p.mountpoints || []).filter((m) => m?.startsWith("/media/")));
+const { data: remote } = useLoad("storage/remote", 30);
+const places = computed(() => [...(storage.value?.drives || []).flatMap(flat).flatMap((p) => p.mountpoints || []).filter((m) => m?.startsWith("/media/")), ...(remote.value || []).filter((r) => r.state?.on && !r.remote.read_only).map((r) => `/media/${r.remote.dir}`)]);
+const far = (p) => (remote.value || []).some((r) => p === `/media/${r.remote.dir}`);
 const name = (id) => apps.value?.find((a) => a.id === id)?.name || id;
 const working = computed(() => state.jobs.some((j) => j.state === "running" && /Back up|Restore/.test(j.title)));
 const now = (id) => act(() => post("backups", { id, dest: f.dest }));
@@ -28,7 +30,7 @@ const skip = (id, on) => (f.skip = on ? f.skip.filter((x) => x !== id) : [...f.s
     <Panel title="Every day"><form class="stack" @submit.prevent="act(() => put('backups/schedule', { ...f }), 'Schedule saved').then(load)">
       <label class="check"><input v-model="f.enabled" type="checkbox" /> Back up all apps every day</label>
       <div class="grid" style="--min: 12rem"><label class="field"><span>Start time</span><input v-model="f.at" type="time" required /></label><label class="field"><span>Keep per app</span><input v-model.number="f.keep" type="number" min="1" max="60" required /></label>
-        <label class="field"><span>Save to</span><select v-model="f.dest"><option value="">This server's card</option><option v-for="p in places" :key="p" :value="p">{{ p.slice(7) }}</option></select><small v-if="!f.dest">A backup on the same card does not survive the card failing. Use a USB drive if you can.</small></label></div>
+        <label class="field"><span>Save to</span><select v-model="f.dest"><option value="">This server's card</option><option v-for="p in places" :key="p" :value="p">{{ p.slice(7) }}</option></select><small v-if="!f.dest">A backup on the same card does not survive the card failing. Use a USB drive if you can.</small><small v-else-if="far(f.dest)">Backups contain passwords, and everybody who can read this folder on the other computer can read them. Choose a folder only you can open.</small></label></div>
       <fieldset v-if="mine.length" class="row"><legend class="dim small">Include</legend><label v-for="a in mine" :key="a.id" class="check"><input type="checkbox" :checked="!f.skip.includes(a.id)" @change="skip(a.id, $event.target.checked)" /> {{ a.name }}</label></fieldset>
       <div class="row"><span class="dim small">Last run: {{ data?.last ? when(data.last.time) + (data.last.failed?.length ? ", with problems" : "") : "never" }}</span><button class="btn end" type="button" :disabled="working || !mine.length" @click="now('')">Back up everything now</button><button class="btn primary">Save</button></div></form></Panel>
     <Panel title="Saved backups"><p v-if="data?.error" class="note">{{ data.error }}</p><p v-if="data && !data.files?.length" class="empty">No backups yet.</p>

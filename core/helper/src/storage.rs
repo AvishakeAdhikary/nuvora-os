@@ -51,7 +51,7 @@ pub fn mount(name: &str) -> Result<Value> {
     }
     let label: String = d["label"].as_str().unwrap_or(name).chars().map(|c| if c.is_ascii_alphanumeric() || "-_".contains(c) { c } else { '-' }).collect();
     let mut dir = PathBuf::from("/media").join(if util::name_ok(&label) { &label } else { name });
-    if std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some()) {
+    if crate::remote::owns(&dir.file_name().unwrap_or_default().to_string_lossy()) || std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some()) {
         dir = PathBuf::from("/media").join(name);
     }
     mount_at(&d, &dir)

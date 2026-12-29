@@ -10,9 +10,12 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Widget, Wrap};
 use std::io::{Stdout, stdout};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+/// Set when the system asks the program to end.
+pub static END: AtomicBool = AtomicBool::new(false);
 pub const RED: Color = Color::LightRed;
 pub const DIM: Color = Color::Gray;
 /// Signed out after this long without a key.
@@ -60,7 +63,12 @@ impl Ui {
     }
     /// The next key, or nothing after `wait`.
     pub fn key(&mut self, wait: Duration) -> Result<Option<KeyEvent>> {
-        if !event::poll(wait)? {
+        let some = event::poll(wait);
+        // Every window waits here, so all of them close at once and a shutdown is not held up.
+        if END.load(Ordering::Relaxed) {
+            anyhow::bail!("asked to stop");
+        }
+        if !some? {
             return Ok(None);
         }
         match event::read()? {

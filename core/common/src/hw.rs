@@ -392,7 +392,7 @@ pub fn disk_memory() -> Option<Swap> {
     })
 }
 
-#[derive(Debug, Clone, Copy, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, serde::Deserialize)]
 pub struct Space {
     pub total: u64,
     pub available: u64,

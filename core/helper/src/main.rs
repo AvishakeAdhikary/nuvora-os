@@ -11,6 +11,7 @@ mod media;
 mod net;
 mod owner;
 mod panel;
+mod remote;
 mod sites;
 mod sqlite;
 mod storage;
@@ -103,6 +104,7 @@ fn main() -> Result<()> {
     std::thread::spawn(audio::watch);
     std::thread::spawn(mail::watch);
     std::thread::spawn(drives::watch);
+    std::thread::spawn(remote::watch);
     for c in listener.incoming() {
         let c = c?;
         std::thread::spawn(move || {
@@ -193,6 +195,9 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         PartitionCreate { device, size_mb, fs, label, seen } => drives::create(&device, size_mb, &fs, &label, seen),
         PartitionDelete { device, confirm, seen } => done(drives::delete(&device, &confirm, seen)),
         PartitionEnlarge { device, seen } => done(drives::enlarge(&device, seen)),
+        RemoteSet { remote, password } => remote::set(remote, password),
+        RemoteRemove { dir } => done(remote::remove(&dir)),
+        RemoteIdentity { host, port } => remote::identity(&host, port),
         DriveKeep { device, on } => done(drives::keep(&device, on)),
         Relocate { what, device } => done(drives::relocate(&what, &device, p)),
         CardGrow => done(util::run("/usr/lib/nuvora/grow-data", &[] as &[&str]).map(drop)),

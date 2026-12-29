@@ -59,9 +59,16 @@ async fn list(Query(q): Query<P>) -> R {
         let path = q.path.trim_matches('/');
         if path.is_empty() {
             let mut roots = vec![json!({ "name": "library", "label": "Media library", "space": common::hw::space(&common::media_dir()) })];
+            // A remote drive is only listed while it answers. Touching it otherwise could hang.
+            let away = crate::system::remotes();
             for e in std::fs::read_dir(drives()).into_iter().flatten().flatten() {
                 let n = e.file_name().to_string_lossy().into_owned();
-                roots.push(json!({ "name": format!("drives/{n}"), "label": n, "space": common::hw::space(&e.path()) }));
+                let space = match away.get(&n) {
+                    Some(r) if !r.on => continue,
+                    Some(r) => r.space,
+                    None => common::hw::space(&e.path()),
+                };
+                roots.push(json!({ "name": format!("drives/{n}"), "label": n, "space": space }));
             }
             return Ok(Json(json!({ "roots": roots })));
         }

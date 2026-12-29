@@ -34,6 +34,10 @@ ntfs-3g
 btrfs-progs
 # Encrypts disk memory
 cryptsetup-bin
+# Folders on other computers: SMB, NFS (nfs-common comes with the NFS server) and SFTP
+cifs-utils
+nfs-common
+sshfs
 smartmontools
 xz-utils
 zstd

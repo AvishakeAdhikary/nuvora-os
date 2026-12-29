@@ -58,7 +58,14 @@ function live() {
   };
 }
 
-const state = {
+/** The stored reference pictures of the display, one after the other, in the display's own format. */
+function picture() {
+  const name = ["address", "load", "storage", "apps"][Math.floor(Date.now() / 6000) % 4], rows = fs.readFileSync(path.join(root, `core/panel/pictures/${name}.txt`), "utf8").split("\n").map((r) => [...r]), b = Buffer.alloc(1024);
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 128; x++) if (("█" + (y % 2 ? "▄" : "▀")).includes(rows[y >> 1]?.[x] || " ")) b[(y >> 3) * 128 + x] |= 1 << (y & 7);
+  return b.toString("hex");
+}
+const state = { remotes: [{ remote: { dir: "nas", kind: "smb", host: "nas.local", port: 0, folder: "Films", user: "owner", domain: "", host_key: "", read_only: false, encrypt: true, library: true }, state: { on: true, error: null, space: { total: 3600 * GB, available: 1240 * GB } } }, { remote: { dir: "workshop", kind: "sftp", host: "192.168.1.31", port: 0, folder: "", user: "owner", domain: "", host_key: "x", read_only: true, encrypt: true, library: false }, state: { on: false, error: "the server does not answer", space: null } }],
+  places: { immich: "films" }, memory: { on: true, place: "drive:films", size_mb: 2048 }, panel: { on: true, pages: [], seconds: 6, brightness: 60, night_from: 0, night_to: 0, chip: "auto", flip: false },
   tuning: { governor: "", reboot_at: "", reboot_days: "", log_in_memory: false, cpu_min_mhz: 0, cpu_max_mhz: 0, gpu_governor: "", gpu_max_mhz: 0, npu_governor: "", npu_max_mhz: 0, kernel: {} },
   ui: { theme: "dark", nav: "full", lang: "", widgets: ["alerts", "gauges", "graphs", "apps", "server"] },
   agent: { on: true, provider: "Claude", prompt: "", steps: 8, max_tokens: 1000, seconds: 90, temperature: null, turns: 10, home: true, home_all: false, web: true, search: { kind: "", url: "", key: "", key_set: false }, server: true, server_act: false, notes: true, servers: [],
@@ -102,9 +109,11 @@ const GET = {
     video: { mpp: true, rga: true, rga_load: null, sessions: null, blocks: ["Video decoder (RKVDEC2)", "Video encoder (RKVENC2)", "Video decoder (VDPU)", "JPEG and VP8 encoder (VEPU2)", "JPEG decoder", "2D graphics (RGA2)", "Deinterlacer (IEP2)"].map((b) => [b, true]) } }),
   services: () => [...list.filter((a) => inst[a.id]).flatMap((a) => app(a).services), ...["nuvorad", "nuvora-helper", "ssh", "nftables", "systemd-networkd", "systemd-resolved", "systemd-timesyncd"].map((u, i) => ({ unit: u + ".service", description: u, state: "active", detail: "running", memory: (9 + i * 4) * MB, restarts: 0, result: "success", since: 93000, boot: "enabled", cpu_seconds: 12 }))],
   storage: () => ({ samba: true, nfs: false, shares: [{ name: "Media", path: "/data/media", writable: true, smb: true, nfs: "" }], drives: [
-    drive("mmcblk1", { size: 128 * GB, model: "microSD card", system: true, tran: "mmc", children: [drive("mmcblk1p5", { type: "part", size: 118 * GB, fstype: "ext4", label: "data", mountpoints: ["/data"], space: live().space.data, system: true })] }),
-    drive("sda", { size: 931 * GB, model: smart.model, tran: "usb", rm: true, children: [drive("sda1", { type: "part", size: 931 * GB, fstype: "ext4", label: "films", mountpoints: ["/media/films"], space: { total: 916 * GB, available: 402 * GB } })] })] }),
-  "storage/smart/sda": () => smart,
+    drive("mmcblk1", { size: 128 * GB, model: "microSD card", system: true, tran: "mmc", children: [drive("mmcblk1p5", { type: "part", size: 118 * GB, fstype: "ext4", label: "data", mountpoints: ["/data"], at: "/data", space: live().space.data, system: true })] }),
+    drive("sda", { size: 931 * GB, model: smart.model, tran: "usb", rm: true, pttype: "gpt", gap: 231 * GB, children: [drive("sda1", { type: "part", size: 700 * GB, fstype: "ext4", label: "films", uuid: "films", partuuid: "p1", mountpoints: ["/media/films"], at: "/media/films", kept: true, behind: 231 * GB, memory_max_mb: 16384, holds: Object.keys(state.places), space: { total: 689 * GB, available: 402 * GB } })] })],
+    places: state.places, apps: Object.keys(inst), missing: [], library: "/data/media", card_unused: 0, memory: { saved: state.memory, now: state.memory.on ? { size: state.memory.size_mb * MB, used: 212 * MB } : null, smallest_mb: 128, card_max_mb: 4096 } }),
+  panel: () => ({ saved: state.panel, running: state.panel.on, frame: state.panel.on ? picture() : null, error: null }),
+  "storage/smart/sda": () => smart, "storage/remote": () => state.remotes,
   settings: () => ({ hostname: "nuvora", timezone: "Asia/Dhaka", timezones: Intl.supportedValuesOf("timeZone"), locale: null, governor: "schedutil", governors: live().cpu.governors, notify: { kind: "", url_set: false }, ssh_keys: [], tuning: state.tuning,
     tunable: { cpu: live().cpu, gpu: gpu(), npu: npu(), kernel: kernel.map(([name, min, max, n]) => ({ name, min, max, now: state.tuning.kernel[name] ?? n })) } }),
   updates: () => ({ version, commit: "preview", repo: "AvishakeAdhikary/nuvora-os", slot: "a", slots: { good: "a" }, failed_slot: null, other_available: true, token: false, waiting: null }),
@@ -121,7 +130,7 @@ const GET = {
   audit: () => [{ action: "POST /login", address: "192.168.1.20", status: 200, time: now() - 9000, who: "owner" }],
   audio: () => ({ on: true, wanted: true, users: ["voice", "homeassistant"], adapters: [{ name: "hci0", mac: "00:00:5E:00:53:01", label: "USB Bluetooth" }], speakers: [{ mac: "00:00:5E:00:53:10", name: "Kitchen speaker", paired: true, connected: true, battery: 78, signal: null, adapter: "hci0" }],
     outputs: [{ name: "kitchen", label: "Kitchen speaker", bluetooth: true, default: true, muted: false, volume: 62, state: "idle" }, { name: "usb", label: "USB speaker", bluetooth: false, default: false, muted: false, volume: 80, state: "idle" }], inputs: [{ name: "mic", label: "USB microphone", bluetooth: false, default: true, muted: false, volume: 90, state: "running" }] }),
-  cluster: () => [], ddns: () => ({ name: "", provider: "", status: null, token_set: false, zone: "" }), wol: () => [], deployments: () => ({ deployments: [], runtimes: ["static", "node", "python", "go", "php", "bun", "deno"] }), documents: () => [], routines: () => [], "sites/requests": () => [],
+  cluster: () => [], ddns: () => ({ name: "", provider: "", status: null, token_set: false, zone: "" }), wol: () => [], deployments: () => ({ memory_max_mb: 7782, deployments: [], runtimes: ["static", "node", "python", "go", "php", "bun", "deno"] }), documents: () => [], routines: () => [], "sites/requests": () => [],
   sites: () => ({ caddy: true, email: "", sites: [] }), mail: () => ({ installed: false }), "mail/dns": () => ({ address: [], port25: true, records: [], reverse: "", reverse_ok: true }), "mail-account": () => ({ host: "", port: 0, user: "", password_set: false }),
   files: (q) => (q.get("path") ? { path: q.get("path"), space: live().space.data, entries: [["Movies", 1], ["Music", 1], ["Photos", 1], ["Shared", 1], ["Shopping list.txt", 0]].map(([name, dir]) => ({ name, dir: !!dir, link: false, size: dir ? 4096 : 312, time: now() - 50000 })) } : { roots: [{ name: "library", label: "Media library", space: live().space.data }] }),
   inbox: () => [{ id: 2, kind: "routine", title: "Morning briefing", body: "Processor 14%, memory 46%, 51 °C. No alerts.", read: true, time: now() - 22000 }, { id: 1, kind: "test", title: "NuvoraOS test", body: "Notifications work.", read: true, time: now() - 90000 }],
@@ -138,6 +147,12 @@ function change(method, p, b, q) {
   if (p === "agent/try") { const c = state.agent.commands.find((c) => c.phrases.some((f) => f.split(" ")[0].toLowerCase() === (b.text || "").split(" ")[0].toLowerCase())); return c ? { kind: c.kind, text: c.text, slots: {} } : { kind: "model" }; }
   if (p === "ai/providers") return (state.providers = b.map((v) => ({ ...v, key: "", key_set: !!v.key || !!state.providers.find((o) => o.name === v.name)?.key_set }))), {};
   if (p === "ai/providers/models") return ["claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6"];
+  if (p === "panel") return (state.panel = b), { restart: false };
+  if (p === "storage/remote-identity") return { host_key: "ssh-ed25519 sample", fingerprint: "SHA256:samplesamplesamplesamplesamplesamplesample", own_key: "ssh-ed25519 AAAAsample nuvoraos" };
+  if (p === "storage/remote") return state.remotes = [...state.remotes.filter((r) => r.remote.dir !== b.remote.dir), { remote: b.remote, state: { on: true, error: null, space: { total: 900 * GB, available: 500 * GB } } }], {};
+  if (a === "storage" && x === "remote" && method === "DELETE") return state.remotes = state.remotes.filter((r) => r.remote.dir !== y), {};
+  if (p === "storage/memory") return (state.memory = b.memory), {};
+  if (p === "storage/move") { if (b.device) state.places[b.what] = "films"; else delete state.places[b.what]; return job("Move " + b.what, b.what); }
   if (p === "devices") return ((inst[b.app] ||= { settings: {} }).settings[b.key] = b.value), {};
   if (p === "voice/wake/teach") return (state.own[b.word] = true), { heard: true };
   if (p === "voice/wake/forget") return delete state.own[b.word], {};
@@ -183,7 +198,7 @@ export default function demo() {
         let b = {}; try { b = JSON.parse(Buffer.concat(parts).toString() || "{}"); } catch { /* a file */ }
         if (req.method === "GET") {
           const [a, x, y] = p.split("/"), m = a === "apps" && list.find((v) => v.id === x);
-          if (m && y === "advanced") return send(200, { services: m.services.filter((v) => v.name).map((v) => ({ name: v.name, memory_mb: v.memory_mb || 0, tweak: { memory_mb: 0, cpu_percent: 0, cpu_weight: 0, io_weight: 0, nice: 0, cores: "", env: {}, ...state.tweaks[`${x}/${v.name}`] } })) });
+          if (m && y === "advanced") return send(200, { max: { memory_mb: 7782, cpu_percent: 400, cores: 4, swap_mb: 3891 }, services: m.services.filter((v) => v.name).map((v) => ({ name: v.name, memory_mb: v.memory_mb || 0, tweak: { memory_mb: 0, cpu_percent: 0, cpu_weight: 0, io_weight: 0, nice: 0, cores: "", env: {}, ...state.tweaks[`${x}/${v.name}`] } })) });
           if (m && y === "files") return send(200, Object.keys(state.files));
           if (m && y === "file") return send(200, { text: state.files[u.searchParams.get("path")] || "", hidden: 1, mark: "x" });
           if (m && y === "databases") return send(200, []);
