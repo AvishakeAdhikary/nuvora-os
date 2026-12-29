@@ -14,7 +14,7 @@ let failed = 0;
 const errors = [];
 const ok = (n, good, why = "") => { console.log((good ? "PASS  " : "FAIL  ") + n + (good ? "" : "  " + String(why).slice(0, 400))); if (!good) failed++; };
 const step = async (n, f) => { try { const r = await f(); ok(n, r !== false, r); } catch (e) { ok(n, false, e.message.split("\n").slice(0, 3).join(" ")); } };
-const watch = (p, who) => { p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(who + ": " + e.message)); p.on("request", (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(BASE).origin) errors.push("outside request: " + u.origin); }); return p; };
+const watch = (p, who) => { p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(who + ": " + e.message)); p.on("request", (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(BASE).origin && u.port !== "8384") errors.push("outside request: " + u.origin); }); return p; };
 const login = async (ctx, name, pw) => { const p = watch(await ctx.newPage(), name); await p.goto(BASE); await p.getByLabel("User name").fill(name); await p.getByLabel("Password").fill(pw); await p.getByRole("button", { name: "Sign in", exact: true }).click(); return p; };
 const owner = await room();
 const page = await login(owner, OWNER, PASSWORD);
@@ -96,10 +96,28 @@ const people = async () => {
     const r = await status(v, [["GET", "/api/logs"], ["GET", "/api/files"]]); return r.join() === "403,200" || Promise.reject(new Error(r.join()));
   });
   await step("users: a removed account is out at once", async () => {
-    await row("flowuser").getByRole("button", { name: "Remove" }).click(); await p.locator("dialog[open]").getByRole("button").last().click(); await row("flowuser").waitFor({ state: "detached" });
+    await row("flowuser").getByRole("button", { name: "Remove" }).click(); await p.getByLabel("Delete them for good").check({ force: true }); await p.locator("dialog[open]").getByRole("button").last().click(); await row("flowuser").waitFor({ state: "detached" });
     await row("flow group").getByRole("button", { name: "Remove" }).click(); await p.locator("dialog[open]").getByRole("button").last().click(); await row("flow group").waitFor({ state: "detached" });
     return (await status(v, [["GET", "/api/overview"]]))[0] === 401;
   });
+};
+const doors = async () => {
+  const p = await tab("/apps/syncthing");
+  // Syncthing may not be installed on the machine that is tested.
+  if (!(await p.evaluate(async () => (await (await fetch("/api/apps")).json()).find((a) => a.id === "syncthing").installed))) return console.log("INFO  app page: Syncthing is not installed");
+  await step("app page: its sign-in can be changed", async () => {
+    const s = p.getByLabel("Sign-in to the dashboard"), was = await s.inputValue();
+    await s.selectOption("see"); await p.locator(".toasts").getByText("Saved").first().waitFor(); await p.reload();
+    if ((await s.inputValue()) !== "see") return false; await s.selectOption(was);
+  });
+  await step("app page: whoever comes from there signs in first and goes on to the app", async () => {
+    const v = watch(await (await room()).newPage(), "guest of an app"), on = v.waitForRequest((r) => new URL(r.url()).port === "8384");
+    await v.route((u) => u.port === "8384", (r) => r.fulfill({ body: "the app" }));
+    await v.goto(BASE + "/open/syncthing"); await v.getByLabel("User name").fill(OWNER); await v.getByLabel("Password").fill(PASSWORD); await v.getByRole("button", { name: "Sign in", exact: true }).click();
+    return (await on).url().startsWith("https://") || Promise.reject(new Error((await on).url()));
+  });
+  await step("app page: an unknown app leads nowhere", async () => { const q = await tab("/open/evil.example"); await q.getByText("Your account cannot open this app").waitFor(); });
+  await step("users: the log says that it is complete", async () => { const q = await tab("/users"); await q.getByText("The log is complete").waitFor(); });
 };
 const palette = async () => {
   const p = await tab("/");
@@ -212,7 +230,7 @@ const filter = async () => {
     }
   });
 };
-for (const f of [palette, filter, arrange, look]) { await empty(); await f(); }
+for (const f of [doors, palette, filter, arrange, look]) { await empty(); await f(); }
 ok("no script errors and nothing loaded from outside", !errors.length, [...new Set(errors)].join(" | "));
 await b.close();
 console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

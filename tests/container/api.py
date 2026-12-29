@@ -458,6 +458,15 @@ def mail():
     ok("mail server: delete a mailbox", act(do="remove", id=b["id"])[0] == 200 and "bob@nuvora.test" not in str(call("GET", "/api/mail")[1]["mailboxes"]))
     call("PUT", "/api/sites", {"sites": [], "email": ""}, timeout=120)
 
+def page(port, path="/"):
+    """The page of an app behind the dashboard's sign-in, as the owner sees it."""
+    import http.client
+    c = http.client.HTTPSConnection(HOST, port, timeout=15, context=TLS)
+    try:
+        c.request("GET", path, headers={"Accept": "text/html", "Cookie": cookie}); return c.getresponse().status
+    except OSError: return 0
+    finally: c.close()
+
 def wait_running(i, when, limit=180):
     port = None
     for _ in range(limit):
@@ -465,7 +474,8 @@ def wait_running(i, when, limit=180):
         if x["state"] == "running":
             break
         time.sleep(1)
-    ok(f"{i}: running {when}", x["state"] == "running", x["services"])
+    if not ok(f"{i}: running {when}", x["state"] == "running", x["services"]):
+        print("\n".join("INFO    " + l["text"][:300] for l in call("GET", f"/api/logs?app={i}&lines=60")[1]), flush=True)
     if i == "homeassistant":
         for _ in range(limit):
             h = call("GET", "/api/homeassistant")[1]
@@ -473,7 +483,14 @@ def wait_running(i, when, limit=180):
             time.sleep(2)
         ok(f"{i}: Supervisor healthy {when}", h.get("status") and h["status"]["healthy"] and not h["status"]["unhealthy"], h)
     if x["port"] and not x["local"]:
-        ok(f"{i}: answers {when}", get(f"http://{HOST}:{x['port']}{x['path'] or '/'}", tries=limit)[0], "no answer")
+        if x["installed"].get("gate"):  # behind the dashboard's sign-in
+            r = 0
+            for _ in range(limit):
+                r = page(x["port"], x["path"] or "/")
+                if r not in (0, 502): break
+                time.sleep(1)
+            ok(f"{i}: answers {when}", r not in (0, 307, 403, 502), r)
+        else: ok(f"{i}: answers {when}", get(f"http://{HOST}:{x['port']}{x['path'] or '/'}", tries=limit)[0], "no answer")
 
 def remove(i):
     ok(f"{i}: data is kept without the typed word", call("POST", f"/api/apps/{i}/remove", {"delete_data": True})[0] == 400)
@@ -1107,7 +1124,7 @@ def people():
         ok("network drive: a password", r[0] == 200 and call("GET", "/api/mine", session=anna)[1]["access"]["drive"] is True, r[1])
         ok("network drive: the private files", "diary.txt" in drive("anna", "anna", "drive password"), drive("anna", "anna", "drive password"))
         ok("network drive: not with a wrong password", "diary.txt" not in drive("anna", "anna", "other password"))
-        r = drive("owner", "anna", "drive password"); ok("network drive: not the files of others", "DENIED" in r, r)
+        r = drive("owner", "anna", "drive password"); ok("network drive: not the files of others", "DENIED" in r.upper(), r)
         ok("network drive: off", call("PUT", "/api/mine/access", {"drive": ""}, session=anna)[0] == 200 and "diary.txt" not in drive("anna", "anna", "drive password"))
     else:
         print("INFO  network drive: not tested, the app for network folders is not installed")
