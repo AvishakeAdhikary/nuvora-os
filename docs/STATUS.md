@@ -67,6 +67,19 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 | App limits, environment, configuration editor, kernel values | CI-TESTED | `api.py advanced` |
 | Clock speeds | UNVERIFIED | Need the board |
 
+## People and security
+
+| Part | State | Notes |
+|---|---|---|
+| Groups and permissions | PC-TESTED | Rust tests try each group against every address |
+| HTTPS with an own certificate | PC-TESTED | `api.py basic` checks it on both ports. Installing it was not tried on real phones |
+| Passkeys | PC-TESTED | With the virtual passkey of a browser. No real phone or security key was used |
+| Codes from an app, backup codes | PC-TESTED | Against the examples of the standard; replayed codes are refused |
+| Private files, SSH, terminal for each person | PC-TESTED | `api.py people` |
+| Sign-in in front of app pages | PC-TESTED | `api.py gate` |
+| Sign-in messages, limits, log that shows changes | PC-TESTED | `api.py hardening` |
+| Outside security review | Not done | |
+
 ## Drives, memory and screens
 
 | Part | State | Notes |

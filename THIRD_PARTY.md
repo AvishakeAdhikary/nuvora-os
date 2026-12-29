@@ -54,6 +54,7 @@ The release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases
 | embedded-graphics, embedded-graphics' built-in fonts | MIT or Apache-2.0; fonts public domain | Small display |
 | ratatui, crossterm, tungstenite | MIT; MIT; MIT or Apache-2.0 | Text console |
 | Rust crates | See `core/Cargo.lock`; mostly MIT or Apache-2.0 | Core |
+| [webauthn-rs](https://github.com/kanidm/webauthn-rs) | MPL-2.0 | Passkeys. Used unchanged |
 
 ## Downloaded only when you install the app
 

@@ -855,7 +855,15 @@ def terminal(session, line, wait=8):
                 send(2, line.encode() + b"; echo do''ne\n"); sent = True
         if b"done" in got: break
     c.close()
-    return re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07", b"", got.split(b"\r\n\r\n", 1)[-1]).decode(errors="replace")
+    # Take the text out of the frames. The rest of a frame that was cut off counts as well.
+    raw, got = got.split(b"\r\n\r\n", 1)[-1], b""
+    while len(raw) > 1:
+        n, at = raw[1] & 0x7f, 2
+        if n == 126: n, at = int.from_bytes(raw[2:4], "big"), 4
+        elif n == 127: n, at = int.from_bytes(raw[2:10], "big"), 10
+        got += raw[at:at + n] if raw[0] & 15 in (0, 1, 2) else b""
+        raw = raw[at + n:]
+    return re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07", b"", got).decode(errors="replace")
 
 FAKE_APP = r"""
 import base64, hashlib, http.server, json
@@ -951,6 +959,37 @@ def gate():
         if g["name"].startswith("gate-"): call("DELETE", f"/api/groups/{g['id']}")
     for t in call("GET", "/api/accounts")[1]["tokens"]:
         if t["name"] == "gate": call("DELETE", f"/api/tokens/{t['id']}")
+
+def hardening():
+    """Sign-ins from new browsers, limits of sessions and the log that shows changes. Needs --shell."""
+    for u in call("GET", "/api/accounts")[1]["users"]:
+        if u["name"] == "watched": call("DELETE", f"/api/accounts/{u['id']}?files=delete")
+    groups = {g["name"]: g["id"] for g in call("GET", "/api/accounts")[1]["groups"]}
+    i = call("POST", "/api/accounts", {"name": "watched", "password": "password of watched", "groups": [groups["Member"]]})[1]["id"]
+    def enter(session=None):
+        h = call("POST", "/api/login", {"name": "watched", "password": "password of watched"}, session=session or "x=1")[2]
+        return "; ".join(c.split(";")[0] for c in h.get_all("Set-Cookie"))
+    news = lambda who=None: [m["title"] for m in call("GET", "/api/inbox", session=who)[1] if m["kind"] == "security" and "watched" in m["title"]]
+    call("DELETE", "/api/inbox")
+    first = enter(); time.sleep(0.5)
+    ok("alerts: none for the first sign-in", news() == [] and "__Host-nuvora-browser=" in first, news())
+    enter(first); time.sleep(0.5); ok("alerts: none for a known browser", news() == [], news())
+    enter(); time.sleep(0.5); ok("alerts: a new browser", news() == ["New browser signed in as watched"], news())
+    ok("alerts: not shown to those without accounts to look after", news(first) == [])
+    old = [enter(first) for _ in range(21)]
+    n = len(call("GET", "/api/mine", session=old[-1])[1]["sessions"])
+    ok("sessions: at most 20 for each account", n == 20 and call("GET", "/api/mine", session=first)[0] == 401 and call("GET", "/api/mine", session=old[-1])[0] == 200, n)
+    check = lambda: call("GET", "/api/audit/check")[1].get("altered_at", "?")
+    ok("log: complete", check() is None, check())
+    sql = lambda q: sh("python3 -c " + shlex.quote(f"import sqlite3; c = sqlite3.connect('/data/nuvora/state/nuvora.db', timeout=20); print(c.execute({q!r}).fetchone()); c.commit()")).strip()
+    if sql("SELECT max(id) FROM audit").startswith("("):
+        n = int(sql("SELECT max(id) FROM audit").strip("(,)")); who = sql(f"SELECT who FROM audit WHERE id={n}").strip("(',)")
+        sql(f"UPDATE audit SET who='nobody' WHERE id={n}"); ok("log: a changed entry is found", check() == n, check())
+        ok("log: and is an alert on the overview", any("log of changes" in x["title"] for x in call("GET", "/api/alerts")[1]))
+        sql(f"UPDATE audit SET who='{who}' WHERE id={n}"); ok("log: complete again", check() is None, check())
+    else: print("INFO  log: not changed in the test, there is no Python in this system")
+    h = call("GET", "/")[2]; ok("pages: strict rules for the browser", "default-src 'none'" in h["Content-Security-Policy"] and h["Cross-Origin-Opener-Policy"] == "same-origin" and "script-src 'self';" in h["Content-Security-Policy"])
+    call("DELETE", f"/api/accounts/{i}?files=delete")
 
 def people():
     """Accounts of the dashboard in the system: private files, terminal, SSH and network drives. Needs --shell."""
@@ -1367,8 +1406,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
-elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people", "gate"):
-    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people, "gate": gate}[a.what]()
+elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people", "gate", "hardening"):
+    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people, "gate": gate, "hardening": hardening}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

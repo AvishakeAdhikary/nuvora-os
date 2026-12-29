@@ -21,6 +21,7 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 - **Files and storage:** USB drives with partitions, folders on other computers (SMB, NFS, SFTP), shared folders, a file manager, backups and restore. Apps and media can move to another drive.
 - **Memory:** a slider for the limit of each app, never above what the machine has, and optional encrypted disk memory on a drive.
 - **Without a browser:** a text screen on HDMI and over the serial cable sets the server up and shows its state. A small OLED can show the address and the load.
+- **People:** accounts with groups and permissions, passkeys, codes from an app, private files, and a sign-in in front of app pages.
 - **Network:** firewall, port forwarding, dynamic DNS, Wake-on-LAN, Tailscale, Cloudflare Tunnel, and sites with HTTPS.
 - **Mail:** your own mail server with a setup page for domain, mailboxes and DNS records.
 - **Several servers:** manage them from one dashboard and move apps between them.
@@ -46,7 +47,7 @@ You need a ZERO 3E, a microSD card of 16 GB or more (32 GB or more if you want m
 2. Write `nuvoraos-*.img.xz` to the card with balenaEtcher or Raspberry Pi Imager ("Use custom", no extra settings). **This erases the card.**
 3. Take the card out, put it back in, and open the drive called **NUVORA**. Paste your SSH public key into `authorized_keys.txt`. Name and network settings are in `nuvora.txt`.
 4. Put the card in the board, then connect Ethernet and power. The first start takes a few minutes.
-5. Open `http://nuvora.local`. The setup code is on the HDMI screen, in `setup-code.txt` on the NUVORA drive, or in `sudo cat /data/nuvora/state/setup-code` over SSH.
+5. Open `http://nuvora.local`. It explains how to install the certificate of your server, then continues over HTTPS. The setup code is on the HDMI screen, in `setup-code.txt` on the NUVORA drive, or in `sudo cat /data/nuvora/state/setup-code` over SSH.
 
 Or set it up without a browser: connect a monitor and a USB keyboard, or a serial cable (1,500,000 baud, 3.3 V), and follow the questions on the screen.
 

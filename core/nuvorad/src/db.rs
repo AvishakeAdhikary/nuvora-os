@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS members(user INTEGER NOT NULL REFERENCES users(id) ON
 CREATE TABLE IF NOT EXISTS passkeys(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, host TEXT NOT NULL, cred TEXT UNIQUE NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS checks(session TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE, time INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, who TEXT NOT NULL, address TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit_chain(id INTEGER PRIMARY KEY, sum TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS browsers(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, browser TEXT NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY(user, browser));
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS documents(collection TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY(collection, key));
@@ -69,6 +71,7 @@ impl Db {
             }
         }
         crate::auth::bring_forward(&c)?;
+        crate::guard::chain(&c)?;
         Ok(Db(Mutex::new(c)))
     }
     pub fn lock(&self) -> MutexGuard<'_, Connection> {
@@ -91,7 +94,9 @@ impl Db {
     }
     pub fn audit(&self, who: &str, address: &str, action: &str, status: u16) {
         let c = self.lock();
-        let _ = c.execute("INSERT INTO audit(time,who,address,action,status) VALUES(?1,?2,?3,?4,?5)", params![now(), who, address, action, status]);
-        let _ = c.execute("DELETE FROM audit WHERE id <= (SELECT max(id) FROM audit) - 5000", []);
+        // Both or none, also when the power goes.
+        let Ok(t) = c.unchecked_transaction() else { return };
+        let _ = t.execute("INSERT INTO audit(time,who,address,action,status) VALUES(?1,?2,?3,?4,?5)", params![now(), who, address, action, status]);
+        let _ = crate::guard::chain(&t).and_then(|()| t.commit());
     }
 }

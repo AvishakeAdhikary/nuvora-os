@@ -1,27 +1,28 @@
 **Not yet tested on a real board.** See [Status](https://github.com/AvishakeAdhikary/nuvora-os/blob/main/docs/STATUS.md).
 
+**After this update, sign in again over HTTPS.** Your browser will warn you until you install the certificate of your server. The first page explains how for each device. Scripts that use `http://` need the new address, or your permission on the Security page.
+
 **New**
 
-- **Set up without a browser.** With a monitor and keyboard, or a serial cable, the server asks for its name, time zone, network, account and SSH keys. Afterwards the screen shows its address, load and problems, with a menu to repair the network, restart apps or go back to an older version.
-- **Remote drives.** Use folders on Windows computers, NAS devices and other servers (SMB, NFS, SFTP) for files, media and backups. They come back by themselves when the other computer does.
-- **More control over drives.** Create, delete and enlarge partitions, mount drives after every start, and move an app or the media library to another drive.
-- **Disk memory.** Programs that do nothing can move to an encrypted part of a drive, so more real memory is left. Off by default.
-- **Sliders for memory and processor limits.** They stop at what your machine really has.
-- **A small OLED display** (SSD1306 or SH1106) shows the address, load, storage and problems. The Performance page has its settings and a live copy.
-- **More room on small cards.** The system uses 4 GB less, and grows to the whole card by itself.
-- **Two new apps.** Navidrome streams your music to any Subsonic app. HolyArrs handles films, shows, music and requests in one app; it is still a beta and contacts its maker's servers unless you switch that off.
-- **Find your apps faster.** Running apps come first, and the list can show only running or installed ones.
-- **Tokens can end by themselves.** Choose 30 days, 90 days, a year or no end. A token can no longer manage accounts or other tokens.
-- **Movement in the dashboard,** which stays still if your device asks for less motion.
+- **Accounts for the whole family.** Groups decide what each person can see and change, down to single apps. Existing accounts keep what they could do.
+- **Passkeys and codes from an app.** Sign in by fingerprint, face or PIN, or add a second step to your password. A group can require it.
+- **Encrypted connection.** The dashboard has its own certificate, made on your server.
+- **Private files for everybody,** in the browser, over SFTP and as a network drive.
+- **A terminal of one's own.** Owners control the server with it. Others, if allowed, get an account without administrator rights.
+- **Sign-in in front of app pages.** Syncthing and AdGuard Home now open only after you sign in to the dashboard. You can switch this on or off for each app.
+- **Your account page** with your sessions, tokens, passkeys and keys.
 
 **Security**
 
-- One device on your network could hold every connection to the dashboard without knowing a password. Each address now gets a limited share, and unfinished requests are closed after 30 seconds. This affects 0.3.0, so please update.
+- You get a message when a new browser signs in, and when somebody keeps guessing.
+- Important changes ask again who you are if your last check is older than 15 minutes.
+- The log of changes shows when somebody altered it.
+- SQLite was updated to 3.54 because of a weakness when opening prepared database files (CVE-2026-119375).
 
 **Good to know**
 
-- The new layout for small cards needs a newly written card. Servers that are already installed keep their layout and still get updates.
-- Disk memory does not give the NPU more memory directly. The NPU works in the normal memory, and disk memory moves other programs out of its way.
-- Data of apps cannot live on a remote drive, because databases break when the network stops.
+- Passkeys need a name such as `nuvora.local`. Over an IP address, use your password and a code.
+- Version 0.4 knows none of this. If you go back to it, second steps and switched-off accounts do not count there.
+- Private files are not in the app backups.
 
 To install on a card, write the `.img.xz` file. A running server finds the `.update` file by itself on its Updates page.

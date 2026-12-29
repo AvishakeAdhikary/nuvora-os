@@ -38,7 +38,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | Vitals: CPU, memory, temperature, storage, network | C | M4 | CI-TESTED | `api.py basic`. Temperatures, clock speeds, GPU and NPU load need the board |
 | Service logs, memory-only logs | C | M4 | CI-TESTED | `api.py extras`: log pages, a size limit of 200 MB, and a memory-only choice |
 | Redacted diagnostics report | B | M4 | CI-TESTED | `api.py basic`; Rust test for removed secrets |
-| SSH and SFTP server | C | M2 | CI-TESTED, partial | Service, keys-only setting and key management tested. A login over the network is not in the automated tests |
+| SSH and SFTP server | C | M2 | PC-TESTED | `api.py people`: own files over SFTP, a command line only with the permission, no way to more rights |
 | Web terminal | C | M5 | PC-TESTED | `flows.mjs`: asks for the password, runs a command, off by default |
 | File browser with upload, ZIP, preview | C | M5 | CI-TESTED | `api.py basic`, `flows.mjs` |
 | USB drives and SD cards as storage | C | M4 | CI-TESTED, partial | `tests/image/drives.sh`: a virtual drive is erased, partitioned, mounted, enlarged and pulled out; the system disk is refused. `tests/image/remote.sh`: SMB, NFS and SFTP. A real USB drive and SMART are UNVERIFIED |
@@ -71,7 +71,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | Infrared blaster | D | N/A | Not applicable | No infrared emitter |
 | Dock mode clock and screen saver | D | N/A | Not applicable | No screen |
 | Home-screen widgets | D | N/A | Not applicable | No phone home screen |
-| App PIN and biometrics | D | N/A | Not applicable | Covered by the dashboard login |
+| App PIN and biometrics | D | N/A | PC-TESTED | `api.py gate`; the dashboard's sign-in and permissions for each app |
 | Native phone app screens | D | M5 | Not applicable | No phone screen |
 | Permission disclosures, Play Protect | D | N/A | Not applicable | Android permissions do not exist here |
 | Translations | C | M5 | PC-TESTED | `flows.mjs`, `scripts/i18n-check.mjs`: English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese. Written without a native speaker's review. Less common error messages stay English |
@@ -114,10 +114,10 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | YTPTube | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
 | opencode | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
 | BrightBean Studio | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
-| Tokens for scripts | B | 0.4 | PC-TESTED | Rust tests: scopes, end date, no access to accounts and tokens |
+| Tokens for scripts | B | 0.4 | PC-TESTED | Rust tests: scopes, end date, never more than the owner, no access to accounts and tokens |
 | Protection against slow connections | B | 0.4 | PC-TESTED | `api.py slow`, Rust tests |
 | Your own containers | C | 0.6 | Not started | Planned for 0.6 |
-| Dashboard sign-in in front of app pages | C | 0.5 | Not started | Planned for 0.5, with users and permissions |
+| Dashboard sign-in in front of app pages | C | 0.5 | PC-TESTED | `api.py gate`: permission for each app, WebSocket connections, no session or made-up name reaches the app, closed without the dashboard |
 | Log of root steps | D | N/A | Not applicable |  |
 | Navidrome | B | 0.4 | PC-TESTED | `all-apps.sh`: install, sign in, backup, off and on |
 | HolyArrs | B | 0.4 | PC-TESTED | `all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off |
@@ -388,7 +388,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** openssh-server
 - **Hardware needs:** About 10 MB RAM
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** CI-TESTED, partial
+- **NuvoraOS status:** PC-TESTED
 
 ### Web terminal
 
@@ -850,7 +850,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** None
 - **Hardware needs:** None
 - **Class:** D (Hardware or Android dependent, not applicable)
-- **NuvoraOS status:** Not applicable
+- **NuvoraOS status:** PC-TESTED
 
 ### Native phone app screens
 
@@ -1494,7 +1494,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** C (Needs a native Linux implementation)
-- **NuvoraOS status:** Not started
+- **NuvoraOS status:** PC-TESTED
 
 ### Log of root steps
 

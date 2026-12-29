@@ -397,6 +397,9 @@ pub enum Request {
     /// Everybody who has an account in the dashboard, as unprivileged accounts of the system. Whoever
     /// is not in the list loses theirs; the files stay. Answers with the login name of each.
     People { people: Vec<Person> },
+    /// The newest checksum of the log of changes, kept where the dashboard cannot change it.
+    AuditMark { mark: AuditMark },
+    AuditMarks,
     /// Fails with the reason when a line is not an SSH key.
     SshCheck { keys: Vec<String> },
     /// Password for network drives. Empty: no access that way.
@@ -409,6 +412,13 @@ pub enum Request {
     PersonZip { uid: u32, path: String },
     /// After the reply, the connection carries raw terminal bytes. Without a person it is the administrator's.
     Terminal { cols: u16, rows: u16, #[serde(default)] uid: Option<u32> },
+}
+
+/// Entry of the log of changes, and the checksum over everything up to it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuditMark {
+    pub id: i64,
+    pub sum: String,
 }
 
 /// Numbers for people. Apps and deployments have others.

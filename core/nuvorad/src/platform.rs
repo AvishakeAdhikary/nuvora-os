@@ -4,7 +4,7 @@ use crate::{App, E, R, S, helper, not_found, ok};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::{Json, Router, routing::*};
+use axum::{Extension, Json, Router, routing::*};
 use common::proto::{Deployment, Request, Site};
 use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
@@ -253,11 +253,13 @@ async fn camera_media(State(app): S, Path((name, kind)): Path<(String, String)>)
     Ok(axum::response::Response::builder().header("content-type", mime).header("cache-control", "no-store").body(Body::from_stream(r.bytes_stream()))?)
 }
 
-async fn inbox(State(app): S) -> R {
+async fn inbox(State(app): S, Extension(w): crate::auth::Me) -> R {
+    // Who signs in from where is only for those who look after the accounts.
+    let all = w.is_some_and(|w| w.rights.level("users") > 0);
     let c = app.db.lock();
-    let mut s = c.prepare("SELECT id,time,kind,title,body,read FROM inbox ORDER BY id DESC LIMIT 100")?;
+    let mut s = c.prepare("SELECT id,time,kind,title,body,read FROM inbox WHERE ?1 OR kind<>'security' ORDER BY id DESC LIMIT 100")?;
     let v: Vec<Value> = s
-        .query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "time": r.get::<_, i64>(1)?, "kind": r.get::<_, String>(2)?, "title": r.get::<_, String>(3)?, "body": r.get::<_, String>(4)?, "read": r.get::<_, i64>(5)? == 1 })))?
+        .query_map([all], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "time": r.get::<_, i64>(1)?, "kind": r.get::<_, String>(2)?, "title": r.get::<_, String>(3)?, "body": r.get::<_, String>(4)?, "read": r.get::<_, i64>(5)? == 1 })))?
         .flatten()
         .collect();
     Ok(Json(json!(v)))

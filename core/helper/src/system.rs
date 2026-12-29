@@ -202,3 +202,22 @@ pub fn apply_tuning() -> Result<()> {
     }
     Ok(())
 }
+pub const MARKS: &str = "audit-marks.json";
+/// Only adds. The dashboard cannot take a mark back, and not push old ones out quickly either.
+pub fn audit_mark(mark: common::proto::AuditMark) -> Result<()> {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    if mark.id < 1 || mark.sum.len() != 64 || !mark.sum.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("this is not a checksum");
+    }
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|t| t.elapsed().as_secs() < 600) {
+        bail!("too early for the next one");
+    }
+    let mut all: Vec<common::proto::AuditMark> = util::load(MARKS);
+    all.push(mark);
+    let old = all.len().saturating_sub(1000);
+    all.drain(..old);
+    util::save(MARKS, &all)?;
+    *last = Some(std::time::Instant::now());
+    Ok(())
+}

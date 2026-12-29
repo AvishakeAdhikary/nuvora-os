@@ -21,6 +21,10 @@ use std::time::{Duration, Instant};
 
 const COOKIE: &str = "nuvora";
 const IDLE: i64 = 14 * 86400;
+/// Nobody stays signed in longer than this, however often they come back.
+const LONGEST: i64 = 90 * 86400;
+/// Sessions that one account can have at the same time.
+const SESSIONS: i64 = 20;
 
 /// The account behind a request.
 #[derive(Debug, Clone, PartialEq)]
@@ -116,7 +120,8 @@ impl Limits {
         let pause = if *n < free { 0 } else { (15u64 << (n - free).min(6)).min(most) };
         pause.checked_sub(t.elapsed().as_secs()).filter(|s| *s > 0)
     }
-    pub fn failed(&self, ip: IpAddr, name: &str) {
+    /// Tells how often in a row this happened for the name.
+    pub fn failed(&self, ip: IpAddr, name: &str) -> u32 {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         for key in [ip.to_string(), format!("@{name}")] {
             // Names that do not exist must not fill the memory.
@@ -125,6 +130,7 @@ impl Limits {
                 *e = (e.0 + 1, Instant::now());
             }
         }
+        m.get(&format!("@{name}")).map_or(0, |e| e.0)
     }
     pub fn clear(&self, ip: IpAddr, name: &str) {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -157,7 +163,7 @@ const SAFE: &str = "__Host-nuvora";
 pub const NEAR: &str = "x-nuvora-near";
 /// Cookies that prove who somebody is here.
 pub fn ours(name: &str) -> bool {
-    ["__Host-nuvora", COOKIE].iter().any(|n| name.eq_ignore_ascii_case(n))
+    [SAFE, COOKIE, crate::guard::BROWSER].iter().any(|n| name.eq_ignore_ascii_case(n))
 }
 fn cookie_name(h: &HeaderMap) -> &'static str {
     if h.contains_key(NEAR) { COOKIE } else { SAFE }
@@ -203,14 +209,14 @@ pub fn who(app: &App, h: &HeaderMap) -> Option<Who> {
     }
     let t = sha(cookie(h)?);
     let c = app.db.lock();
-    let (id, name, must_change, seen) = c
-        .query_row("SELECT u.id,u.name,u.must_change,s.seen FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=?1 AND u.disabled=0", [&t], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, i64>(3)?))
+    let (id, name, must_change, seen, created) = c
+        .query_row("SELECT u.id,u.name,u.must_change,s.seen,s.created FROM sessions s JOIN users u ON u.id=s.user WHERE s.token=?1 AND u.disabled=0", [&t], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, i64>(3)?, r.get::<_, i64>(4)?))
         })
         .optional()
         .ok()??;
     let age = now() - seen;
-    if age > IDLE {
+    if age > IDLE || now() - created > LONGEST {
         let _ = c.execute("DELETE FROM sessions WHERE token=?1", [&t]);
         return None;
     }
@@ -323,17 +329,23 @@ fn check_name(n: &str) -> Result<()> {
     }
     Ok(())
 }
-pub fn new_session(app: &App, user: i64, h: &HeaderMap, ip: IpAddr) -> Result<Response, E> {
+pub fn new_session(app: &Arc<App>, user: i64, h: &HeaderMap, ip: IpAddr) -> Result<Response, E> {
     let t = random_token();
     let agent: String = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
-    {
+    let browser = {
         let c = app.db.lock();
         c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?3,?4,?5)", params![sha(&t), user, now(), agent, ip.to_string()])?;
         crate::second::mark(&c, &sha(&t))?;
-    }
+        c.execute("DELETE FROM sessions WHERE user=?1 AND token<>?2 AND token NOT IN (SELECT token FROM sessions WHERE user=?1 ORDER BY seen DESC, created DESC LIMIT ?3)", params![user, sha(&t), SESSIONS])?;
+        crate::guard::signed_in(app, &c, user, h, ip)?
+    };
     let (name, secure) = (cookie_name(h), if h.contains_key(NEAR) { "" } else { "; Secure" });
-    let c = format!("{name}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", 90 * 86400);
-    Ok(([(header::SET_COOKIE, c)], Json(json!({ "ok": true }))).into_response())
+    let c = format!("{name}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={LONGEST}{secure}");
+    let mut r = Json(json!({ "ok": true })).into_response();
+    for c in [Some(c), browser].into_iter().flatten() {
+        r.headers_mut().append(header::SET_COOKIE, c.parse().map_err(anyhow::Error::from)?);
+    }
+    Ok(r)
 }
 
 async fn me(State(app): S, Extension(w): Me) -> R {
@@ -397,7 +409,8 @@ async fn login(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(mut b): Json
     limited(&app, ip, &b.name)?;
     let row: Option<(i64, String)> = app.db.lock().query_row("SELECT id,hash FROM users WHERE name=?1 AND disabled=0", [&b.name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     if !verify(b.password, row.as_ref().map(|r| r.1.clone())).await {
-        app.limits.failed(ip, &b.name);
+        let n = app.limits.failed(ip, &b.name);
+        crate::guard::failed(&app, &b.name, false, n, ip);
         return Err(E(StatusCode::UNAUTHORIZED, "Wrong user name or password.".into()));
     }
     app.limits.clear(ip, &b.name);
@@ -820,4 +833,5 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/tokens", post(add_token))
         .route("/tokens/{id}", delete(remove_token))
         .route("/audit", get(audit))
+        .route("/audit/check", get(crate::guard::check))
 }

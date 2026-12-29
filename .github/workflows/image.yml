@@ -37,6 +37,13 @@ jobs:
         run: |
           if [ -f dashboard/package.json ]; then cd dashboard && npm ci && npm run build
           else mkdir -p dashboard/dist && echo '<!doctype html><html><title>NuvoraOS</title></html>' > dashboard/dist/index.html; fi
+      - name: Known weaknesses in the parts from others
+        run: |
+          curl -fsSL --retry 3 -o /tmp/audit.tgz https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-aarch64-unknown-linux-gnu-v0.23.0.tgz
+          echo "00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8  /tmp/audit.tgz" | sha256sum -c
+          mkdir -p /tmp/audit && tar -xzf /tmp/audit.tgz -C /tmp/audit --strip-components=1
+          /tmp/audit/cargo-audit audit --file core/Cargo.lock
+          (cd dashboard && npm audit --audit-level=moderate)
       - name: Core (Debian 12, so it matches the image)
         run: |
           mkdir -p .cargo-cache out/bin
@@ -99,6 +106,7 @@ jobs:
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" machine
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" people
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" gate
+          python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" hardening
       - name: Install and test every app
         if: inputs.apps
         run: bash tests/container/all-apps.sh "http://$IP" /tmp/session

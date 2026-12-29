@@ -42,7 +42,7 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     // Users
     (R, "/accounts", See("users")), (W, "/accounts", Do("users")), (W, "/accounts/{id}", Do("users")),
     (W, "/groups", Do("users")), (W, "/groups/{id}", Do("users")),
-    (R, "/audit", See("users")),
+    (R, "/audit", See("users")), (R, "/audit/check", See("users")),
     // Everybody manages their own; the handlers check whose it is.
     (R, "/mine", Person), (W, "/second/start", Person), (W, "/second", Person), (W, "/second/codes", Person),
     (W, "/passkeys/start", Person), (W, "/passkeys", Person), (W, "/passkeys/{id}", Person),

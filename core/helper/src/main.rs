@@ -239,6 +239,8 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         HostSet { hostname, timezone } => done(system::set_host(hostname, timezone)),
         SshKeys { keys } => system::ssh_keys(keys),
         People { people } => people::set(people),
+        AuditMark { mark } => done(system::audit_mark(mark)),
+        AuditMarks => Ok(serde_json::to_value(util::load::<Vec<common::proto::AuditMark>>(system::MARKS))?),
         PersonPassword { uid, password } => people::password(uid, &password),
         PersonFiles { uid, to } => done(people::files(uid, to)),
         TuningSet { tuning } => done(system::set_tuning(tuning)),

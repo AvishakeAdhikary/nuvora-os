@@ -9,6 +9,7 @@ mod db;
 mod devices;
 mod files;
 mod gate;
+mod guard;
 mod jobs;
 mod llm;
 mod logs;
@@ -107,10 +108,13 @@ async fn headers(req: Request, next: Next) -> Response {
             h.insert(k, HeaderValue::from_static(v));
         }
     };
-    set(h, header::CONTENT_SECURITY_POLICY, "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+    set(h, header::CONTENT_SECURITY_POLICY, "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
     set(h, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(h, header::REFERRER_POLICY, "no-referrer");
     set(h, header::X_FRAME_OPTIONS, "DENY");
+    set(h, header::HeaderName::from_static("cross-origin-opener-policy"), "same-origin");
+    set(h, header::HeaderName::from_static("cross-origin-resource-policy"), "same-origin");
+    set(h, header::HeaderName::from_static("permissions-policy"), "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()");
     r
 }
 
@@ -249,6 +253,7 @@ async fn run() -> Result<()> {
     tokio::spawn(system::share(app.clone()));
     tokio::spawn(agent::listen(app.clone()));
     tokio::spawn(people::keep(app.clone()));
+    tokio::spawn(guard::keep(app.clone()));
     tls::refresh(&app, db::now())?;
     tokio::spawn(tls::keep(app.clone()));
     let [plain, secure, apps] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));

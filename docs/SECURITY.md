@@ -4,13 +4,21 @@
 
 | Area | Rule |
 |---|---|
-| Accounts | No default password. The first account needs a random code that is only on the card. Passwords are stored with Argon2id |
-| Sessions | Random tokens, stored hashed. The cookie is HttpOnly and SameSite. Changes need a request from the dashboard itself |
-| Guessing | Attempts are limited per address and per account |
+| Accounts | No default password. The first account needs a random code that is only on the card. Passwords are stored with Argon2id. What an account may do comes from its groups, down to single apps. Everything that is not allowed is refused: a test goes through every address of the API and fails if one has no permission |
+| Sessions | Random tokens, stored hashed. The cookie is HttpOnly, SameSite and only sent over HTTPS. A session ends after 14 days without use and after 90 days at the latest, and an account has at most 20. Changes need a request from the dashboard itself |
+| Encryption | The dashboard and its API answer only over HTTPS. Plain HTTP leads to the certificate and to HTTPS. The server makes its own certificate authority; its key never leaves the server and is stored encrypted. The authority is limited to `.local`, `.internal`, `.home.arpa`, the server's own name and private addresses, so it cannot be used to imitate other websites |
+| Second step | Passkeys, or codes from an authenticator app with one-time backup codes. Each code works once. A group can require it for its members |
+| Asking again | Accounts, erasing, updates, stored passwords and the terminal ask who you are if the last check is older than 15 minutes |
+| Sign-ins | A message for each new browser. The Users page shows all sessions and can end them |
+| Pages of apps | Syncthing and AdGuard Home open only after signing in to the dashboard, for accounts that may change them. Every app with a page can be set this way. The app never sees the session of the dashboard. If the dashboard does not run, these pages are closed |
+| Private files | Each account has its own user in the system and a folder that other accounts and apps cannot open. SSH keys and the network drive have their own keys and passwords. Links in a private folder are not followed |
+| Log of changes | Who changed what, from where. Each entry has a checksum that builds on the one before, and the root helper keeps a copy of the newest checksum every hour. Changed or missing entries become an alert |
+| Guessing | Attempts are limited per address and per account. The owner gets a message when an account sees many wrong passwords, or wrong codes after the right password |
 | Connections | One address gets at most 64 at a time, and an unfinished request is closed after 30 seconds, so a single device cannot keep others out. Many devices together still can |
-| Tokens | For scripts and assistants, stored hashed, with a purpose and an end date. A token can never manage accounts, tokens or stored passwords |
+| Tokens | For scripts and assistants, stored hashed, with a purpose and an end date. A token can never do more than its owner, and never manage accounts, tokens or stored passwords |
 | SSH | Keys only. No root login |
 | Firewall | Dashboard, SSH and app ports answer private networks only. An app's port opens when the app is on |
+| Parts from others | Every test run checks the Rust crates and dashboard packages against the lists of known weaknesses, and fails if one has any |
 | Core | The web service runs without rights. A small root helper accepts a fixed list of typed requests from it, never a command |
 | Apps | One account each, a read-only system, a memory limit, no new rights and a system-call filter. Images and archives are pinned by SHA-256 |
 | Updates | Only files whose SHA-256 GitHub lists, over HTTPS, with a release of this project's repository; for this board only, never older than the running version, and read back after writing |
@@ -20,7 +28,7 @@
 | Remote drives | Passwords are stored encrypted, are on no command line, and are never sent to a server they were not made for. SMB is encrypted unless you allow otherwise. An SFTP server has to show the identity you confirmed. Nothing on a remote drive can run as a program here. The SFTP program runs as a user without rights |
 | Disk memory | Encrypted with a random key for each start |
 | Text screen and OLED | No rights of their own. The menu needs a sign-in and signs out after five minutes. The setup code is shown until the first account exists, because whoever sees the screen has the board |
-| Terminal | Off by default. Asks for the password every time |
+| Terminal | Off by default. Owners get the administrator's command line, others with this permission their own account without rights, in a sandbox |
 
 ## What it does not protect against
 
@@ -32,7 +40,13 @@
 - **Someone holding a backup.** Backups contain passwords in plain text, because they must work on another board. Only root can read them on the server. Protect the drive they are on.
 - **A backup from someone else.** Restoring trusts what is in it. Restore only your own.
 - **Home Assistant.** It manages containers, so it runs as root without the sandbox of the other apps, and so do the apps you install in it. Install only what you trust.
-- **Plain HTTP on your own network.** `http://nuvora.local` is not encrypted. Someone on the same network could read your password. Use the internal certificate on the Sites page or Tailscale if you do not trust the network.
+- **The first visit without the certificate.** Until you install it, the browser cannot tell your server from another one. Compare the fingerprint with the one on the screen of the server.
+- **Tokens over plain HTTP.** Programs may only use this if you allow it on the Security page. Anyone on the network can then read the token.
+- **Apps without the dashboard's sign-in.** Their pages use plain HTTP and their own login, unless you switch the sign-in on or use the Sites page. Phone and TV apps cannot pass the sign-in.
+- **Administrators.** Owners of the server can read private files, because they control the system.
+- **Somebody who becomes root.** They can change the log of changes together with its copy.
+- **Going back to version 0.4.** It does not know second steps, switched-off accounts, groups or the sign-in for app pages. Accounts that are not in the Owner group can only look there. Everything applies again after the next update.
+- **A wrong clock.** The board has no battery for its clock. Codes from an app work only once it has the time from the internet. Passkeys and backup codes do not need it.
 - **Apps before you set them up.** Jellyfin, Immich, Home Assistant, Audiobookshelf and n8n get their owner account while they are installed. A few others let the first visitor create it and say so on their page. Open those right after installing.
 - **NFS.** It has no password and no encryption. Use it only in a network you trust.
 - **The other computer of a remote drive.** Whoever controls it can read and change what you keep there. With SFTP, every account and system service on this server can use the folder; apps only see it if you show it in the media library.
@@ -42,9 +56,13 @@
 
 ## Review before release
 
-Checked by automated tests: unreleased, altered, older and wrong-board updates are refused; ZIP and path tricks cannot leave the file area; Caddy configuration cannot be injected; container images cannot write outside their folder through links; a read-only account cannot change or read administrative data; an assistant token cannot use the rest of the API; deleted sessions and tokens stop working at once; camera addresses cannot start programs and never show their passwords.
+Checked by automated tests: unreleased, altered, older and wrong-board updates are refused; ZIP and path tricks cannot leave the file area; Caddy configuration cannot be injected; container images cannot write outside their folder through links; each group is tried against every address; replayed codes, guessing, stolen sessions and requests from other sites are refused; private files stay private, also through links; an app behind the sign-in gets neither the session nor a made-up name; an assistant token cannot use the rest of the API; deleted sessions and tokens stop working at once; camera addresses cannot start programs and never show their passwords.
 
 Not done: an outside review and a test from the internet side.
+
+## Losing your second step
+
+Use a backup code. If those are gone too, an owner can take the second step away on the Users page. If you are the only owner, make a new setup code with the card in another computer, as described in [TROUBLESHOOTING](TROUBLESHOOTING.md). Private files are not part of the app backups, so copy important ones somewhere else.
 
 ## Reporting a weakness
 

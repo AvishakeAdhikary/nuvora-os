@@ -185,7 +185,8 @@ async fn login_code(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(b): Jso
         try_code(&c, user, &b.code, now())?
     };
     if !good {
-        app.limits.failed(ip, &key);
+        let n = app.limits.failed(ip, &key);
+        crate::guard::failed(&app, &name, true, n, ip);
         let id = if tries < 4 { app.steps.put(Step::Code { user, name, tries: tries + 1 }) } else { String::new() };
         return Err(E(StatusCode::UNAUTHORIZED, json!({ "error": "This code is not right.", "code": id }).to_string()));
     }

@@ -9,5 +9,5 @@ common.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 libc.workspace = true
-ratatui = { version = "0.29", default-features = false, features = ["crossterm"] }
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
