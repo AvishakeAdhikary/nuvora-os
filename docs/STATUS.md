@@ -1,10 +1,10 @@
 # Status
 
-Version 0.4.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
+Version 0.5.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 52590307817](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52590307817), commit cde1d40, 1,362 checks passed and none failed. It covers all 38 apps of 0.4.0, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+Evidence for CI-TESTED: [run 52620378061](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52620378061), commit 296b46e, 1,434 checks passed and none failed. It covers all 38 apps, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -71,13 +71,13 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 
 | Part | State | Notes |
 |---|---|---|
-| Groups and permissions | PC-TESTED | Rust tests try each group against every address |
-| HTTPS with an own certificate | PC-TESTED | `api.py basic` checks it on both ports. Installing it was not tried on real phones |
+| Groups and permissions | CI-TESTED | Rust tests try each group against every address |
+| HTTPS with an own certificate | CI-TESTED | `api.py basic` checks it on both ports. Installing it was not tried on real phones |
 | Passkeys | PC-TESTED | With the virtual passkey of a browser. No real phone or security key was used |
-| Codes from an app, backup codes | PC-TESTED | Against the examples of the standard; replayed codes are refused |
-| Private files, SSH, terminal for each person | PC-TESTED | `api.py people` |
-| Sign-in in front of app pages | PC-TESTED | `api.py gate` |
-| Sign-in messages, limits, log that shows changes | PC-TESTED | `api.py hardening` |
+| Codes from an app, backup codes | CI-TESTED | Against the examples of the standard; replayed codes are refused |
+| Private files, SSH, terminal for each person | CI-TESTED | `api.py people` |
+| Sign-in in front of app pages | CI-TESTED | `api.py gate` |
+| Sign-in messages, limits, log that shows changes | CI-TESTED | `api.py hardening` |
 | Outside security review | Not done | |
 
 ## Drives, memory and screens

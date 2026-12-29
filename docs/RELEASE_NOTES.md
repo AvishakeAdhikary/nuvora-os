@@ -18,6 +18,11 @@
 - Important changes ask again who you are if your last check is older than 15 minutes.
 - The log of changes shows when somebody altered it.
 
+**Fixed**
+
+- On the very first start, the system could lose its data partition while it was growing to fill the card. **Write new cards with 0.5.0, not with 0.4.0.**
+- Start messages no longer disturb the text screen.
+
 **Good to know**
 
 - Passkeys need a name such as `nuvora.local`. Over an IP address, use your password and a code.
