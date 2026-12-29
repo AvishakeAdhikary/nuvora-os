@@ -38,11 +38,20 @@ The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fai
 
 ## Core
 
-- `nuvorad` runs as user `nuvora` with no capabilities. It serves the API and dashboard on port 80, using a socket passed by systemd.
+- `nuvorad` runs as user `nuvora` with no capabilities. It serves the API and dashboard over HTTPS, using sockets passed by systemd. Port 80 leads to the certificate and to HTTPS.
 - `nuvora-helper` runs as root and listens on a Unix socket that only `nuvora` can open. It accepts a fixed set of typed requests. It never runs a shell command supplied by a client.
 - Accounts use Argon2id. Session tokens are stored hashed. State-changing requests need a same-origin check.
 - State is one SQLite database in `/data/nuvora`.
 - Stored passwords are sealed with a main key in `/data/nuvora/vault.json`. That key is kept twice: locked with the board's serial number and with the recovery key. The helper unlocks it at start and hands `nuvorad` a copy in memory (`/run/nuvora/key`).
+
+## People
+
+- **Rights.** Groups give each area (apps, files, network and so on) the level "see" or "change", and single apps on top. `rights.rs` holds one table with the permission of every API address. An address that is missing there is refused, and a test fails.
+- **Accounts in the system.** Each account of the dashboard is also a user in the system, numbered from 3000. Numbers are never given out twice, because files may still carry them. `nuvorad` sends the helper the whole list, and the helper makes the system match it. Private files are in `/data/people/<number>/files`.
+- **Walking through folders.** `nuvorad` opens each part of a path by itself and never follows a link, so a private folder cannot lead it to files of the server.
+- **App pages.** For an app behind the sign-in, the firewall redirects its port to `nuvorad` on 8444, which finds out from the kernel which port was meant. It checks session and rights on every request, takes its own cookies and made-up names out, and passes the rest on, WebSocket connections included. Other programs on the machine reach the app directly.
+- **Log of changes.** The checksum of each entry includes the one before. The helper writes down the newest every hour in a file that `nuvorad` can read but not change.
+- **Older versions.** The database only gets new tables and columns that 0.4 ignores, so going back keeps working.
 
 ## Drives and memory
 
@@ -97,7 +106,7 @@ Web deployments use the same sandbox. Each has its own account (`deploy00` to `d
 
 ## Ports
 
-`nuvorad` owns port 80. Caddy, when installed, uses 443 and 8080, and `nuvorad` redirects a known host name on port 80 to HTTPS.
+`nuvorad` owns the ports 80, 8443 and 8444, and the firewall sends 443 to 8443. Caddy, when installed, uses 443 and 8080, and `nuvorad` redirects a known host name on port 80 to HTTPS.
 
 ## Security defaults
 
