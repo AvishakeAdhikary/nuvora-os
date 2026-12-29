@@ -1314,5 +1314,6 @@
 "When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from.": "開啟後，HolyArrs 絕不會連線到作者。標題和圖片則需要您自己在各來源服務的金鑰。",
 "Streams your music collection to a browser or any Subsonic app on your phone.": "將您的音樂收藏串流到瀏覽器或手機上的任何 Subsonic 應用程式。",
 "Pictures and texts about artists from the internet": "來自網際網路的藝人圖片和文字",
-"Asks Last.fm, Deezer and similar services about the artists in your collection.": "向 Last.fm、Deezer 和類似服務查詢您收藏中的藝人。"
+"Asks Last.fm, Deezer and similar services about the artists in your collection.": "向 Last.fm、Deezer 和類似服務查詢您收藏中的藝人。",
+"Still practising new words, so it hears them better in a few minutes.": "仍在練習新的喚醒詞，幾分鐘後會聽得更準。"
 }

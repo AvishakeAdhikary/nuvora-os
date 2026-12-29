@@ -1314,5 +1314,6 @@
 "When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from.": "Если включено, HolyArrs никогда не обращается к автору. Тогда для названий и изображений нужны ваши собственные ключи к сервисам, откуда они берутся.",
 "Streams your music collection to a browser or any Subsonic app on your phone.": "Воспроизводит вашу музыкальную коллекцию в браузере или в любом приложении Subsonic на телефоне.",
 "Pictures and texts about artists from the internet": "Изображения и тексты об исполнителях из интернета",
-"Asks Last.fm, Deezer and similar services about the artists in your collection.": "Запрашивает у Last.fm, Deezer и подобных сервисов сведения об исполнителях из вашей коллекции."
+"Asks Last.fm, Deezer and similar services about the artists in your collection.": "Запрашивает у Last.fm, Deezer и подобных сервисов сведения об исполнителях из вашей коллекции.",
+"Still practising new words, so it hears them better in a few minutes.": "Ещё тренирует новые слова: через несколько минут будет слышать их лучше."
 }

@@ -16,8 +16,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const MOST: usize = 8;
 /// Fewer sounds than this are heard everywhere.
 const LEAST: usize = 5;
+/// How often the voices check what was learned, at most.
+const ROUNDS: usize = 4;
 /// How many times the owner can say each word for it.
 const OWN: usize = 12;
+
+/// Returns the sound of every voice that fits the letters of a word.
+type Say<'a> = &'a (dyn Fn(&str) -> Vec<(u32, Vec<f32>)> + Sync);
 
 /// The words of the settings, separated by commas.
 pub fn list(words: &str) -> Vec<String> {
@@ -48,13 +53,18 @@ impl Lessons {
         Lessons { file, book: wake.join("en.phone"), all: Mutex::new(all), changes: AtomicU64::new(0) }
     }
     fn change(&self, word: &str, part: &str, f: impl FnOnce(&mut Vec<Value>)) -> Result<()> {
+        self.note(word, part, f)?;
+        self.changes.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+    /// Remember something that the listener does not need to know.
+    fn note(&self, word: &str, part: &str, f: impl FnOnce(&mut Vec<Value>)) -> Result<()> {
         let mut all = self.all.lock().unwrap_or_else(|e| e.into_inner());
         let v = &mut all[word.to_lowercase()][part];
         if !v.is_array() {
             *v = json!([]);
         }
         f(v.as_array_mut().unwrap());
-        self.changes.fetch_add(1, Ordering::Relaxed);
         let new = self.file.with_extension("new");
         std::fs::write(&new, all.to_string())?;
         Ok(std::fs::rename(new, &self.file)?)
@@ -66,8 +76,8 @@ impl Lessons {
     pub fn taught(&self, words: &str) -> Value {
         json!(list(words).iter().map(|w| json!({ "word": w, "own": self.get(w)["own"].as_array().map_or(0, Vec::len) })).collect::<Vec<_>>())
     }
-    /// Let the voices say a word that is new. `say` returns the sound of every voice that fits its letters.
-    fn learn(&self, word: &str, reader: &Reader, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>) -> Result<()> {
+    /// Let the voices say a word that is new.
+    fn learn(&self, word: &str, reader: &Reader, say: Say) -> Result<()> {
         if self.get(word)["voices"].is_array() {
             return Ok(());
         }
@@ -82,28 +92,56 @@ impl Lessons {
         }
         self.change(word, "voices", |v| *v = set.into_iter().map(Value::from).collect())
     }
+    fn practised(&self, word: &str) -> bool {
+        self.get(word)["practised"].is_array()
+    }
+    /// The voices sound a little different each time, and an unlucky first time would stay for good. So they
+    /// say the word again, and whatever is not recognised is learned as well. Takes a while, but only once.
+    fn practise(&self, word: &str, reader: &Reader, places: &Places, say: Say) -> Result<()> {
+        let known = self.get(word);
+        let mut set: BTreeSet<String> = sounds(&known["voices"]).map(str::to_owned).collect();
+        let had = set.len();
+        for _ in 0..ROUNDS {
+            let ears = places.spotter(&lines(set.iter(), "", 0))?;
+            let mut missed = 0;
+            for (rate, pcm) in say(word) {
+                if ears.find(rate, &pcm)?.is_empty() {
+                    missed += 1;
+                    // Only as it was said. Slower and faster copies raised the number of false alarms.
+                    set.extend(Some(reader.sounds(rate, &pcm)).filter(|s| s.split(' ').count() >= LEAST));
+                }
+            }
+            if missed == 0 {
+                break;
+            }
+        }
+        if set.len() > had {
+            self.change(word, "voices", |v| *v = set.into_iter().map(Value::from).collect())?;
+        }
+        self.note(word, "practised", |_| ())
+    }
     /// One line for each way to say a word. The first number pushes the model towards the word, the second is how sure it has to be.
     fn keywords(&self, words: &[String], level: &str) -> String {
-        let (push, sure) = match level {
-            "strict" => (1.0, 0.35),
-            "easy" => (2.0, 0.15),
-            _ => (1.25, 0.3),
-        };
         let mut seen = BTreeSet::new();
         let mut out = String::new();
         for (n, w) in words.iter().enumerate() {
             let k = self.get(w);
-            for s in sounds(&k["own"]).chain(sounds(&k["voices"])) {
-                if seen.insert(s.to_owned()) {
-                    out += &format!("{s} :{push} #{sure} @{n}\n");
-                }
-            }
+            out += &lines(sounds(&k["own"]).chain(sounds(&k["voices"])).filter(|s| seen.insert(s.to_string())), level, n);
         }
         out
     }
     pub fn forget(&self, word: &str) -> Result<()> {
         self.change(word, "own", Vec::clear)
     }
+}
+/// What the model reads: sounds, how much it leans towards them, how sure it has to be, and which word it is.
+fn lines<S: std::fmt::Display>(sounds: impl Iterator<Item = S>, level: &str, n: usize) -> String {
+    let (push, sure) = match level {
+        "strict" => (1.0, 0.35),
+        "easy" => (2.0, 0.15),
+        _ => (1.25, 0.3),
+    };
+    sounds.map(|s| format!("{s} :{push} #{sure} @{n}\n")).collect()
 }
 /// How the book says a phrase of English words is spoken. Empty when it does not know them all.
 fn spelled(phrase: &str, book: &str) -> Vec<String> {
@@ -134,7 +172,7 @@ pub struct Wish {
     pub level: String,
 }
 /// Runs for as long as the service. `state` tells the dashboard what is going on.
-pub fn run(places: Arc<Places>, wish: &Wish, state: Arc<Mutex<Value>>, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>) {
+pub fn run(places: Arc<Places>, wish: &Wish, state: Arc<Mutex<Value>>, say: Say) {
     let set = |k: &str, v: Value| state.lock().unwrap_or_else(|e| e.into_inner())[k] = v;
     let words = list(&wish.words);
     if words.len() > MOST {
@@ -152,13 +190,29 @@ pub fn run(places: Arc<Places>, wish: &Wish, state: Arc<Mutex<Value>>, say: &dyn
         Err(e) => wrong.push(format!("{e:#}")),
     }
     set("error", if wrong.is_empty() { Value::Null } else { json!(wrong.join(" ")) });
+    std::thread::scope(|t| {
+        t.spawn(|| {
+            // It listens already, and gets better meanwhile.
+            for w in words.iter().filter(|w| !places.lessons.practised(w) && places.lessons.get(w)["voices"].is_array()) {
+                set("practising", json!(w));
+                let r = Reader::open(&places.lib, &places.wake).and_then(|r| places.lessons.practise(w, &r, &places, say));
+                if let Err(e) = r {
+                    eprintln!("practising a wake word: {e:#}");
+                }
+            }
+            set("practising", Value::Null);
+        });
+        listen(&places, &words, &wish.level, wrong.is_empty(), &set);
+    });
+}
+fn listen(places: &Places, words: &[String], level: &str, fine: bool, set: &dyn Fn(&str, Value)) {
     loop {
         let version = places.lessons.changes.load(Ordering::Relaxed);
-        let ears = match places.spotter(&places.lessons.keywords(&words, &wish.level)) {
+        let ears = match places.spotter(&places.lessons.keywords(words, level)) {
             Ok(e) => e,
             Err(e) => {
                 eprintln!("own wake words: {e:#}");
-                if wrong.is_empty() {
+                if fine {
                     set("error", json!(format!("{e:#}")));
                 }
                 return;
@@ -277,16 +331,21 @@ pub fn check(places: &Places) -> Result<()> {
     Ok(())
 }
 /// For tests: every word in some recordings.
-pub fn spot(places: &Places, words: &str, level: &str, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>, files: &[&String]) -> Result<()> {
+pub fn spot(places: &Places, words: &str, level: &str, say: Say, files: &[&String]) -> Result<()> {
     let (words, r) = (list(words), Reader::open(&places.lib, &places.wake)?);
     for w in &words {
         places.lessons.learn(w, &r, say)?;
+        if !places.lessons.practised(w) {
+            places.lessons.practise(w, &r, places, say)?;
+        }
     }
     let ears = places.spotter(&places.lessons.keywords(&words, level))?;
     for f in files {
         let (rate, pcm) = crate::wyoming::read_wav(&std::fs::read(f)?)?;
         let heard: Vec<_> = ears.find(rate, &pcm)?.iter().filter_map(|n| words.get(n.parse::<usize>().ok()?).cloned()).collect();
-        println!("{}", json!({ "file": f, "heard": heard, "runs": places.status() }));
+        // What the model takes a short recording for, to see why a word was missed.
+        let sounds = (pcm.len() < rate as usize * 10).then(|| r.sounds(rate, &pcm));
+        println!("{}", json!({ "file": f, "heard": heard, "sounds": sounds, "runs": places.status() }));
     }
     Ok(())
 }

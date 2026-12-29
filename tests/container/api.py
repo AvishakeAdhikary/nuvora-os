@@ -1111,7 +1111,12 @@ def wake_words():
     end = time.time() + 180
     while time.time() < end and not st().get("listening"):
         time.sleep(2)
-    w = st(); ok("wake: listening", w.get("listening") and [x["word"] for x in w["words"]] == ["Hey Nuvora", "Okay computer", "শোনো বন্ধু"], w)
+    # It listens already, while the voices still practise the new words.
+    t0 = time.time()
+    while time.time() - t0 < 400 and st().get("practising"):
+        time.sleep(2)
+    print(f"INFO  wake: practised for {time.time() - t0:.0f} s")
+    w = st(); ok("wake: listening", w.get("practising") is None and w.get("listening") and [x["word"] for x in w["words"]] == ["Hey Nuvora", "Okay computer", "শোনো বন্ধু"], w)
     spoken("What time is it?", "ask"); spoken("Okay Nabu.", "nabu"); spoken("The weather is nice, and we will have dinner at the table.", "other")
     said = play_and_listen(["nabu", "ask"], 12)
     ok("wake: the built-in word is off", not re.search(TIME, said.lower()), said)
@@ -1139,12 +1144,13 @@ def chinese():
     import re
     virtual_devices()
     ok("speaker: change to Chinese", voice_settings(language="zh"))
-    spoken("Okay Nabu.", "nabu")
-    log = []
-    for text in ("现在几点了？", "现在几点", "现在是几点钟？", "几点了？"):
-        spoken(text, "ask", "xiao_ya"); log.append(play_and_listen(["nabu", "ask"]))
+    log, t0 = [], int(time.time())
+    for text in ("现在几点了？", "现在几点", "现在是几点钟？", "现在几点了？"):
+        # Said anew each time. One bad recording would spoil every try.
+        spoken("Okay Nabu.", "nabu"); spoken(text, "ask", "xiao_ya"); log.append(play_and_listen(["nabu", "ask"]))
         if re.search(r"点|點|\d", log[-1]): break
-    ok("speaker: question and spoken answer in Chinese", re.search(r"点|點|\d", log[-1]), log)
+    # "我." is what silence is taken for: then the wake word was not heard. What was recognised how is in the service's log.
+    ok("speaker: question and spoken answer in Chinese", re.search(r"点|點|\d", log[-1]), (log, sh(f"journalctl -u 'nuvora-app-voice-*' -o cat --no-pager --since @{t0} | grep -v 'not on the NPU' | tail -n 20")[-900:]))
     voice_settings(language="en")
 
 def npu_stand_in():
