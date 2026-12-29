@@ -2,7 +2,7 @@
 
 **New**
 
-- **Your own wake words.** Type up to eight on the Home automation page, in English, Hindi or Bengali. "Teach my voice" makes a word much more reliable. The built-in wake word can be turned off.
+- **Your own wake words.** Type up to eight on the Home automation page, in English, Hindi or Bengali. They will not be heard every time, so use "Teach my voice" for each word. The built-in wake word can be turned off.
 - **An optional agent** for voice and chat, off by default. It works with the local model or any service that has the OpenAI or Anthropic protocol. It can use Home Assistant, search the web, read pages, use other tool servers (MCP) and follow commands you write yourself. While it is off, Home Assistant's own assistant answers as before. One switch changes between them.
 - **Private web search**, a new app. It gives the agent a search engine without a key.
 - **More work for the NPU:** voices, Hindi and Bengali speech recognition, and your own wake words now have models for it.
@@ -15,6 +15,7 @@
 **Fixed**
 
 - The Chinese voice could not start in 0.2.2.
+- Choosing another built-in wake word had no effect once the voice assistant had run.
 
 **Good to know**
 

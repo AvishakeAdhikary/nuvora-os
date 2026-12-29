@@ -106,12 +106,15 @@ const controls = async () => {
     await p.getByRole("tab", { name: "Kernel" }).click(); await p.getByText("vm.swappiness").waitFor();
   });
   await p.goto(BASE + "/ai"); await p.getByRole("tab", { name: "Agent" }).click();
-  await step("agent: a command is saved, tried and removed", async () => {
-    const own = p.locator("section").filter({ has: p.getByRole("heading", { name: "Your commands" }) });
-    await own.getByRole("button", { name: "Add a command" }).click(); await own.locator("textarea").last().fill("flow test {word}"); await own.locator("fieldset, li").last().locator("select").selectOption("say");
-    await own.locator("fieldset, li").last().locator("input").first().fill("Heard {word}"); await own.getByRole("button", { name: "Save" }).click(); await p.locator(".toasts .good").first().waitFor();
-    await own.getByLabel("Sentence to try").fill("flow test banana"); await own.getByRole("button", { name: "Try" }).click(); await own.getByText("Heard banana").waitFor();
-    await own.getByRole("button", { name: "Remove" }).last().click(); await own.getByRole("button", { name: "Save" }).click();
+  const on = p.getByLabel(/The agent answers|own assistant answers/);
+  await step("agent: turn on, save a command, try it, turn off", async () => {
+    await on.waitFor(); const was = await on.isChecked(); if (!was) { await on.click({ force: true }); await p.getByText("The agent answers").waitFor({ timeout: 90000 }); }
+    const own = p.locator("section").filter({ has: p.getByRole("heading", { name: "Your commands" }) }), last = own.locator("fieldset").last();
+    await own.getByRole("button", { name: "Add a command" }).click(); await last.getByLabel("When I say").fill("flow test {word}"); await last.getByLabel("What to do").fill("Heard {word}");
+    await own.getByRole("button", { name: "Save" }).click(); await p.locator(".toasts").getByText("Saved").first().waitFor();
+    await own.getByLabel("Sentence to try").fill("flow test banana"); await own.getByRole("button", { name: "Try", exact: true }).click(); await own.getByText("Heard banana").waitFor();
+    await last.getByRole("button", { name: "Remove" }).click(); await own.getByRole("button", { name: "Save" }).click();
+    if (!was) { await p.waitForTimeout(500); await on.click({ force: true }); await p.getByText("Home Assistant's own assistant answers").waitFor({ timeout: 90000 }); }
   });
 };
 const setup = async () => {

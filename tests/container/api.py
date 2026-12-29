@@ -631,7 +631,7 @@ def agent():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
         c.connect((HOST, 80)); me = f"http://{c.getsockname()[0]}:{fake.port}"
     old = call("GET", "/api/agent")[1]["settings"]
-    base = {**old, "servers": [], "commands": [], "prompt": "", "search": {"kind": "", "url": "", "key": ""}}
+    base = {**old, "on": False, "servers": [], "commands": [], "prompt": "", "search": {"kind": "", "url": "", "key": ""}}
     put = lambda **k: call("PUT", "/api/agent", {**base, **k})
     def engine():
         t = sh("cat $(find /data/apps/homeassistant -name assist_pipeline.pipelines -path '*.storage*' | head -1)")
@@ -677,7 +677,7 @@ def agent():
         ok("agent: runs a Home Assistant action", r["steps"][0]["ok"], r)
         r = chat('use home_automation {"id": "agent_test", "alias": "Agent test", "triggers": [{"trigger": "sun", "event": "sunset"}], "actions": [{"action": "persistent_notification.create", "data": {"message": "x"}}]} then use home_find {"query": "agent_test"}', "Two", "home")
         ok("agent: makes an automation", r["steps"][0]["ok"] and "automation.agent_test" in r["text"], r)
-        ok("agent: gets the tools Home Assistant offers assistants", any(n.startswith("Hass") or n == "GetLiveContext" or n == "GetDateTime" for n in names), names)
+        ok("agent: gets the tools Home Assistant offers assistants", any("HassTurnOn" in n for n in names), names)
     # The switch: Home Assistant is told who answers, and told again when it goes back.
     before = engine()
     cmds = [{"phrases": ["good night {who}"], "kind": "say", "text": "Sleep well, {who}."}, {"phrases": ["{x}"], "kind": "say", "text": "x"}]
@@ -686,6 +686,8 @@ def agent():
     if "job" in r[1]: job("agent: turn on", r, 300)
     else: ok("agent: turn on", r[0] == 200, r[1])
     if app("voice")["installed"] and app("homeassistant")["installed"]:
+        end = time.time() + 40  # Home Assistant writes its files a little later
+        while time.time() < end and engine() in (before, None): time.sleep(2)
         ok("agent: Home Assistant uses it", engine() not in (before, None), (before, engine()))
     r = wyoming(10301, "transcript", {"text": "Good night, Anna.", "language": "en"})
     ok("agent: a command of the owner answers by itself", r["type"] == "handled" and r["data"]["text"] == "Sleep well, anna.", r)
@@ -696,6 +698,8 @@ def agent():
     r = call("GET", "/api/agent/runs")[1]; ok("agent: latest answers", r and r[0]["from"] == "voice", r[:1])
     r = put(on=False)
     if "job" in r[1]: job("agent: turn off", r, 300)
+    end = time.time() + 40
+    while time.time() < end and engine() != before: time.sleep(2)
     ok("agent: Home Assistant's own assistant is back", engine() == before, (before, engine()))
     ok("agent: off again, it does not answer", wyoming(10301, "transcript", {"text": "Good night, Anna.", "language": "en"})["type"] == "not-handled")
     ok("agent: every request was as the services want it", not [x for x in fake.bad if "max_completion_tokens" not in x], fake.bad)
@@ -708,6 +712,8 @@ def advanced():
         if not j["running"]:
             continue
         n = f"devices: {j['app']} {j['key']}"
+        if j["on"] is None and j["key"] in ("engine_indic", "engine_wake"):
+            print(f"INFO  {n}: not used yet, so there is nothing to say"); continue
         ok(f"{n} says where it runs", j["on"] in ("npu", "gpu", "cpu", "video"), j)
         for bad in j["blocked"]:
             ok(f"{n} on {bad} is refused with the reason", call("PUT", "/api/devices", {"app": j["app"], "key": j["key"], "value": bad})[1].get("error") == j["blocked"][bad], j["blocked"])
@@ -813,9 +819,9 @@ def smart_speaker():
 VOICE = "R=$(ls -d /data/apps/voice/releases/*/ | tail -1); V=\"/usr/lib/nuvora/nuvora-voice\"; L=$R/sherpa/lib/libsherpa-onnx-c-api.so; "
 def spoken(text, file, voice="ryan"):
     sh(VOICE + f"$V say --lib $L --voices $R/voices --voice {voice} --text {shlex.quote(text)} --out /run/{file}.wav")
-def play_and_listen(files, seconds=16, language=""):
+def play_and_listen(files, seconds=16, language="", pause=1.2):
     """Plays recordings into the virtual microphone and returns what the virtual speaker said, as text."""
-    plays = "; sleep 1.2; ".join(f"pw-play --target micin /run/{f}.wav" for f in files)
+    plays = f"; sleep {pause}; ".join(f"pw-play --target micin /run/{f}.wav" for f in files)
     sh(PA + f"bash -c 'timeout {seconds} pw-record --target spk -P stream.capture.sink=true --channels 1 --rate 16000 --format s16 /run/answer.wav & sleep 1; {plays}; wait'")
     own = f"--indic $R/indic --language {language}" if language in ("hi", "bn") else ""
     return json.loads(sh(VOICE + f"$V hear --lib $L {own} --cpu-model $R/cpu/model.int8.onnx --in /run/answer.wav").strip().split("\n")[-1] or "{}").get("text", "")
@@ -848,9 +854,9 @@ def wake_words():
     ok("wake: the built-in word is off", not re.search(TIME, said.lower()), said)
     before = st()["last"]; said = play_and_listen(["other"], 9); ok("wake: ordinary speech does not wake it", st()["last"] == before, (said, st()["last"]))
     for word, voice, text in (("Hey Nuvora", "kristin", "Hey Nuvora."), ("শোনো বন্ধু", "bangla_1", "শোনো বন্ধু")):
-        spoken(text, "own", voice)
         for n in range(4):
-            said = play_and_listen(["own", "ask"])
+            # Said anew each time, as a person would, and the question after the sound that asks for it.
+            spoken(text, "own", voice); said = play_and_listen(["own", "ask"], 18, pause=2.5)
             if re.search(TIME, said.lower()): break
         ok(f"wake: {word}, question and spoken answer (try {n + 1})", re.search(TIME, said.lower()) and (st()["last"] or {}).get("word") == word, (said, st(), sh("journalctl -u 'nuvora-app-voice-*' -o cat --no-pager -n 25")[-1200:]))
     # Teaching: the button is pressed, then the word is said.
@@ -860,7 +866,7 @@ def wake_words():
     r = call("POST", "/api/voice/wake/teach", {"word": "Hey Nuvora"}, timeout=60); p.wait()
     own = lambda: next(x["own"] for x in st()["words"] if x["word"] == "Hey Nuvora")
     ok("wake: teach your own voice", r[0] == 200 and own() == 1, r[1])
-    ok("wake: only sounds are kept, no recording", "RIFF" not in sh("cat /data/apps/voice/data/wake.json") and "Hey Nuvora" in sh("cat /data/apps/voice/data/wake.json"))
+    ok("wake: only sounds are kept, no recording", "RIFF" not in sh("cat /data/apps/voice/data/wake.json") and "hey nuvora" in sh("cat /data/apps/voice/data/wake.json"))
     ok("wake: forget it", call("POST", "/api/voice/wake/forget", {"word": "Hey Nuvora"})[0] == 200 and own() == 0)
     ok("wake: back to the built-in word", voice_settings(wake="okay_nabu", wake_words="", language="en"))
     ok("wake: no own words left", st()["words"] == [] and not st().get("listening"), st())
@@ -891,6 +897,9 @@ def npu_stand_in():
             while time.time() < end and not call("GET", "/api/voice/wake")[1].get("listening"): time.sleep(2)
             d = {j["key"]: j for j in call("GET", "/api/devices")[1]["jobs"] if j["app"] == "voice"}
             for k in ("engine_voice", "engine_wake") + (("engine_indic",) if lang == "hi" else ()):
+                if k == "engine_wake" and "DSHERPA_ONNX_ENABLE_RKNN" in (d[k]["why"] or ""):
+                    # The library for PCs has no NPU support for wake words. The one for the board has.
+                    ok(f"npu {lang}: {k} falls back, this library cannot use the NPU for it", d[k]["on"] == "cpu"); continue
                 ok(f"npu {lang}: {k} runs there", d[k]["on"] == "npu", (d[k]["on"], d[k]["why"], sh("journalctl -u nuvora-app-voice-speech -o cat --no-pager -n 15")))
         # The ready-made general model needs the real runtime, so here it has to fall back and say why.
         ok("npu: a model that fails its test goes to the processor, with the reason", d["engine"]["on"] == "cpu" and d["engine"]["why"], d["engine"])

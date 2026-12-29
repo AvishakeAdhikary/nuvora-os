@@ -1120,7 +1120,7 @@
 "Passwords and keys show as ‹hidden›. Leave those marks where they are and the real values stay. The last version is kept next to the file.": "Пароли и ключи показаны как ‹hidden›. Оставьте эти метки на месте, и настоящие значения сохранятся. Прошлая версия хранится рядом с файлом.",
 "This app has no files that can be edited here.": "У этого приложения нет файлов, которые можно изменить здесь.",
 "{0} hidden values": "Скрытых значений: {0}",
-"Saved. The voice assistant restarts and learns new words, which takes a minute.": "Сохранено. Голосовой помощник перезапускается и учит новые слова, это займёт минуту.",
+"Saved. The voice assistant restarts and learns new words. This can take several minutes.": "Сохранено. Голосовой помощник перезапускается и учит новые слова. Это может занять несколько минут.",
 "Learned": "Выучено",
 "Forgotten": "Забыто",
 "Strict: hardly ever by mistake": "Строго: почти никогда по ошибке",

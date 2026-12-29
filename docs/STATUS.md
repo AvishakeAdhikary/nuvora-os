@@ -1,10 +1,10 @@
 # Status
 
-Version 0.2.2. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
+Version 0.3.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 52459740908](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52459740908), commit c6e8feb, 977 checks passed and none failed. It covers all 35 apps. Object detection and speech recognition ran there on the processor; on the NPU they are UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+Evidence for CI-TESTED: [run 52459740908](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52459740908), commit c6e8feb, 977 checks passed and none failed. It covers the 35 apps of 0.2.2. Object detection and speech recognition ran there on the processor; on the NPU they are UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -34,7 +34,7 @@ Evidence for CI-TESTED: [run 52459740908](https://github.com/AvishakeAdhikary/nu
 | 9 | Applicable HomeDroid features | CI-TESTED | See [the feature audit](HOMEDROID_FEATURE_AUDIT.md) and the limits below |
 | 10 | Hardware acceleration | UNVERIFIED | `nuvora-diag` |
 | 11 | Jellyfin with hardware video | UNVERIFIED | Jellyfin works; its hardware path needs the board |
-| 12 | AI on the NPU | UNVERIFIED | Object detection and speech recognition. Language models use the processor: Rockchip's NPU language runtime does not support the RK3566 |
+| 12 | AI on the NPU | UNVERIFIED | Object detection, speech recognition, voices and own wake words. The converted models give the right answers in Rockchip's simulator, and `nuvora-voice` works with a stand-in runtime. Language models use the processor: Rockchip's NPU language runtime does not support the RK3566 |
 | 13 | Safe updates | CI-TESTED | `tests/image/slots.sh`: unreleased, altered and older updates are refused; a private repository, a broken download |
 | 14 | Recovers from a failed update | CI-TESTED | `slots.sh`: goes back by itself after a forced failure. UNVERIFIED on the board |
 | 15 | Reproducible build instructions | CI-TESTED | [BUILDING](BUILDING.md); `tests/image/same.sh` found two builds identical |
@@ -48,9 +48,25 @@ Evidence for CI-TESTED: [run 52459740908](https://github.com/AvishakeAdhikary/nu
 | Wake word, question, spoken answer | CI-TESTED | "What time is it?" was played into a virtual microphone and the answer was heard, also in Hindi and Bengali. No real microphone was used |
 | Several speakers in step | CI-TESTED | Two virtual speakers in a group, 0.00 ms apart. Real Bluetooth speakers add their own delay, which the Sound page can correct |
 | Bluetooth pairing | UNVERIFIED | Needs a USB Bluetooth adapter: the ZERO 3E has no radio |
-| Speech recognition on the NPU | UNVERIFIED | Falls back to the processor by itself. Its speed on the board is unknown |
+| Own wake words | PC-TESTED | `api.py wake-words`: said into a virtual microphone, with the built-in word off. How often they are heard: see below |
+| Speech recognition, voices and own wake words on the NPU | UNVERIFIED | Fall back to the processor by themselves. Their speed on the board is unknown |
 
-Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English, Hindi, Bengali or Chinese. Measured on 40 recordings of real people for each language (FLEURS, a PC): 14.8% wrong words in Hindi and 15.9% in Bengali, many of them other spellings. Home Assistant knows fewer kinds of commands in these two languages than in English. Hindi and Bengali recognition runs on the processor, not on the NPU.
+Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English, Hindi, Bengali or Chinese. Measured on 40 recordings of real people for each language (FLEURS, a PC): 14.8% wrong words in Hindi and 15.9% in Bengali, many of them other spellings. Home Assistant knows fewer kinds of commands in these two languages than in English.
+
+**Own wake words, measured on a PC with computer voices, not people.** Six phrases were said 25 times each, 150 tries in all, always by a voice the model had not learned from. The normal level heard 78%: from 13 of 25 for "Shuno Bondhu" to 24 of 25 for "Okay computer". About 35 minutes of recorded speech, played against two sets of learned words, woke it up by mistake 3 times, so expect about two to three mistakes in each hour of talking near it. The level was chosen with the same recordings, which makes these figures a little kind. An earlier version heard 69% before and 88% after teaching, with the same voice for teaching and testing. A real microphone and real people can give other results, so teach every word you use.
+
+## Agent and control
+
+| Part | State | Notes |
+|---|---|---|
+| Agent with the OpenAI and the Anthropic protocol | PC-TESTED | `api.py agent`, against stand-ins that check every request as the real services do. No real cloud model was used |
+| Tools: Home Assistant, web search, web pages, other tool servers, server, notes | PC-TESTED | Same test, including the lock after reading a web page |
+| Switch between the agent and Home Assistant's own assistant | PC-TESTED | Both ways, checked in Home Assistant's own settings |
+| Choice of NPU, GPU, video engine or processor | PC-TESTED | The choice and the fallback with its reason. The NPU, GPU and video engine themselves are UNVERIFIED |
+| Language models on the GPU | UNVERIFIED | May not work at all: Mesa's Vulkan driver for this GPU generation is unfinished |
+| App limits, environment, configuration editor, kernel values | PC-TESTED | `api.py advanced` |
+| Clock speeds | UNVERIFIED | Need the board |
+| Start screen on HDMI | UNVERIFIED | Its pictures were checked as files. It has not been on a screen |
 
 ## Known limits
 

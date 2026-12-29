@@ -182,7 +182,7 @@ image = "satellite"
 after = ["speech"]
 workdir = "/app"
 # Without a microphone it starts as a speaker only. NuvoraOS starts it again when one is plugged in.
-command = ["/bin/sh", "-c", "if [ \"$WAKE_MODEL\" = none ]; then export WAKE_MODEL=nuvora_off; fi; if pactl list short sources | grep -v '[.]monitor' | grep -q .; then export ENABLE_OUTPUT_ONLY=0; else export ENABLE_OUTPUT_ONLY=1; fi; exec /app/docker-entrypoint.sh"]
+command = ["/bin/sh", "-c", "if [ \"$WAKE_MODEL\" = none ]; then export WAKE_MODEL=nuvora_off; fi; python3 /app/wakewords/downloaded/choose.py; if pactl list short sources | grep -v '[.]monitor' | grep -q .; then export ENABLE_OUTPUT_ONLY=0; else export ENABLE_OUTPUT_ONLY=1; fi; exec /app/docker-entrypoint.sh"]
 memory_mb = 500
 # The speaker only listens to a button or program while it has a wake word. "none" gives it one that never fires.
 prepare = '''
@@ -190,6 +190,22 @@ d=/app/wakewords/downloaded/microwakeword
 mkdir -p "$d"
 cp /app/wakewords/internal/microwakeword/okay_nabu.tflite "$d/nuvora_off.tflite"
 sed -e 's/"wake_word": *"[^"]*"/"wake_word": "Off"/' -e 's/"probability_cutoff": *[0-9.]*/"probability_cutoff": 1.0/' -e 's/okay_nabu\.tflite/nuvora_off.tflite/' /app/wakewords/internal/microwakeword/okay_nabu.json > "$d/nuvora_off.json"
+# The speaker keeps the wake word it last used. When the setting has changed since then, the setting counts.
+cat > /app/wakewords/downloaded/choose.py <<'X'
+import json, os
+d, want = "/app/configuration/", os.environ["WAKE_MODEL"]
+read = lambda f: open(d + f).read() if os.path.exists(d + f) else ""
+if read("nuvora-wake") != want:
+    try:
+        p = json.loads(read("preferences.json") or "{}")
+    except ValueError:
+        p = {}
+    if p:
+        p.update(active_wake_words=[], wake_word_1_sensitivity=None, wake_word_2_sensitivity=None)
+        open(d + "preferences.new", "w").write(json.dumps(p))
+        os.replace(d + "preferences.new", d + "preferences.json")
+    open(d + "nuvora-wake", "w").write(want)
+X
 '''
 binds = [["@audio", "/run/audio"], ["configuration", "/app/configuration"], ["wakewords", "/app/wakewords/downloaded"]]
 [service.env]

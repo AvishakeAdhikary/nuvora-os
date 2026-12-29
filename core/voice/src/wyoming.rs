@@ -144,8 +144,8 @@ impl Speech {
     pub fn recorded(&self, text: &str) -> Vec<(u32, Vec<f32>)> {
         crate::suited(&self.voices, text).filter_map(|v| {
             // Not through `loaded`: the usual voice stays ready for answers.
-            crate::record(&self.places.mouth(v).ok()?, v, text)
-        }).collect()
+            Some(crate::record(&self.places.mouth(v).ok()?, v, text))
+        }).flatten().collect()
     }
 }
 /// The language whose model understands `language`; empty for the general one.

@@ -25,7 +25,7 @@ These compare the converted model with its original. **They are not measurements
 
 | Model | Result |
 |---|---|
-| Nine voices | 30.5 to 48.9 dB above the difference |
+| Nine voices | 29 to 49 dB above the difference |
 | Hindi and Bengali recognition | Same share of wrong letters as the original on FLEURS recordings |
 | Wake words | Same choice in 112 of 112 steps |
 

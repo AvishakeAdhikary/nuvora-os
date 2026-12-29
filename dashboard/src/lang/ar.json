@@ -1120,7 +1120,7 @@
 "Passwords and keys show as ‹hidden›. Leave those marks where they are and the real values stay. The last version is kept next to the file.": "تظهر كلمات المرور والمفاتيح بالشكل ‹hidden›. اترك هذه العلامات في مكانها لتبقى القيم الحقيقية. تُحفظ النسخة السابقة بجوار الملف.",
 "This app has no files that can be edited here.": "لا يملك هذا التطبيق ملفات يمكن تعديلها هنا.",
 "{0} hidden values": "عدد القيم المخفية: {0}",
-"Saved. The voice assistant restarts and learns new words, which takes a minute.": "تم الحفظ. يُعاد تشغيل المساعد الصوتي ويتعلم الكلمات الجديدة، ويستغرق ذلك دقيقة.",
+"Saved. The voice assistant restarts and learns new words. This can take several minutes.": "تم الحفظ. يعيد المساعد الصوتي التشغيل ويتعلم الكلمات الجديدة. قد يستغرق ذلك عدة دقائق.",
 "Learned": "تم التعلم",
 "Forgotten": "تم النسيان",
 "Strict: hardly ever by mistake": "صارم: نادرًا ما يخطئ",

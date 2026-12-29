@@ -179,7 +179,7 @@ fn add(token: &str, handler: &str, data: Value) -> Result<bool> {
     for _ in 0..5 {
         match v["type"].as_str() {
             Some("create_entry") => return Ok(true),
-            Some("abort") if matches!(v["reason"].as_str(), Some("already_configured" | "already_configured_updates")) => return Ok(false),
+            Some("abort") if matches!(v["reason"].as_str(), Some("already_configured" | "already_configured_updates" | "single_instance_allowed")) => return Ok(false),
             Some("form") if v["errors"].as_object().is_none_or(|e| e.is_empty()) => {
                 let id = v["flow_id"].as_str().context("no flow")?.to_owned();
                 (_, v) = send(Some(token), &format!("{base}/{id}"), Some(&body))?;

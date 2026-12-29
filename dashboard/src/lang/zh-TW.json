@@ -1120,7 +1120,7 @@
 "Passwords and keys show as ‹hidden›. Leave those marks where they are and the real values stay. The last version is kept next to the file.": "密碼和金鑰會顯示為 ‹hidden›。請保留這些標記，真正的值就不會改變。上一個版本會保存在檔案旁邊。",
 "This app has no files that can be edited here.": "這個應用程式沒有可以在這裡編輯的檔案。",
 "{0} hidden values": "{0} 個隱藏的值",
-"Saved. The voice assistant restarts and learns new words, which takes a minute.": "已儲存。語音助理會重新啟動並學習新的喚醒詞，需要一分鐘。",
+"Saved. The voice assistant restarts and learns new words. This can take several minutes.": "已儲存。語音助理會重新啟動並學習新的詞語，可能需要幾分鐘。",
 "Learned": "已學會",
 "Forgotten": "已忘記",
 "Strict: hardly ever by mistake": "嚴格：幾乎不會誤觸",

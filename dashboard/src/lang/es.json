@@ -1120,7 +1120,7 @@
 "Passwords and keys show as ‹hidden›. Leave those marks where they are and the real values stay. The last version is kept next to the file.": "Las contraseñas y claves aparecen como ‹hidden›. Deja esas marcas donde están y los valores reales se conservan. La última versión se guarda junto al archivo.",
 "This app has no files that can be edited here.": "Esta aplicación no tiene archivos que se puedan editar aquí.",
 "{0} hidden values": "{0} valores ocultos",
-"Saved. The voice assistant restarts and learns new words, which takes a minute.": "Guardado. El asistente de voz se reinicia y aprende las palabras nuevas, lo que tarda un minuto.",
+"Saved. The voice assistant restarts and learns new words. This can take several minutes.": "Guardado. El asistente de voz se reinicia y aprende las palabras nuevas. Puede tardar varios minutos.",
 "Learned": "Aprendido",
 "Forgotten": "Olvidado",
 "Strict: hardly ever by mistake": "Estricto: casi nunca por error",

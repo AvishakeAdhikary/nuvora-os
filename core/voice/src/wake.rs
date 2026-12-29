@@ -38,8 +38,9 @@ pub struct Lessons {
     /// Counts changes, so that the listener starts again with the new sounds.
     pub changes: AtomicU64,
 }
+/// All sounds of a list. Each time the owner said a word is a list of its own.
 fn sounds(v: &Value) -> impl Iterator<Item = &str> {
-    v.as_array().into_iter().flatten().filter_map(Value::as_str)
+    v.as_array().into_iter().flatten().flat_map(|x| x.as_array().map_or(std::slice::from_ref(x), Vec::as_slice)).filter_map(Value::as_str)
 }
 impl Lessons {
     pub fn load(file: PathBuf, wake: &Path) -> Lessons {
@@ -63,7 +64,7 @@ impl Lessons {
     }
     /// How often the owner has said each word for us.
     pub fn taught(&self, words: &str) -> Value {
-        json!(list(words).iter().map(|w| json!({ "word": w, "own": sounds(&self.get(w)["own"]).count() })).collect::<Vec<_>>())
+        json!(list(words).iter().map(|w| json!({ "word": w, "own": self.get(w)["own"].as_array().map_or(0, Vec::len) })).collect::<Vec<_>>())
     }
     /// Let the voices say a word that is new. `say` returns the sound of every voice that fits its letters.
     fn learn(&self, word: &str, reader: &Reader, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>) -> Result<()> {
@@ -86,7 +87,7 @@ impl Lessons {
         let (push, sure) = match level {
             "strict" => (1.0, 0.35),
             "easy" => (2.0, 0.15),
-            _ => (1.5, 0.25),
+            _ => (1.25, 0.3),
         };
         let mut seen = BTreeSet::new();
         let mut out = String::new();
@@ -236,11 +237,9 @@ pub fn teach(places: &Places, word: &str) -> Result<Value> {
         bail!("That was more than the wake word. Say only the word.");
     }
     places.lessons.change(word, "own", |v| {
-        v.push(json!(s));
-        v.push(json!(r.sounds(14900, &pcm)));
-        v.push(json!(r.sounds(17200, &pcm)));
-        v.dedup();
-        let extra = v.len().saturating_sub(OWN * 3);
+        // Also a little slower and faster.
+        v.push(json!([s, r.sounds(14900, &pcm), r.sounds(17200, &pcm)]));
+        let extra = v.len().saturating_sub(OWN);
         v.drain(..extra);
     })?;
     Ok(json!({ "sounds": n }))
@@ -312,9 +311,9 @@ mod tests {
         let f = std::env::temp_dir().join(format!("lessons-{}", std::process::id()));
         let l = Lessons::load(f.clone(), Path::new("/none"));
         l.change("Hey", "voices", |v| v.push(json!("A B C D E"))).unwrap();
-        l.change("hey", "own", |v| v.push(json!("F G H I J"))).unwrap();
+        l.change("hey", "own", |v| v.push(json!(["F G H I J", "F G H I K"]))).unwrap();
         let l = Lessons::load(f.clone(), Path::new("/none"));
-        assert_eq!(l.keywords(&["HEY".into()], ""), "F G H I J :1.5 #0.25 @0\nA B C D E :1.5 #0.25 @0\n");
+        assert_eq!(l.keywords(&["HEY".into()], ""), "F G H I J :1.25 #0.3 @0\nF G H I K :1.25 #0.3 @0\nA B C D E :1.25 #0.3 @0\n");
         assert_eq!(l.taught("hey")[0]["own"], 1);
         l.forget("hey").unwrap();
         assert_eq!(l.keywords(&["hey".into()], "strict"), "A B C D E :1 #0.35 @0\n");

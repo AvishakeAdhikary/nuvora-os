@@ -7,7 +7,7 @@ import { ago } from "../lib/format.js";
 const { data: w, load } = useLoad("voice/wake", 5), f = reactive({ wake: "", wake_words: "", wake_level: "" }), recording = ref("");
 let filled = false;
 watch(w, (v) => { if (v?.settings && !filled) { filled = true; Object.assign(f, v.settings); } });
-const save = () => act(() => post("apps/voice/settings", { settings: { ...f } }), "Saved. The voice assistant restarts and learns new words, which takes a minute.").then(load);
+const save = () => act(() => post("apps/voice/settings", { settings: { ...f } }), "Saved. The voice assistant restarts and learns new words. This can take several minutes.").then(load);
 async function teach(word) { recording.value = word; await act(() => post("voice/wake/teach", { word }), "Learned"); recording.value = ""; load(); }
 const forget = (word) => act(() => post("voice/wake/forget", { word }), "Forgotten").then(load);
 const levels = { strict: "Strict: hardly ever by mistake", normal: "Normal", easy: "Easy: also from far away, more often by mistake" };

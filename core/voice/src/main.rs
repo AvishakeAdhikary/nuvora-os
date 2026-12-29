@@ -190,15 +190,19 @@ fn suited<'a>(voices: &'a [Voice], text: &str) -> impl Iterator<Item = &'a Voice
         None => v.language.starts_with("en") || v.language.starts_with("hi"),
     })
 }
-fn record(m: &Mouth, v: &Voice, text: &str) -> Option<(u32, Vec<f32>)> {
-    let (mut rate, mut pcm) = (0, vec![]);
-    m.say(text, v.speaker, 1.0, &mut |r, p| {
-        rate = r;
-        pcm.extend_from_slice(p);
-        Ok(())
-    }).ok()?;
-    Some((rate, pcm))
+/// A voice says a text several times. It sounds a little different each time, as with people.
+fn record(m: &Mouth, v: &Voice, text: &str) -> Vec<(u32, Vec<f32>)> {
+    (0..TIMES).filter_map(|_| {
+        let (mut rate, mut pcm) = (0, vec![]);
+        m.say(text, v.speaker, 1.0, &mut |r, p| {
+            rate = r;
+            pcm.extend_from_slice(p);
+            Ok(())
+        }).ok()?;
+        Some((rate, pcm))
+    }).collect()
 }
+const TIMES: usize = 4;
 
 fn main() -> Result<()> {
     let a: Vec<String> = std::env::args().skip(1).collect();
@@ -233,7 +237,7 @@ fn main() -> Result<()> {
         }
         Some("spot") => {
             let voices = voices(Path::new(&need("--voices")?));
-            let say = |w: &str| suited(&voices, w).filter_map(|v| record(&places.mouth(v).ok()?, v, w)).collect();
+            let say = |w: &str| suited(&voices, w).filter_map(|v| Some(record(&places.mouth(v).ok()?, v, w))).flatten().collect();
             wake::spot(&places, &need("--words")?, &arg("--level").unwrap_or_default(), &say, &a.iter().filter(|f| f.ends_with(".wav")).collect::<Vec<_>>())
         }
         Some("serve") => {
