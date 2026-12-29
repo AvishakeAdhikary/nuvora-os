@@ -17,6 +17,12 @@
 **Security**
 
 - One device on your network could hold every connection to the dashboard without knowing a password. Each address now gets a limited share, and unfinished requests are closed after 30 seconds. This affects 0.3.0, so please update.
+- SQLite was updated to 3.54, because older versions have a weakness when they open a prepared database file (CVE-2026-119375).
+
+**Fixed**
+
+- **Network folders could not be opened.** In 0.3.0, Samba started, but a part it needs was missing, so every connection failed.
+- Going back to this version from a newer one no longer trips over apps that the newer one installed.
 
 **Good to know**
 

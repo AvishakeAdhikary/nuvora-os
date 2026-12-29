@@ -18,7 +18,9 @@ pub enum Method {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+// Tests refuse misspelt fields. A running system ignores them: after going back to an older version,
+// it still has to read the apps that the newer one installed.
+#[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct App {
     pub id: String,
     pub name: String,
@@ -88,14 +90,14 @@ fn default_wait() -> u32 {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Login {
     pub username: String,
     pub secret: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Setting {
     pub key: String,
     pub label: String,
@@ -126,7 +128,7 @@ pub struct Setting {
 pub const DEVICES: [&str; 5] = ["auto", "npu", "gpu", "video", "cpu"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Image {
     pub name: String,
     /// Image name with tag, for people.
@@ -136,7 +138,7 @@ pub struct Image {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Archive {
     pub url: String,
     pub sha256: String,
@@ -152,7 +154,7 @@ pub struct Archive {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg_attr(test, serde(deny_unknown_fields))]
 pub struct Service {
     pub name: String,
     #[serde(default)]

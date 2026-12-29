@@ -124,7 +124,7 @@ fn read(file: &Path, sql: &str) -> Result<Value> {
     if !s.readonly() {
         bail!("only statements that read are allowed");
     }
-    let cols: Vec<String> = s.column_names().iter().map(|c| c.to_string()).collect();
+    let cols: Vec<String> = s.column_names().map(|c| c.to_string()).collect();
     let mut rows = s.query([])?;
     let mut out = vec![];
     while let Some(r) = rows.next()? {
