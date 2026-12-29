@@ -10,6 +10,7 @@ import { bootDone, bootSay } from "./lib/boot.js";
 import Secure from "./pages/Secure.vue";
 import SignIn from "./pages/SignIn.vue";
 import Ask from "./ui/Ask.vue";
+import Sure from "./ui/Sure.vue";
 const route = useRoute(), router = useRouter();
 const menu = ref(false), palette = ref(), q = ref(""), pick = ref(0), jobsOpen = ref(false);
 
@@ -18,7 +19,7 @@ async function start() {
 }
 onMounted(start);
 setTimeout(() => state.me || bootSay("Connecting…"), 2500);
-watch(() => state.me?.user && !state.me.must_change, (u) => { if (u) { connect(); refresh(); loadUi(); } else disconnect(); });
+watch(() => state.me?.user && !state.me.must_change && !state.me.must_second, (u) => { if (u) { connect(); refresh(); loadUi(); } else disconnect(); });
 const nav = computed(visible);
 const looking = computed(() => route.meta.area && route.meta.area !== "owner" && !route.meta.level && !["/files", "/share", "/ai"].includes(route.path) && !can(route.meta.area, 2));
 watch(route, () => { menu.value = false; nextTick(() => document.querySelector("h1")?.focus?.()); });
@@ -46,7 +47,7 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
   <RouterView v-if="route.meta.open" />
   <Secure v-else-if="state.plain" />
   <span v-else-if="!state.me" hidden />
-  <SignIn v-else-if="!state.me.user || state.me.must_change" @done="start" />
+  <SignIn v-else-if="!state.me.user || state.me.must_change || state.me.must_second" @done="start" />
   <template v-else>
     <a class="skip" href="#main">Skip to content</a>
     <header class="bar">
@@ -79,6 +80,7 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
     </dialog>
   </template>
   <Ask />
+  <Sure />
   <TransitionGroup name="toast" tag="div" class="toasts" role="status" aria-live="polite"><div v-for="t in state.toasts" :key="t.id" class="panel" :class="t.kind"><span class="pill" :class="t.kind">{{ t.kind === "bad" ? "Problem" : "Done" }}</span> <span class="break clamp">{{ t.text }}</span></div></TransitionGroup>
 </template>
 <style scoped>

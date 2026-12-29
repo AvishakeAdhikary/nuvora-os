@@ -1,4 +1,4 @@
-//! Web terminal. Off until the owner turns it on, and every session asks for the password.
+//! Web terminal. Off until the owner turns it on. The gate asks who it is before every one.
 use crate::auth::Who;
 use crate::{App, E, R, S, ok};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -9,7 +9,6 @@ use axum::{Extension, Json, Router, routing::*};
 use common::proto::Request;
 use serde::Deserialize;
 use serde_json::json;
-use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -18,16 +17,17 @@ static TICKETS: Mutex<Vec<(String, Instant, Who)>> = Mutex::new(vec![]);
 
 #[derive(Deserialize)]
 struct Open {
-    password: String,
     enable: Option<bool>,
 }
 async fn state(State(app): S) -> R {
     Ok(Json(json!({ "enabled": app.db.get::<bool>("terminal") })))
 }
-async fn open(State(app): S, Extension(w): Extension<Option<Who>>, Extension(ip): Extension<IpAddr>, Json(b): Json<Open>) -> R {
+async fn open(State(app): S, Extension(w): Extension<Option<Who>>, Json(b): Json<Open>) -> R {
     let w = w.ok_or(E(StatusCode::UNAUTHORIZED, "Sign in first.".into()))?;
-    crate::auth::confirm(&app, &w, ip, b.password).await?;
     if let Some(on) = b.enable {
+        if !w.rights.owner {
+            return Err(E(StatusCode::FORBIDDEN, "Only an owner can change this.".into()));
+        }
         app.db.set("terminal", &on)?;
         return ok();
     }

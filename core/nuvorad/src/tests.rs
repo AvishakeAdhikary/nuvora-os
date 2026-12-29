@@ -366,3 +366,102 @@ async fn without_encryption_nobody_signs_in() {
     assert_eq!(t.send("GET", "/api/overview", &[p, ("authorization", &k)], Value::Null).await.0, 200);
     assert_eq!(t.send("GET", "/api/overview", &[p, ("cookie", &c)], Value::Null).await.0, 403);
 }
+
+/// The code of an authenticator app for this moment, or for a later one.
+fn code(secret: &str, later: i64) -> String {
+    second::code_for(secret, db::now() + later * 30)
+}
+#[tokio::test]
+async fn a_password_is_not_enough_with_a_second_step() {
+    let t = T::new(62);
+    let c = t.owner().await;
+    let h = [("cookie", c.as_str())];
+    let login = json!({ "name": "owner", "password": "correct horse" });
+    let s = t.send("POST", "/api/second/start", &h, json!({})).await.2;
+    assert!(s["qr"].as_str().unwrap().contains("<svg"));
+    let secret = s["secret"].as_str().unwrap().to_owned();
+    // A wrong code gives a new number for the same secret.
+    let again = t.send("POST", "/api/second", &h, json!({ "id": s["id"], "code": "000000" })).await;
+    assert_eq!(again.0, 400);
+    let r = t.send("POST", "/api/second", &h, json!({ "id": again.2["id"], "code": code(&secret, 0) })).await;
+    assert_eq!(r.0, 200, "{}", r.2);
+    let backup = r.2["codes"][3].as_str().unwrap().to_owned();
+    let stored: String = t.2.db.lock().query_row("SELECT totp||backup FROM users", [], |r| r.get(0)).unwrap();
+    assert!(!stored.contains(&secret) && !stored.contains(&backup));
+
+    let (n, h1, b) = t.send("POST", "/api/login", &[], login.clone()).await;
+    assert!(n == 200 && !h1.contains_key("set-cookie"), "{b}");
+    // The code that switched it on is used up. The next one works once.
+    let r = t.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": code(&secret, 0) })).await;
+    assert!(r.0 == 401 && r.2["code"].is_string(), "{}", r.2);
+    let next = code(&secret, 1);
+    let r = t.send("POST", "/api/login/code", &[], json!({ "id": r.2["code"], "code": next })).await;
+    assert!(r.0 == 200 && r.1.contains_key("set-cookie"), "{}", r.2);
+    let b = t.send("POST", "/api/login", &[], login.clone()).await.2;
+    assert_eq!(t.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": next })).await.0, 401);
+    // A backup code works once as well.
+    for good in [200, 401] {
+        let b = t.send("POST", "/api/login", &[], login.clone()).await.2;
+        assert_eq!(t.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": backup.to_uppercase() })).await.0, good);
+    }
+    // A stranger without the password cannot use up the tries.
+    for i in 0..12u8 {
+        T(t.0.clone(), 80 + i, t.2.clone()).send("POST", "/api/login", &[], json!({ "name": "2 owner", "password": "x" })).await;
+    }
+    let b = t.send("POST", "/api/login", &[], login.clone()).await.2;
+    assert_eq!(t.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": "123456" })).await.0, 401);
+    // Guessing ends soon, whoever tries and from wherever.
+    let mut n = 0;
+    for i in 0..12u8 {
+        let other = T(t.0.clone(), 100 + i, t.2.clone());
+        let b = other.send("POST", "/api/login", &[], login.clone()).await.2;
+        n += (other.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": "123456" })).await.0 == 401) as u8;
+    }
+    assert!(n < 6, "{n} guesses");
+}
+#[tokio::test]
+async fn a_group_can_ask_for_a_second_step() {
+    let t = T::new(63);
+    let c = t.owner().await;
+    let h = [("cookie", c.as_str())];
+    let owners = t.send("GET", "/api/accounts", &h, Value::Null).await.2["groups"][0]["id"].clone();
+    let r = t.send("PUT", &format!("/api/groups/{owners}"), &h, json!({ "name": "x", "rights": { "areas": {}, "apps": {} }, "second": true })).await;
+    assert_eq!(r.0, 200, "{}", r.2);
+    // Nothing else opens until it is set up, but that and leaving do.
+    assert_eq!(t.send("GET", "/api/me", &h, Value::Null).await.2["must_second"], true);
+    for p in ["/api/overview", "/api/apps", "/api/settings", "/api/secondary", "/api/accounts"] {
+        assert_eq!(t.send("GET", p, &h, Value::Null).await.0, if p.ends_with("ary") { 404 } else { 403 }, "{p}");
+    }
+    let s = t.send("POST", "/api/second/start", &h, json!({})).await.2;
+    assert_eq!(t.send("POST", "/api/second", &h, json!({ "id": s["id"], "code": code(s["secret"].as_str().unwrap(), 0) })).await.0, 200);
+    assert_eq!(t.send("GET", "/api/overview", &h, Value::Null).await.0, 200);
+    let g = t.send("GET", "/api/accounts", &h, Value::Null).await.2["groups"][0].clone();
+    assert!(g["name"] != "x" && g["rights"]["owner"] == true && g["second"] == true, "{g}");
+}
+#[tokio::test]
+async fn dangerous_things_ask_again() {
+    let t = T::new(64);
+    let c = t.owner().await;
+    let h = [("cookie", c.as_str())];
+    let token = json!({ "name": "x", "scope": "admin" });
+    assert_eq!(t.send("POST", "/api/tokens", &h, token.clone()).await.0, 200);
+    let k = format!("Bearer {}", t.send("POST", "/api/tokens", &h, token.clone()).await.2["token"].as_str().unwrap());
+    // Too old, and also from a clock that ran ahead.
+    for time in [db::now() - second::FRESH - 1, db::now() + 9999] {
+        t.2.db.lock().execute("UPDATE checks SET time=?1", [time]).unwrap();
+        for (m, p) in [("POST", "/api/tokens"), ("POST", "/api/accounts"), ("POST", "/api/storage/drive"), ("POST", "/api/updates/install"), ("POST", "/api/vault/key"), ("POST", "/api/terminal"), ("DELETE", "/api/second"), ("GET", "/api/backups/file?id=a&file=b")] {
+            let r = t.send(m, p, &h, if m == "POST" { token.clone() } else { Value::Null }).await;
+            assert!(r.0 == 403 && r.2["confirm"] == true, "{p} {}", r.2);
+        }
+        let r = t.send("POST", "/api/settings", &h, json!({ "ssh_keys": [] })).await;
+        assert!(r.0 == 403 && r.2["confirm"] == true);
+        assert_eq!(t.send("GET", "/api/overview", &h, Value::Null).await.0, 200);
+    }
+    assert_eq!(t.send("POST", "/api/confirm", &h, json!({ "password": "wrong" })).await.0, 403);
+    assert_eq!(t.send("GET", "/api/confirm", &h, Value::Null).await.0, 403);
+    assert_eq!(t.send("POST", "/api/confirm", &h, json!({ "password": "correct horse" })).await.0, 200);
+    assert_eq!(t.send("POST", "/api/tokens", &h, token).await.0, 200);
+    // A program cannot confirm anything, so it does not get this far.
+    let r = t.send("POST", "/api/storage/drive", &[("authorization", &k)], json!({})).await;
+    assert!(r.0 == 403 && r.2["confirm"].is_null(), "{}", r.2);
+}

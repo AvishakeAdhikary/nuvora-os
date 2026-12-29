@@ -32,6 +32,8 @@ pub struct Who {
     pub rights: Rights,
     /// Has to choose a new password before anything else.
     pub must_change: bool,
+    /// The group asks for a second step, and it has to be set up before anything else.
+    pub must_second: bool,
 }
 impl Who {
     /// Signed in, not a program with a token.
@@ -105,7 +107,8 @@ impl Limits {
     /// 30 times from anywhere, and then waits a minute at most, so that strangers can slow its
     /// owner down but not lock them out.
     fn wait(&self, key: &str) -> Option<u64> {
-        let (free, most) = if key.starts_with('@') { (30, 60) } else { (5, 900) };
+        // Codes of a second step (`@2 name`) are only tried by somebody who knows the password.
+        let (free, most) = if key.starts_with('@') && !key.starts_with("@2 ") { (30, 60) } else { (5, 900) };
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         m.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(3600));
         let (n, t) = m.get(key)?;
@@ -122,7 +125,7 @@ impl Limits {
             }
         }
     }
-    fn clear(&self, ip: IpAddr, name: &str) {
+    pub fn clear(&self, ip: IpAddr, name: &str) {
         let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
         m.remove(&ip.to_string());
         m.remove(&format!("@{name}"));
@@ -187,7 +190,7 @@ pub fn token(app: &App, h: &HeaderMap) -> Option<(String, Who)> {
         _ => Rights::default(),
     };
     let rights = rights_of(&c, id).ok()?.within(&scoped);
-    Some((scope, Who { id, name: format!("{user} (token {name})"), session: String::new(), rights, must_change: false }))
+    Some((scope, Who { id, name: format!("{user} (token {name})"), session: String::new(), rights, must_change: false, must_second: false }))
 }
 pub fn who(app: &App, h: &HeaderMap) -> Option<Who> {
     if bearer(h).is_some() {
@@ -209,8 +212,8 @@ pub fn who(app: &App, h: &HeaderMap) -> Option<Who> {
     if age > 300 {
         let _ = c.execute("UPDATE sessions SET seen=?1 WHERE token=?2", params![now(), t]);
     }
-    let rights = rights_of(&c, id).ok()?;
-    Some(Who { id, name, session: t, rights, must_change })
+    let (rights, must_second) = (rights_of(&c, id).ok()?, crate::second::missing(&c, id).ok()?);
+    Some(Who { id, name, session: t, rights, must_change, must_second })
 }
 
 /// Wait until these rights are no longer those of the session, or the session has ended.
@@ -261,9 +264,22 @@ pub async fn gate(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<So
         if w.must_change && !["/api/password", "/api/logout", "/api/ui"].contains(&known.as_str()) {
             return E(StatusCode::FORBIDDEN, "Choose a new password first.".into()).into_response();
         }
+        let own = ["/api/password", "/api/logout", "/api/ui", "/api/mine", "/api/second", "/api/passkeys", "/api/confirm"];
+        if w.must_second && !own.iter().any(|p| known.strip_prefix(p).is_some_and(|r| r.is_empty() || r.starts_with('/'))) {
+            return E(StatusCode::FORBIDDEN, "Set up a second step for signing in first.".into()).into_response();
+        }
         let id = known.starts_with("/api/apps/{id}").then(|| path.trim_start_matches("/api").split('/').nth(2)).flatten();
         if !w.rights.allows(need, id, w.person()) {
             return E(StatusCode::FORBIDDEN, "Your account is not allowed to do this.".into()).into_response();
+        }
+        if crate::rights::careful(req.method(), &known) {
+            if w.person() && let Err(e) = crate::second::ask_again(&app, w) {
+                return e.into_response();
+            }
+            // Moving an app between two servers needs its backup, and works with a token.
+            if !w.person() && !known.starts_with("/api/backups/") {
+                return E(StatusCode::FORBIDDEN, "This needs a person who is signed in, not a token.".into()).into_response();
+            }
         }
     }
     let ip = client(req.headers(), peer);
@@ -279,7 +295,7 @@ pub async fn gate(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<So
 }
 
 pub type Me = Extension<Option<Who>>;
-type Ip = Extension<IpAddr>;
+pub type Ip = Extension<IpAddr>;
 
 fn code_file() -> std::path::PathBuf {
     common::state_dir().join("state/setup-code")
@@ -302,10 +318,14 @@ fn check_name(n: &str) -> Result<()> {
     }
     Ok(())
 }
-fn new_session(app: &App, user: i64, h: &HeaderMap, ip: IpAddr) -> Result<Response, E> {
+pub fn new_session(app: &App, user: i64, h: &HeaderMap, ip: IpAddr) -> Result<Response, E> {
     let t = random_token();
     let agent: String = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
-    app.db.lock().execute("INSERT INTO sessions VALUES(?1,?2,?3,?3,?4,?5)", params![sha(&t), user, now(), agent, ip.to_string()])?;
+    {
+        let c = app.db.lock();
+        c.execute("INSERT INTO sessions VALUES(?1,?2,?3,?3,?4,?5)", params![sha(&t), user, now(), agent, ip.to_string()])?;
+        crate::second::mark(&c, &sha(&t))?;
+    }
     let (name, secure) = (cookie_name(h), if h.contains_key(NEAR) { "" } else { "; Secure" });
     let c = format!("{name}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", 90 * 86400);
     Ok(([(header::SET_COOKIE, c)], Json(json!({ "ok": true }))).into_response())
@@ -318,6 +338,7 @@ async fn me(State(app): S, Extension(w): Me) -> R {
         "role": w.as_ref().map(|w| if w.rights.owner { "admin" } else { "viewer" }),
         "rights": w.as_ref().map(|w| &w.rights),
         "must_change": w.as_ref().is_some_and(|w| w.must_change),
+        "must_second": w.as_ref().is_some_and(|w| w.must_second),
         "setup": code_file().exists(),
         "hostname": common::hw::read("/etc/hostname"),
         "locale": app.db.get::<Option<String>>("locale"),
@@ -362,7 +383,11 @@ struct Login {
     name: String,
     password: String,
 }
-async fn login(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(b): Json<Login>) -> Result<Response, E> {
+async fn login(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(mut b): Json<Login>) -> Result<Response, E> {
+    // No account has such a name, and it must not count for another one.
+    if check_name(&b.name).is_err() {
+        b.name = "?".into();
+    }
     limited(&app, ip, &b.name)?;
     let row: Option<(i64, String)> = app.db.lock().query_row("SELECT id,hash FROM users WHERE name=?1 AND disabled=0", [&b.name], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     if !verify(b.password, row.as_ref().map(|r| r.1.clone())).await {
@@ -370,13 +395,17 @@ async fn login(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(b): Json<Log
         return Err(E(StatusCode::UNAUTHORIZED, "Wrong user name or password.".into()));
     }
     app.limits.clear(ip, &b.name);
-    new_session(&app, row.unwrap().0, &h, ip)
+    let user = row.unwrap().0;
+    if let Some(more) = crate::second::after_password(&app, user, &b.name)? {
+        return Ok(Json(more).into_response());
+    }
+    new_session(&app, user, &h, ip)
 }
-async fn logout(State(app): S, Extension(w): Me) -> Result<Response, E> {
+async fn logout(State(app): S, Extension(w): Me, h: HeaderMap) -> Result<Response, E> {
     if let Some(w) = w {
         app.db.lock().execute("DELETE FROM sessions WHERE token=?1", [&w.session])?;
     }
-    Ok(([(header::SET_COOKIE, format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0"))], Json(json!({ "ok": true }))).into_response())
+    Ok(([(header::SET_COOKIE, format!("{}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{}", cookie_name(&h), if h.contains_key(NEAR) { "" } else { "; Secure" }))], Json(json!({ "ok": true }))).into_response())
 }
 #[derive(Deserialize)]
 struct Change {
@@ -431,17 +460,17 @@ fn signed(w: Option<Who>) -> Result<Who, E> {
 async fn mine(State(app): S, Extension(w): Me) -> R {
     let w = signed(w)?;
     let c = app.db.lock();
-    Ok(Json(json!({ "tokens": tokens(&c, Some(w.id))?, "sessions": sessions(&c, Some(w.id), &w.session)? })))
+    Ok(Json(json!({ "tokens": tokens(&c, Some(w.id))?, "sessions": sessions(&c, Some(w.id), &w.session)?, "second": crate::second::own(&c, w.id)? })))
 }
 /// All accounts and groups.
 async fn list(State(app): S, Extension(w): Me) -> R {
     let w = signed(w)?;
     let c = app.db.lock();
-    let mut s = c.prepare("SELECT u.id,u.name,u.disabled,u.must_change,(SELECT group_concat(grp) FROM members WHERE user=u.id) FROM users u ORDER BY u.id")?;
+    let mut s = c.prepare("SELECT u.id,u.name,u.disabled,u.must_change,(SELECT group_concat(grp) FROM members WHERE user=u.id),u.totp<>'' OR EXISTS(SELECT 1 FROM passkeys WHERE user=u.id) FROM users u ORDER BY u.id")?;
     let mut users: Rows = s
         .query_map([], |r| {
             let g: Vec<i64> = r.get::<_, Option<String>>(4)?.unwrap_or_default().split(',').filter_map(|x| x.parse().ok()).collect();
-            Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "disabled": r.get::<_, bool>(2)?, "must_change": r.get::<_, bool>(3)?, "groups": g }))
+            Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "disabled": r.get::<_, bool>(2)?, "must_change": r.get::<_, bool>(3)?, "second": r.get::<_, bool>(5)?, "groups": g }))
         })?
         .flatten()
         .collect();
@@ -450,13 +479,13 @@ async fn list(State(app): S, Extension(w): Me) -> R {
         u["owner"] = json!(r.owner);
         u["yours"] = json!(w.rights.covers(&r));
     }
-    let mut s = c.prepare("SELECT id,name,kind,rights FROM groups ORDER BY kind='',id")?;
+    let mut s = c.prepare("SELECT id,name,kind,rights,second FROM groups ORDER BY kind='',id")?;
     let groups: Rows = s
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?
+        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, bool>(4)?)))?
         .flatten()
-        .map(|(id, name, kind, r)| {
+        .map(|(id, name, kind, r, second)| {
             let r = if kind == "owner" { Rights::all() } else { serde_json::from_str(&r).unwrap_or_default() };
-            json!({ "id": id, "name": name, "kind": kind, "yours": w.rights.covers(&r), "rights": r })
+            json!({ "id": id, "name": name, "kind": kind, "second": second, "yours": w.rights.covers(&r), "rights": r })
         })
         .collect();
     Ok(Json(json!({ "users": users, "groups": groups, "areas": crate::rights::AREAS, "tokens": tokens(&c, None)?, "sessions": sessions(&c, None, &w.session)? })))
@@ -500,6 +529,9 @@ struct Account {
     disabled: Option<bool>,
     /// The person has to choose a password of their own.
     must_change: Option<bool>,
+    /// The phone or the passkey is lost: take the second step away.
+    #[serde(default)]
+    reset_second: bool,
 }
 async fn add_user(State(app): S, Extension(w): Me, Json(b): Json<Account>) -> R {
     let (w, name, password) = (signed(w)?, b.name.unwrap_or_default(), b.password.unwrap_or_default());
@@ -560,6 +592,9 @@ async fn edit_user(State(app): S, Extension(w): Me, Path(id): Path<i64>, Json(b)
                 c.execute("DELETE FROM sessions WHERE user=?1", [id])?;
             }
         }
+        if b.reset_second {
+            crate::second::reset(c, id)?;
+        }
         if let Some(g) = &b.groups {
             set_groups(c, &w, id, g)?;
         }
@@ -581,6 +616,8 @@ async fn remove_user(State(app): S, Extension(w): Me, Path(id): Path<i64>) -> R 
 struct Group {
     name: String,
     rights: Rights,
+    /// Its members need a passkey or a code to sign in.
+    second: Option<bool>,
 }
 fn check_group(w: &Who, g: &Group) -> Result<(), E> {
     if g.name.trim().is_empty() || g.name.chars().count() > 40 || g.name.chars().any(char::is_control) {
@@ -603,17 +640,26 @@ async fn add_group(State(app): S, Extension(w): Me, Json(g): Json<Group>) -> R {
     check_group(&signed(w)?, &g)?;
     let r = serde_json::to_string(&g.rights)?;
     let id = change(&app, |c| {
-        c.execute("INSERT INTO groups(name,kind,rights) VALUES(?1,'',?2)", params![g.name.trim(), r]).map_err(|_| E(StatusCode::CONFLICT, "That name is taken.".into()))?;
+        c.execute("INSERT INTO groups(name,kind,rights,second) VALUES(?1,'',?2,?3)", params![g.name.trim(), r, g.second.unwrap_or(false)]).map_err(|_| E(StatusCode::CONFLICT, "That name is taken.".into()))?;
         Ok(c.last_insert_rowid())
     })?;
     Ok(Json(json!({ "id": id })))
 }
 async fn edit_group(State(app): S, Extension(w): Me, Path(id): Path<i64>, Json(g): Json<Group>) -> R {
     let w = signed(w)?;
+    if w.rights.owner && app.db.lock().query_row("SELECT kind='owner' FROM groups WHERE id=?1", [id], |r| r.get::<_, bool>(0)).optional()? == Some(true) {
+        // Nothing else about this group can change.
+        let on = g.second.unwrap_or(false);
+        change(&app, |c| Ok(c.execute("UPDATE groups SET second=?1 WHERE id=?2", params![on, id])?))?;
+        return ok();
+    }
     check_group(&w, &g)?;
     let r = serde_json::to_string(&g.rights)?;
     change(&app, |c| {
         group(c, &w, id)?;
+        if let Some(on) = g.second {
+            c.execute("UPDATE groups SET second=?1 WHERE id=?2", params![on, id])?;
+        }
         c.execute("UPDATE groups SET name=?1,rights=?2 WHERE id=?3", params![g.name.trim(), r, id]).map_err(|_| E(StatusCode::CONFLICT, "That name is taken.".into()))?;
         Ok(())
     })?;

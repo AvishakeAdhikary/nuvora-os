@@ -18,7 +18,17 @@ pub fn sign_in(ui: &mut Ui, api: &mut Api) -> Result<bool> {
         let (r, a) = ui.wait("Signing in", move |_| (a.sign_in(&v[0], &v[1]), a))?;
         *api = a;
         match r {
-            Ok(()) => return Ok(true),
+            Ok(None) => return Ok(true),
+            Ok(Some(id)) => {
+                let Ok(v) = ui.form("Your code", "From your authenticator app, or a backup code.", vec![field("Code", "", "")], |_| Ok(()))? else { return Ok(false) };
+                let mut a = api.clone();
+                let (r, a) = ui.wait("Signing in", move |_| (a.sign_in_code(&id, &v[0]), a))?;
+                *api = a;
+                match r {
+                    Ok(()) => return Ok(true),
+                    Err(e) => drop(ui.note("That did not work", &format!("{e:#}"))?),
+                }
+            }
             Err(e) => drop(ui.note("That did not work", &format!("{e:#}"))?),
         }
     }
@@ -199,7 +209,7 @@ fn shell(ui: &mut Ui, api: &mut Api) -> Result<()> {
         return ui.note("Command line", "It is switched off. Switch it on in the dashboard under Terminal.").map(drop);
     }
     let Ok(p) = ui.form("Command line", "Type exit to come back here.", vec![secret("Your password again", "")], |_| Ok(()))? else { return Ok(()) };
-    let Some(t) = call(ui, api, "Command line", move |a| a.post("terminal", json!({ "password": p[0] })))? else { return Ok(()) };
+    let Some(t) = call(ui, api, "Command line", move |a| { a.post("confirm", json!({ "password": p[0] }))?; a.post("terminal", json!({})) })? else { return Ok(()) };
     let size = ui.term.size()?;
     let r = connect(api, s(&t["ticket"]), size.width, size.height);
     ui.stop();

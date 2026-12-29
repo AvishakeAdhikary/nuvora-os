@@ -1,11 +1,11 @@
 <script setup>
 import { computed, ref } from "vue";
 import { useLoad, busy } from "../lib/store.js";
-import { act, post, upload } from "../lib/api.js";
+import { act, get, post, upload } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 const { data, load } = useLoad("updates", 20);
 const token = ref(""), found = ref(null), sending = ref(null), job = computed(() => busy("update"));
-async function file(f) { if (!f) return; sending.value = 0; await act(() => upload("POST", "updates/upload", f, (s) => (sending.value = s))); sending.value = null; }
+async function file(f) { if (!f) return; sending.value = 0; await act(async () => { await get("confirm"); return upload("POST", "updates/upload", f, (s) => (sending.value = s)); }); sending.value = null; }
 async function saveToken(t) { if (await act(() => post("updates/token", { token: t }), "Saved")) { token.value = ""; load(); } }
 const check = async () => (found.value = (await act(() => post("updates/check"))) || null);
 async function back() { if (await ask({ title: "Go back to the other version?", text: "The server restarts into the version in the other slot. Your data stays.", ok: "Go back" })) { if (await act(() => post("updates/rollback"))) act(() => post("power/reboot"), "Restarting"); } }

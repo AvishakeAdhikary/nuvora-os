@@ -36,6 +36,7 @@ const ANY: &[Method] = &[Method::GET, Method::HEAD, Method::POST, Method::PUT, M
 #[rustfmt::skip]
 pub const TABLE: &[(&[Method], &str, Need)] = &[
     (R, "/health", Open), (R, "/nuvora-ca.crt", Open), (R, "/me", Open), (W, "/login", Open), (W, "/setup", Open),
+    (W, "/login/code", Open), (W, "/login/passkey-start", Open), (W, "/login/passkey", Open),
     (ANY, "/share/join/{code}", Open),
     (W, "/logout", Signed), (W, "/password", Person), (ANY, "/ui", Signed),
     // Users
@@ -43,7 +44,10 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     (W, "/groups", Do("users")), (W, "/groups/{id}", Do("users")),
     (R, "/audit", See("users")),
     // Everybody manages their own; the handlers check whose it is.
-    (R, "/mine", Person), (W, "/sessions/{id}", Person), (W, "/tokens", Person), (W, "/tokens/{id}", Person),
+    (R, "/mine", Person), (W, "/second/start", Person), (W, "/second", Person), (W, "/second/codes", Person),
+    (W, "/passkeys/start", Person), (W, "/passkeys", Person), (W, "/passkeys/{id}", Person),
+    (ANY, "/confirm", Person), (W, "/confirm/start", Person), (W, "/confirm/passkey", Person),
+    (W, "/sessions/{id}", Person), (W, "/tokens", Person), (W, "/tokens/{id}", Person),
     (R, "/vault", Do("system")), (W, "/vault/key", Owner), (W, "/vault/recover", Owner),
     // Overview
     (R, "/overview", Signed), (R, "/history", Signed), (R, "/hardware", Signed), (R, "/alerts", Signed), (R, "/events", Signed), (R, "/jobs", Signed),
@@ -93,6 +97,22 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
 pub fn need(method: &Method, address: &str) -> Option<Need> {
     let a = address.strip_prefix("/api").unwrap_or(address);
     TABLE.iter().find(|(m, p, _)| *p == a && m.contains(method)).map(|t| t.2)
+}
+
+/// Addresses that ask again when the last check is older than 15 minutes, so that an open browser
+/// or a stolen session is not enough for them.
+#[rustfmt::skip]
+const CAREFUL: &[(&[Method], &str)] = &[
+    (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"),
+    (W, "/second/start"), (W, "/second"), (W, "/second/codes"), (W, "/passkeys/start"), (W, "/passkeys"), (W, "/passkeys/{id}"), (R, "/confirm"),
+    (W, "/vault/key"), (W, "/vault/recover"),
+    (W, "/storage/drive"), (W, "/storage/memory"),
+    (W, "/updates/upload"), (W, "/updates/install"), (W, "/updates/rollback"), (W, "/updates/token"),
+    (R, "/backups/file"), (W, "/backups/restore"), (W, "/terminal"),
+];
+pub fn careful(method: &Method, address: &str) -> bool {
+    let a = address.strip_prefix("/api").unwrap_or(address);
+    CAREFUL.iter().any(|(m, p)| *p == a && m.contains(method))
 }
 
 /// What one group allows, or one person in all of their groups together.
@@ -214,7 +234,7 @@ mod tests {
     #[test]
     fn only_harmless_addresses_are_open() {
         let open: Vec<_> = TABLE.iter().filter(|t| t.2 == Open).map(|t| t.1).collect();
-        assert_eq!(open, ["/health", "/nuvora-ca.crt", "/me", "/login", "/setup", "/share/join/{code}"]);
+        assert_eq!(open, ["/health", "/nuvora-ca.crt", "/me", "/login", "/setup", "/login/code", "/login/passkey-start", "/login/passkey", "/share/join/{code}"]);
     }
     #[test]
     fn groups_add_up_and_tokens_cut_down() {

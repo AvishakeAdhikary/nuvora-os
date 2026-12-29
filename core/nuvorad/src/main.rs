@@ -20,6 +20,7 @@ mod network;
 mod platform;
 mod rights;
 mod routines;
+mod second;
 mod serve;
 mod share;
 mod sound;
@@ -50,6 +51,7 @@ pub struct App {
     pub http: reqwest::Client,
     pub agent: agent::Memory,
     pub tls: tls::Tls,
+    pub steps: second::Steps,
     /// Counts up when anybody's rights change, so that live connections end and start again.
     pub access: tokio::sync::watch::Sender<u64>,
 }
@@ -70,7 +72,9 @@ impl<T: Into<anyhow::Error>> From<T> for E {
 }
 impl IntoResponse for E {
     fn into_response(self) -> Response {
-        (self.0, Json(json!({ "error": self.1 }))).into_response()
+        // A few answers carry more than a text.
+        let more = self.1.starts_with('{').then(|| serde_json::from_str::<Value>(&self.1).ok()).flatten().filter(|v| v["error"].is_string());
+        (self.0, Json(more.unwrap_or_else(|| json!({ "error": self.1 })))).into_response()
     }
 }
 pub type R = Result<Json<Value>, E>;
@@ -155,6 +159,7 @@ pub fn router(app: Arc<App>) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .merge(auth::routes())
+        .merge(second::routes())
         .merge(system::routes())
         .merge(apps::routes())
         .merge(files::routes())
@@ -198,6 +203,7 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
         rooms: Default::default(),
         agent: Default::default(),
         tls: Default::default(),
+        steps: Default::default(),
         access: Default::default(),
         http: reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(std::time::Duration::from_secs(10)).build()?,
     }))

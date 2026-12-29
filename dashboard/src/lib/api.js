@@ -1,5 +1,6 @@
 // The only way the dashboard talks to the server.
 import { toast, state } from "./store.js";
+import { sure } from "./sure.js";
 
 export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -21,8 +22,15 @@ export async function api(method, path, body, opt = {}) {
   const v = json ? await r.json() : opt.text === false ? r : await r.text();
   if (r.ok) return v;
   if (r.status === 401 && state.me?.user) state.me = { ...state.me, user: null };
+  // The server wants to know that it is still the same person. Afterwards the request runs again.
+  if (v?.confirm && !opt.again) {
+    if (await sure()) return api(method, path, body, { ...opt, again: true });
+    throw new ApiError(r.status, "Nothing was changed.");
+  }
   if (v?.https) { state.plain = true; throw new ApiError(r.status, ""); }
-  throw new ApiError(r.status, v?.error || `The server answered with an error (${r.status}).`);
+  const e = new ApiError(r.status, v?.error || `The server answered with an error (${r.status}).`);
+  e.more = v;
+  throw e;
 }
 export const get = (p, o) => api("GET", p, undefined, o);
 export const post = (p, b = {}, o) => api("POST", p, b, o);

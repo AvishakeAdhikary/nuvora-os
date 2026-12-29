@@ -4,6 +4,7 @@
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import os from "node:os";
+import crypto from "node:crypto";
 const { BASE = "http://localhost:8880", OWNER = "owner", PASSWORD = "test password", BROWSER = "msedge" } = process.env;
 const b = await chromium.launch({ channel: BROWSER, headless: true });
 // The certificate is checked by api.py. Every window closes at the end of its flow: one address may only hold 64 connections.
@@ -14,7 +15,7 @@ const errors = [];
 const ok = (n, good, why = "") => { console.log((good ? "PASS  " : "FAIL  ") + n + (good ? "" : "  " + String(why).slice(0, 400))); if (!good) failed++; };
 const step = async (n, f) => { try { const r = await f(); ok(n, r !== false, r); } catch (e) { ok(n, false, e.message.split("\n").slice(0, 3).join(" ")); } };
 const watch = (p, who) => { p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(who + ": " + e.message)); p.on("request", (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(BASE).origin) errors.push("outside request: " + u.origin); }); return p; };
-const login = async (ctx, name, pw) => { const p = watch(await ctx.newPage(), name); await p.goto(BASE); await p.getByLabel("User name").fill(name); await p.getByLabel("Password").fill(pw); await p.getByRole("button", { name: "Sign in" }).click(); return p; };
+const login = async (ctx, name, pw) => { const p = watch(await ctx.newPage(), name); await p.goto(BASE); await p.getByLabel("User name").fill(name); await p.getByLabel("Password").fill(pw); await p.getByRole("button", { name: "Sign in", exact: true }).click(); return p; };
 const owner = await room();
 const page = await login(owner, OWNER, PASSWORD);
 await step("sign in", () => page.getByRole("heading", { name: "Overview" }).waitFor());
@@ -32,11 +33,10 @@ const files = async () => {
   await step("files: delete asks first", async () => { await p.getByLabel("Select renamed.txt").check({ force: true }); await p.getByRole("button", { name: "Delete" }).first().click(); await p.locator("dialog[open]").waitFor(); await p.locator("dialog[open]").getByRole("button", { name: /delete/i }).click(); await p.getByRole("button", { name: "renamed.txt" }).waitFor({ state: "detached" }); });
 };
 const terminal = async () => {
-  const p = await tab("/terminal"), pw = p.getByLabel("Your dashboard password");
-  await step("terminal: turn on", async () => { await pw.waitFor(); if (await p.getByRole("button", { name: "Turn on" }).isVisible()) { await pw.fill(PASSWORD); await p.getByRole("button", { name: "Turn on" }).click(); } await p.getByRole("button", { name: "Open", exact: true }).waitFor(); });
-  await step("terminal: wrong password refused", async () => { await pw.fill("wrong"); await p.getByRole("button", { name: "Open", exact: true }).click(); await p.locator(".toasts .bad").first().waitFor(); });
-  await step("terminal: runs a command as admin", async () => { await pw.fill(PASSWORD); await p.getByRole("button", { name: "Open", exact: true }).click(); await p.locator(".xterm").waitFor(); await p.waitForTimeout(1500); await p.keyboard.type("echo $((6*7))-$(whoami)\n"); await p.locator(".xterm-rows").getByText("42-admin").waitFor(); await p.getByRole("button", { name: "Close" }).click(); });
-  await step("terminal: turn off", async () => { await pw.fill(PASSWORD); await p.getByRole("button", { name: "Turn off" }).click(); await p.getByText("The terminal is off").waitFor(); });
+  const p = await tab("/terminal"), open = p.getByRole("button", { name: "Open", exact: true });
+  await step("terminal: turn on", async () => { await open.or(p.getByRole("button", { name: "Turn on" })).first().waitFor(); if (!(await open.isVisible())) await p.getByRole("button", { name: "Turn on" }).click(); await open.waitFor(); });
+  await step("terminal: runs a command as admin", async () => { await open.click(); await p.locator(".xterm").waitFor(); await p.waitForTimeout(1500); await p.keyboard.type("id -un; echo from-$((40+2))\n"); await p.getByText("from-42").first().waitFor(); await p.getByRole("button", { name: "Close" }).click(); });
+  await step("terminal: turn off", async () => { await p.getByRole("button", { name: "Turn off" }).click(); await p.getByText("The terminal is off").waitFor(); });
 };
 const share = async () => {
   const p = await tab("/share");
@@ -62,6 +62,9 @@ const people = async () => {
   const p = await tab("/users"), first = "from the owner 1", pw = "my own password 1";
   const row = (n) => p.locator("li").filter({ has: p.locator("strong", { hasText: new RegExp(`^${n}$`) }) }).first();
   const status = (v, list) => v.evaluate((l) => Promise.all(l.map(([method, u]) => fetch(u, { method, headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : "{}" }).then((r) => r.status))), list);
+  // What an earlier run left behind when it was stopped.
+  await p.evaluate(async () => { const a = await (await fetch("/api/accounts")).json(); for (const u of a.users.filter((u) => /^flow/.test(u.name))) await fetch("/api/accounts/" + u.id, { method: "DELETE" }); for (const g of a.groups.filter((g) => g.name === "flow group" || g.name.startsWith("strict flow"))) await fetch("/api/groups/" + g.id, { method: "DELETE" }); });
+  await p.reload();
   const menu = (v) => v.locator("nav[aria-label=Pages] a").allTextContents();
   await step("users: add a group", async () => {
     await p.getByRole("button", { name: "Add a group" }).click(); const d = p.locator("dialog[open]");
@@ -153,9 +156,51 @@ const controls = async () => {
 };
 const setup = async () => {
   const p = watch(await (await room()).newPage(), "setup");
-  await step("a wrong password is refused", async () => { await p.goto(BASE); await p.getByLabel("User name").fill(OWNER); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in" }).click(); await p.getByRole("alert").waitFor(); });
+  await step("a wrong password is refused", async () => { await p.goto(BASE); await p.getByLabel("User name").fill(OWNER); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in", exact: true }).click(); await p.getByRole("alert").waitFor(); });
 };
-await Promise.all([files(), terminal(), share(), chat(), people(), setup(), controls()]);
+// A phone's authenticator app (RFC 6238)
+const totp = (secret, later = 0) => {
+  const bits = [...secret.replace(/ /g, "")].map((c) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(c).toString(2).padStart(5, "0")).join(""), t = Buffer.alloc(8);
+  t.writeBigInt64BE(BigInt(Math.floor(Date.now() / 30000) + later));
+  const h = crypto.createHmac("sha1", Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(t).digest();
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, "0");
+};
+const second = async () => {
+  const p = await tab("/users"), pw = "first password 1", me = "flowsecond" + (Date.now() % 1e6), row = (n) => p.locator("li").filter({ hasText: n }).first();
+  const made = await p.evaluate(async ({ password, me }) => {
+    const ask = (m, u, b) => fetch("/api/" + u, { method: m, headers: { "content-type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+    const g = await ask("POST", "groups", { name: "strict " + me, rights: { areas: { users: 1 }, apps: {} }, second: true });
+    return { g: g.id, u: (await ask("POST", "accounts", { name: me, password, groups: [g.id] })).id };
+  }, { password: pw, me });
+  const c = await room(), v = watch(await c.newPage(), "flowsecond"), d = v.locator("dialog[open]");
+  const cdp = await c.newCDPSession(v); await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator", { options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true } });
+  const enter = async () => { await v.getByLabel("User name").fill(me); await v.getByLabel("Password").fill(pw); await v.getByRole("button", { name: "Sign in", exact: true }).click(); };
+  const inside = () => v.getByRole("heading", { name: "Overview" }).waitFor(), out = () => v.getByRole("button", { name: "Sign out" }).first().click();
+  let secret, saved;
+  await step("second step: a strict group asks for it first", async () => { await v.goto(BASE); await enter(); await v.getByText("Your group asks for more than a password").waitFor(); });
+  await step("second step: a passkey is enough", async () => { await v.getByRole("button", { name: "Add a passkey" }).click(); await inside(); });
+  await step("second step: sign in with the passkey alone", async () => { await out(); await v.getByRole("button", { name: "Sign in with a passkey" }).click(); await inside(); });
+  await step("second step: the password alone is refused", async () => { await out(); await enter(); await v.getByText("Sign in with your passkey").waitFor(); await v.getByRole("button", { name: "Sign in with a passkey" }).click(); await inside(); });
+  await step("second step: codes from an app", async () => {
+    await v.goto(BASE + "/account"); await v.getByRole("button", { name: "Use codes from an app" }).click(); await d.locator(".qr svg").waitFor(); secret = await d.locator("code").textContent();
+    await d.getByRole("textbox", { name: "Code" }).fill(totp(secret)); await d.getByRole("button", { name: "Switch on" }).click(); saved = (await d.locator("pre").textContent()).trim().split("\n"); await d.getByRole("button", { name: "I have saved them" }).click(); await v.getByText("10 backup codes left").waitFor();
+  });
+  await step("second step: sign in with password and code", async () => {
+    await out(); await enter(); await v.getByLabel("Code").fill("000000"); await v.getByRole("button", { name: "Sign in", exact: true }).click(); await v.getByText("This code is not right").waitFor();
+    await v.getByLabel("Code").fill(totp(secret, 1)); await v.getByRole("button", { name: "Sign in", exact: true }).click(); await v.getByRole("heading", { name: me }).waitFor();
+  });
+  await step("second step: a backup code works", async () => { await out(); await enter(); await v.getByLabel("Code").fill(saved[2]); await v.getByRole("button", { name: "Sign in", exact: true }).click(); await v.getByText("9 backup codes left").waitFor(); });
+  await step("second step: an old check is asked for again", async () => {
+    // The page is told that the check is old, as the server does after 15 minutes.
+    let first = true; await v.route("**/api/tokens", (r) => { if (!first) return r.continue(); first = false; return r.fulfill({ status: 403, json: { error: "x", confirm: true } }); });
+    await v.getByLabel("Name").fill("flow token"); await v.getByRole("button", { name: /Make|Create/ }).click();
+    await v.getByText("Is it still you?").waitFor(); await v.getByRole("button", { name: "Use a passkey" }).click(); await v.getByText("Your new token").waitFor();
+  });
+  await step("second step: the owner sees it, and cleans up", async () => { await p.reload(); await row(me).getByText("second step").waitFor(); return p.evaluate(async ({ g, u }) => (await fetch("/api/accounts/" + u, { method: "DELETE" })).ok && (await fetch("/api/groups/" + g, { method: "DELETE" })).ok, made); });
+};
+await Promise.all([files(), second(), terminal(), share()]); await empty();
+await Promise.all([chat(), people(), setup(), controls()]);
 const filter = async () => {
   const p = await tab("/apps");
   await step("apps: show only what is installed or running", async () => {

@@ -362,8 +362,9 @@ struct Settings {
 }
 async fn set_settings(State(app): S, Extension(w): crate::auth::Me, Json(b): Json<Settings>) -> R {
     // An SSH key signs in as the administrator of the whole system.
-    if (b.ssh_keys.is_some() || b.plain_programs.is_some()) && !w.is_some_and(|w| w.rights.owner && w.person()) {
-        return Err(E(axum::http::StatusCode::FORBIDDEN, "Only an owner can change this.".into()));
+    if b.ssh_keys.is_some() || b.plain_programs.is_some() {
+        let w = w.filter(|w| w.rights.owner && w.person()).ok_or(E(axum::http::StatusCode::FORBIDDEN, "Only an owner can change this.".into()))?;
+        crate::second::ask_again(&app, &w)?;
     }
     if let Some(p) = b.plain_programs {
         app.db.set("plain_programs", &p)?;

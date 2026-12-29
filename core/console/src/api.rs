@@ -54,9 +54,25 @@ impl Api {
     pub fn put(&mut self, path: &str, body: Value) -> Result<Value> {
         self.send("PUT", path, &body)
     }
-    pub fn sign_in(&mut self, name: &str, password: &str) -> Result<()> {
-        self.post("login", json!({ "name": name, "password": password }))?;
-        if self.get("me")?["must_change"] == true {
+    /// `Some` is the number of a conversation that still needs a code.
+    pub fn sign_in(&mut self, name: &str, password: &str) -> Result<Option<String>> {
+        let r = self.post("login", json!({ "name": name, "password": password }))?;
+        match r["code"].as_str() {
+            Some(c) => Ok(Some(c.to_owned())),
+            None => self.ready().map(|_| None),
+        }
+    }
+    pub fn sign_in_code(&mut self, id: &str, code: &str) -> Result<()> {
+        self.post("login/code", json!({ "id": id, "code": code }))?;
+        self.ready()
+    }
+    fn ready(&mut self) -> Result<()> {
+        let me = self.get("me")?;
+        if me["must_second"] == true {
+            self.sign_out();
+            bail!("Set up your second step first: sign in to the dashboard in a browser.");
+        }
+        if me["must_change"] == true {
             self.sign_out();
             bail!("Choose your own password first: sign in to the dashboard in a browser.");
         }

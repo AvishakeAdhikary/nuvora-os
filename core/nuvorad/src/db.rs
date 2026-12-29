@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user INTEGER NOT NUL
 CREATE TABLE IF NOT EXISTS tokens(id INTEGER PRIMARY KEY, name TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, scope TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER, expires INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, kind TEXT NOT NULL, rights TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS members(user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, grp INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE, PRIMARY KEY(user, grp));
+CREATE TABLE IF NOT EXISTS passkeys(id INTEGER PRIMARY KEY, user INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, host TEXT NOT NULL, cred TEXT UNIQUE NOT NULL, data TEXT NOT NULL, created INTEGER NOT NULL, seen INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS checks(session TEXT PRIMARY KEY REFERENCES sessions(token) ON DELETE CASCADE, time INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, who TEXT NOT NULL, address TEXT NOT NULL, action TEXT NOT NULL, status INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS inbox(id INTEGER PRIMARY KEY, time INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, read INTEGER NOT NULL DEFAULT 0);
@@ -48,6 +50,13 @@ impl Db {
         for (table, column, kind) in [
             ("tokens", "expires", "INTEGER NOT NULL DEFAULT 0"),
             ("tokens", "user", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+            // Never add one to `sessions`: versions before 0.5 fill it by position, and could not
+            // sign anybody in after a rollback.
+            ("groups", "second", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "totp", "TEXT NOT NULL DEFAULT ''"),
+            ("users", "totp_used", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "backup", "TEXT NOT NULL DEFAULT ''"),
+            ("users", "handle", "TEXT NOT NULL DEFAULT ''"),
             ("users", "placed", "INTEGER NOT NULL DEFAULT 0"),
             ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
             ("users", "must_change", "INTEGER NOT NULL DEFAULT 0"),
