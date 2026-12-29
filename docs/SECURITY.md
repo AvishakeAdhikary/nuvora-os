@@ -6,7 +6,7 @@
 |---|---|
 | Accounts | No default password. The first account needs a random code that is only on the card. Passwords are stored with Argon2id. What an account may do comes from its groups, down to single apps. Everything that is not allowed is refused: a test goes through every address of the API and fails if one has no permission |
 | Sessions | Random tokens, stored hashed. The cookie is HttpOnly, SameSite and only sent over HTTPS. A session ends after 14 days without use and after 90 days at the latest, and an account has at most 20. Changes need a request from the dashboard itself |
-| Encryption | The dashboard and its API answer only over HTTPS. Plain HTTP leads to the certificate and to HTTPS. The server makes its own certificate authority; its key never leaves the server and is stored encrypted. The authority is limited to `.local`, `.internal`, `.home.arpa`, the server's own name and private addresses, so it cannot be used to imitate other websites |
+| Encryption | The dashboard and its API answer only over HTTPS. Plain HTTP leads to the certificate and to HTTPS. The server makes its own certificate authority; its key never leaves the server and is stored encrypted. The authority is limited to the endings `.local`, `.lan`, `.internal` and `.home.arpa` and to private addresses, so it cannot be used to imitate other websites |
 | Second step | Passkeys, or codes from an authenticator app with one-time backup codes. Each code works once. A group can require it for its members |
 | Asking again | Accounts, erasing, updates, stored passwords and the terminal ask who you are if the last check is older than 15 minutes |
 | Sign-ins | A message for each new browser. The Users page shows all sessions and can end them |

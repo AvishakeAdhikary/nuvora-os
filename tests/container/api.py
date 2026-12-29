@@ -1084,9 +1084,12 @@ def people():
         ok("network drive: a short password is refused", call("PUT", "/api/mine/access", {"drive": "short"}, session=anna)[0] == 400)
         r = call("PUT", "/api/mine/access", {"drive": "drive password"}, session=anna)
         ok("network drive: a password", r[0] == 200 and call("GET", "/api/mine", session=anna)[1]["access"]["drive"] is True, r[1])
-        mount = lambda share, user, pw: sh(f"mkdir -p /run/m; mount -t cifs //127.0.0.1/{share} /run/m -o 'username={user},password={pw},vers=3.0' 2>&1 && ls /run/m; umount /run/m 2>/dev/null")
+        # The client of the kernel would look outside the container, so this one is a program.
+        prog = "import sys; from samba.samba3 import libsmb_samba_internal as l, param; from samba.credentials import Credentials as C; p = param.get_context(); p.load('/etc/samba/smb.conf'); c = C(); c.guess(p); c.set_domain('WORKGROUP'); c.set_username(sys.argv[2]); c.set_password(sys.argv[3]); print([e['name'] for e in l.Conn('127.0.0.1', sys.argv[1], p, c).list('')])"
+        mount = lambda share, user, pw: sh(shlex.join(["python3", "-c", prog, share, user, pw]) + " 2>&1")
         ok("network drive: the private files", "diary.txt" in mount("anna", "anna", "drive password"), mount("anna", "anna", "drive password"))
         ok("network drive: not with a wrong password", "diary.txt" not in mount("anna", "anna", "other password"))
+        r = mount("owner", "anna", "drive password"); ok("network drive: not the files of others", "DENIED" in r, r)
         ok("network drive: off", call("PUT", "/api/mine/access", {"drive": ""}, session=anna)[0] == 200 and "diary.txt" not in mount("anna", "anna", "drive password"))
     else:
         print("INFO  network drive: not tested, the app for network folders is not installed")
