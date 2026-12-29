@@ -50,6 +50,18 @@ One PipeWire service runs as `nuvora-audio` and stays off until it is switched o
 
 The voice assistant is two parts: a satellite that listens for the wake word, and `nuvora-voice`, which offers speech recognition (NPU, or processor) and speech output to Home Assistant over the Wyoming protocol. Home Assistant understands the commands.
 
+**Own wake words.** The satellite only knows trained wake words. So `nuvora-voice` listens to the same microphone with a small speech model that writes down sounds, compares them with the sounds of the owner's words, and then tells the satellite to start listening, as a button on it would. How a word sounds comes from a pronunciation list, from the built-in voices saying it, and from the owner's own voice after teaching.
+
+**Models on the NPU.** Rockchip's library ends the whole process when it refuses a model. A child process therefore tries each model first and compares its answer with a stored one.
+
+## Agent
+
+Off by default. While it is off, Home Assistant's own assistant answers, and nothing below is used by voice.
+
+When it is on, the voice pipeline of Home Assistant sends each sentence to `nuvorad` on 127.0.0.1:10301 (Wyoming protocol, connections from root only). The owner's own commands are compared first. Anything else goes to the chosen model, over the OpenAI or the Anthropic protocol, together with the allowed tools. The model may use tools for a limited number of rounds before it has to answer. Home Assistant's tools come from its own interface for assistants, so it decides which devices are shared.
+
+Switching the agent on or off changes the voice pipeline over by itself.
+
 ## Home Assistant
 
 This is the one app that needs Docker, because Home Assistant's own apps are containers. Its Docker lives in the app's folder with its own socket and data, and is removed with it. Nothing else uses it.

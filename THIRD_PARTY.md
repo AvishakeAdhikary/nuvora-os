@@ -32,6 +32,16 @@ Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`. Radxa deletes older pack
 
 All other system packages are Debian 12. Their licences are in `/usr/share/doc/*/copyright` on the server, and `packages.txt` beside each image lists the exact versions.
 
+## Models converted for this project
+
+The release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases/tag/build-files) also holds these models, changed for the NPU by [scripts/npu](scripts/npu/README.md). They keep the licences of their originals, which are inside the files.
+
+| File | Made from | Licence |
+|---|---|---|
+| `voice-npu-rk3566-1.tar.xz` | Piper voices and the sherpa-onnx wake word model `zipformer-zh-en-3M` | Each voice has its own, in `licences/`. The Hindi voices are CC BY-NC-SA 4.0, not for commercial use. Wake word model: Apache-2.0 |
+| `indic-npu-rk3566-1.tar.xz` | AI4Bharat IndicConformer, Hindi and Bengali | MIT |
+| `vits-piper-bn_BD-google-medium-int8.tar.xz` | Piper voice `bn_BD-google-medium` (OpenSLR 37, Google) | CC BY-SA 4.0 |
+
 ## Reused work
 
 | Work | Licence | Used for |
@@ -62,15 +72,16 @@ Nothing here is in the image, except apps marked "in the image".
 | Home Assistant | supervised-1 (updates itself) | Apache-2.0; Docker Engine Apache-2.0 | www.home-assistant.io, download.docker.com |
 | Immich | 3.2.4 | AGPL-3.0 | immich.app |
 | Jellyfin | 12.4 | GPL-2.0 | jellyfin.org |
-| Local AI | 2026.12 | MIT | github.com/ggml-org/llama.cpp |
+| Local AI | 2026.12-2 | MIT; contains Mesa, MIT | github.com/ggml-org/llama.cpp |
 | Minecraft (Paper) | 26.3-273 | GPL-3.0; Minecraft server proprietary | papermc.io |
 | Mosquitto | debian12 | EPL-2.0 | mosquitto.org (in the image) |
 | n8n | 3.4.5 | Sustainable Use License (not open source) | n8n.io |
 | NFS server | debian12 | GPL-2.0 | linux-nfs.org (in the image) |
 | Node-RED | 5.0.10 | Apache-2.0 | nodered.org |
-| Object detection | 3 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
+| Object detection | 4 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
 | opencode | 2.6.7 | MIT | opencode.ai |
 | OpenTubeX Sync | 2026.12 | AGPL-3.0 | github.com/opentubex/sync-server |
+| Private web search | 2026.12.29 | AGPL-3.0 | github.com/searxng/searxng |
 | Prowlarr | 3.2.1.5871 | GPL-3.0 | prowlarr.com |
 | qBittorrent | debian12 | GPL-2.0 | www.qbittorrent.org (in the image) |
 | Radarr | 7.1.2.11103 | GPL-3.0 | radarr.video |
@@ -82,5 +93,5 @@ Nothing here is in the image, except apps marked "in the image".
 | Syncthing | debian12 | MPL-2.0 | syncthing.net (in the image) |
 | Tailscale | 1.106.6 | BSD-3-Clause | tailscale.com |
 | Vaultwarden | 1.38.0 | AGPL-3.0 | github.com/dani-garcia/vaultwarden |
-| Voice assistant | 3 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); SenseVoice model: FunASR model licence, not open source; Hindi and Bengali recognition: AI4Bharat IndicConformer, MIT; Hindi voices CC BY-NC-SA 4.0, not for commercial use; Bengali voices CC BY-SA 4.0; RKNN runtime proprietary | huggingface.co/ai4bharat, github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
+| Voice assistant | 4 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); wake word model Apache-2.0; SenseVoice model: FunASR model licence, not open source; Hindi and Bengali recognition: AI4Bharat IndicConformer, MIT; Hindi voices CC BY-NC-SA 4.0, not for commercial use; Bengali voice CC BY-SA 4.0; RKNN runtime proprietary | huggingface.co/ai4bharat, github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
 | YTPTube | 2026.12 | MIT | github.com/arabcoders/ytptube |

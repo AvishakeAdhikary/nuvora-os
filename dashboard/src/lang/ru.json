@@ -300,7 +300,6 @@
 "Speed": "Скорость",
 "{0} of {1} MHz": "{0} из {1} МГц",
 "Device files": "Файлы устройств",
-"The neural processor runs small vision models in RKNN format. It does not run language models with this board's software.": "Нейропроцессор выполняет небольшие модели зрения в формате RKNN. Языковые модели с ПО этой платы он не выполняет.",
 "NPU load": "Нагрузка NPU",
 "Runtime installed": "Среда выполнения установлена",
 "Video hardware": "Видеооборудование",
@@ -1181,5 +1180,7 @@
 "The NPU failed the test: {0}": "NPU не прошёл проверку: {0}",
 "No driver for the GPU was found.": "Драйвер для GPU не найден.",
 "The model failed its test on the GPU.": "Модель не прошла проверку на GPU.",
-"This machine has no video engine that is ready for use.": "На этой машине нет готового к работе видеоблока."
+"This machine has no video engine that is ready for use.": "На этой машине нет готового к работе видеоблока.",
+"The model is being tested on the GPU.": "Модель проверяется на GPU.",
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "Нейропроцессор выполняет распознавание речи, голоса, ваши слова пробуждения и обнаружение объектов. Программы Rockchip для языковых моделей его не поддерживают."
 }

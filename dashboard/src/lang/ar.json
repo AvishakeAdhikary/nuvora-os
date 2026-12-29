@@ -300,7 +300,6 @@
 "Speed": "السرعة",
 "{0} of {1} MHz": "{0} من {1} ميغاهرتز",
 "Device files": "ملفات الجهاز",
-"The neural processor runs small vision models in RKNN format. It does not run language models with this board's software.": "يشغّل المعالج العصبي نماذج رؤية صغيرة بصيغة RKNN. لا يشغّل نماذج اللغة ببرنامج هذه اللوحة.",
 "NPU load": "حمل NPU",
 "Runtime installed": "بيئة التشغيل مثبتة",
 "Video hardware": "عتاد الفيديو",
@@ -1181,5 +1180,7 @@
 "The NPU failed the test: {0}": "فشلت NPU في الاختبار: {0}",
 "No driver for the GPU was found.": "لم يُعثر على برنامج تشغيل لـ GPU.",
 "The model failed its test on the GPU.": "فشل النموذج في اختباره على GPU.",
-"This machine has no video engine that is ready for use.": "لا يملك هذا الجهاز محرك فيديو جاهزًا للاستخدام."
+"This machine has no video engine that is ready for use.": "لا يملك هذا الجهاز محرك فيديو جاهزًا للاستخدام.",
+"The model is being tested on the GPU.": "يجري اختبار النموذج على GPU.",
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "يشغّل المعالج العصبي التعرف على الكلام والأصوات وكلمات التنبيه الخاصة بك وكشف الأشياء. برامج Rockchip لنماذج اللغة لا تدعمه."
 }

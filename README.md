@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="branding/logo-dark.svg">
+  <img src="branding/logo-light.svg" alt="NuvoraOS" width="320">
+</picture>
+
 # NuvoraOS
 
 A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM64). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware. Apps run directly under systemd. There is no emulation and no Android layer. Docker comes only with Home Assistant, whose own apps need it.
@@ -6,8 +11,11 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 
 ## What it does
 
-- **Apps:** 35 in the catalogue, including Jellyfin, Immich, Home Assistant, AdGuard Home, Samba, Vaultwarden and a local AI model. Each has its own account, memory limit and sandbox. All are off until you install them.
-- **Smart speaker:** with a USB microphone and a speaker it answers questions and controls your home through Home Assistant. Speech stays in the house.
+- **Apps:** 36 in the catalogue, including Jellyfin, Immich, Home Assistant, AdGuard Home, Samba, Vaultwarden and a local AI model. Each has its own account, memory limit and sandbox. All are off until you install them.
+- **Smart speaker:** with a USB microphone and a speaker it answers questions and controls your home through Home Assistant. Speech recognition stays in the house.
+- **Your own wake words:** type up to eight, in English, Hindi or Bengali, and teach them your voice.
+- **An optional agent:** a model of your choice (the local one, or any service with the OpenAI or Anthropic protocol) that controls the home, searches the web, uses other tool servers (MCP) and follows your own commands. It is off until you turn it on; until then Home Assistant's own assistant answers.
+- **Control of the hardware:** choose for each job whether the NPU, GPU, video engine or processor does it, and see what is really used. Clock speeds, kernel values, app limits and configuration files can be changed in the dashboard.
 - **Sound:** USB and Bluetooth speakers (with a USB adapter), several at once and in step.
 - **Cameras:** live view, and a message with a picture when a person or car appears.
 - **Files and storage:** USB drives, shared folders, a file manager, backups and restore.
@@ -17,6 +25,16 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 - **Your own web apps:** deploy from Git or a ZIP file (Node, Python, Go, PHP, Bun, Deno or static).
 - **Six languages:** English, Portuguese, Spanish, Russian, Arabic and Traditional Chinese.
 - **Safe updates:** new versions come from this repository's releases. An update goes to a second system slot. If it does not start properly, the board goes back by itself. Your data is never touched.
+
+## Look at the dashboard first
+
+You do not need the board for this. Install [Node.js](https://nodejs.org), then double-click `preview.cmd` on Windows, or run:
+
+```sh
+cd dashboard && npm ci && npm run demo
+```
+
+Open `http://localhost:5180`. It shows sample data, so nothing you change there is real.
 
 ## Install
 

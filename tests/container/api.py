@@ -7,6 +7,7 @@
   api.py --base http://IP --state FILE remove ID
   api.py … platform            sites, documents, routines, cameras, MCP, accounts
   api.py … deploy RUNTIME…     deploy a small app from a ZIP file, redeploy it by hook, go back after a bad build
+  api.py … --shell CMD agent    the agent with stand-in models; advanced: devices, limits, kernel values, files
   api.py … --shell CMD app-update ID   update, failed update and rollback (CMD runs its argument as root there)
 Uses only the standard library, so it also runs against the board from any computer."""
 import argparse, hashlib, io, json, pathlib, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
@@ -611,12 +612,155 @@ def sound():
     ok("sound: remove the group", audio(do="ungroup", name="group_whole_house")[0] == 200 and not any(o["name"].startswith("group_") for o in st()["outputs"]))
     ok("sound: looking for speakers without an adapter is explained", (lambda b: "USB adapter" in b["message"])(wait_job(audio(do="scan")))) if not st()["adapters"] else None
 
+PEER = """import json,socket,sys
+c=socket.create_connection(("127.0.0.1",int(sys.argv[1])),90); d=sys.argv[3].encode()
+c.sendall(json.dumps({"type":sys.argv[2],"data_length":len(d)}).encode()+b"\\n"+d); f=c.makefile("rb"); h=json.loads(f.readline() or "{}")
+print(json.dumps({"type":h.get("type"),"data":json.loads(f.read(h.get("data_length") or 0) or "{}")}))"""
+def wyoming(port, kind, data, user="root"):
+    """One message over the protocol Home Assistant uses, from inside the machine."""
+    out = sh(f"setpriv --reuid={user} --clear-groups python3 -c {shlex.quote(PEER)} {port} {kind} {shlex.quote(json.dumps(data))} 2>&1")
+    try:
+        return json.loads(out.strip().split("\n")[-1])
+    except ValueError:
+        return {"type": None, "data": out[-300:]}
+
+def agent():
+    """The agent with stand-in models: both protocols, every kind of tool, its locks, and switching it on and off."""
+    import socket, fake_model
+    fake = fake_model.Fake()
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as c:
+        c.connect((HOST, 80)); me = f"http://{c.getsockname()[0]}:{fake.port}"
+    old = call("GET", "/api/agent")[1]["settings"]
+    base = {**old, "servers": [], "commands": [], "prompt": "", "search": {"kind": "", "url": "", "key": ""}}
+    put = lambda **k: call("PUT", "/api/agent", {**base, **k})
+    def engine():
+        t = sh("cat $(find /data/apps/homeassistant -name assist_pipeline.pipelines -path '*.storage*' | head -1)")
+        d = json.loads(t or '{"data":{}}')["data"]
+        return next((i["conversation_engine"] for i in d.get("items", []) if i["name"] == "NuvoraOS"), None)
+    ok("agent: off on a new system", old["on"] is False, old)
+    ok("agent: off, so it does not answer by voice", wyoming(10301, "transcript", {"text": "hello", "language": "en"})["type"] == "not-handled")
+    r = call("PUT", "/api/ai/providers", [{"name": "One", "url": me + "/v1", "key": fake_model.KEY, "model": "fake-small", "api": "openai"}, {"name": "Two", "url": me + "/v1", "key": fake_model.KEY, "model": "fake-large", "api": "anthropic"}])
+    ok("agent: two providers", r[0] == 200, r[1])
+    ok("agent: keys are never shown", fake_model.KEY not in json.dumps([call("GET", "/api/ai")[1], call("GET", "/api/agent")[1]]))
+    r = call("POST", "/api/ai/providers/models", {"name": "One", "url": me + "/v1", "key": "", "model": "", "api": "openai"})
+    ok("agent: finds the models of a provider", r[1] == ["fake-large", "fake-small"], r[1])
+    def chat(text, who, talk, tools=True):
+        code, b, _ = call("POST", "/api/ai/chat", {"provider": who, "tools": tools, "talk": talk, "messages": [{"role": "user", "content": text}]}, timeout=120)
+        v = [json.loads(l[6:]) for l in (b.decode() if isinstance(b, bytes) else str(b)).split("\n") if l.startswith("data: {")]
+        return {"text": "".join(x["choices"][0]["delta"].get("content", "") for x in v if "choices" in x), "steps": [x["tool"] for x in v if "tool" in x], "error": next((x["error"] for x in v if "error" in x), None), "code": code}
+    ok("agent: settings", put(server_act=True, home_all=True, servers=[{"name": "extra", "url": me + "/mcp", "key": "tool-key", "on": True}])[0] == 200)
+    for who in ("One", "Two"):
+        r = chat("hello", who, "a" + who, tools=False); ok(f"agent {who}: plain answer", r["text"] == "Fake answer to: hello", (r, fake.bad))
+        r = chat('use server_ then use extra_echo {"text": "ping"}', who, "b" + who)
+        ok(f"agent {who}: two tools, one after the other", len(r["steps"]) == 2 and all(x["ok"] for x in r["steps"]) and "echo ping" in r["text"], (r, fake.bad))
+        r = chat("hello again", who, "b" + who); ok(f"agent {who}: the conversation goes on", r["text"].endswith("Fake answer to: hello again"), (r, fake.bad))
+        r = chat("use no_such_tool", who, "c" + who); ok(f"agent {who}: an unknown tool is an error the model sees", r["steps"] and not r["steps"][0]["ok"] and "no tool" in r["text"], (r, fake.bad))
+    names = {t["name"] for t in call("GET", "/api/agent/tools")[1]["tools"]}
+    ok("agent: tool list", {"web_read", "remember", "extra_echo", "home_action"} <= names, names)
+    print(f"INFO  agent: {len(names)} tools: {' '.join(sorted(names))}")
+    r = chat('use web_read {"url": "https://example.com/"}', "One", "web")
+    ok("agent: reads a web page", "Example Domain" in r["text"], r)
+    r = chat('use home_action {"action": "homeassistant.restart", "data": {}}', "One", "web")
+    ok("agent: after a web page, tools that act are locked", not r["steps"][0]["ok"] and "locked" in r["text"], r)
+    for u in ("http://127.0.0.1/", f"http://{HOST}/", "http://localhost:8123/", "http://[::1]/", me + "/v1/models"):
+        r = chat("use web_read " + json.dumps({"url": u}), "One", "inside")
+        ok(f"agent: {u.replace(me, 'http://own-network')} is refused", r["steps"] and not r["steps"][0]["ok"], r)
+    if app("searxng")["installed"]:
+        r = chat('use web_search {"query": "Debian Linux"}', "One", "find")
+        ok("agent: searches the web", r["steps"][0]["ok"] and "http" in r["text"], r)
+    r = chat('use remember {"fact": "The cat is called Pixel."}', "One", "note")
+    ok("agent: remembers a fact", "The cat is called Pixel." in call("GET", "/api/agent")[1]["notes"], r)
+    call("PUT", "/api/agent/notes", [])
+    if app("homeassistant")["installed"]:
+        r = chat('use home_find {"query": "sun"}', "Two", "home"); ok("agent: finds entities", "sun.sun" in r["text"], r)
+        r = chat('use home_action {"action": "persistent_notification.create", "data": {"message": "from the agent", "notification_id": "agent_test"}}', "Two", "home")
+        ok("agent: runs a Home Assistant action", r["steps"][0]["ok"], r)
+        r = chat('use home_automation {"id": "agent_test", "alias": "Agent test", "triggers": [{"trigger": "sun", "event": "sunset"}], "actions": [{"action": "persistent_notification.create", "data": {"message": "x"}}]} then use home_find {"query": "agent_test"}', "Two", "home")
+        ok("agent: makes an automation", r["steps"][0]["ok"] and "automation.agent_test" in r["text"], r)
+        ok("agent: gets the tools Home Assistant offers assistants", any(n.startswith("Hass") or n == "GetLiveContext" or n == "GetDateTime" for n in names), names)
+    # The switch: Home Assistant is told who answers, and told again when it goes back.
+    before = engine()
+    cmds = [{"phrases": ["good night {who}"], "kind": "say", "text": "Sleep well, {who}."}, {"phrases": ["{x}"], "kind": "say", "text": "x"}]
+    ok("agent: a command of only a slot is refused", put(commands=cmds)[0] == 400)
+    r = put(on=True, provider="Two", commands=cmds[:1])
+    if "job" in r[1]: job("agent: turn on", r, 300)
+    else: ok("agent: turn on", r[0] == 200, r[1])
+    if app("voice")["installed"] and app("homeassistant")["installed"]:
+        ok("agent: Home Assistant uses it", engine() not in (before, None), (before, engine()))
+    r = wyoming(10301, "transcript", {"text": "Good night, Anna.", "language": "en"})
+    ok("agent: a command of the owner answers by itself", r["type"] == "handled" and r["data"]["text"] == "Sleep well, anna.", r)
+    r = wyoming(10301, "transcript", {"text": "how are you", "language": "en", "context": {"conversation_id": "1"}})
+    ok("agent: the model answers everything else", r["type"] == "handled" and "how are you" in r["data"]["text"], r)
+    r = wyoming(10301, "transcript", {"text": "hello", "language": "en"}, user=2160)
+    ok("agent: other apps cannot talk to it", r["type"] is None, r)
+    r = call("GET", "/api/agent/runs")[1]; ok("agent: latest answers", r and r[0]["from"] == "voice", r[:1])
+    r = put(on=False)
+    if "job" in r[1]: job("agent: turn off", r, 300)
+    ok("agent: Home Assistant's own assistant is back", engine() == before, (before, engine()))
+    ok("agent: off again, it does not answer", wyoming(10301, "transcript", {"text": "Good night, Anna.", "language": "en"})["type"] == "not-handled")
+    ok("agent: every request was as the services want it", not [x for x in fake.bad if "max_completion_tokens" not in x], fake.bad)
+    call("PUT", "/api/ai/providers", []); put(provider="")
+
+def advanced():
+    """What runs where, limits, kernel values and configuration files, on whichever apps are installed."""
+    d = lambda: call("GET", "/api/devices")[1]
+    for j in d()["jobs"]:
+        if not j["running"]:
+            continue
+        n = f"devices: {j['app']} {j['key']}"
+        ok(f"{n} says where it runs", j["on"] in ("npu", "gpu", "cpu", "video"), j)
+        for bad in j["blocked"]:
+            ok(f"{n} on {bad} is refused with the reason", call("PUT", "/api/devices", {"app": j["app"], "key": j["key"], "value": bad})[1].get("error") == j["blocked"][bad], j["blocked"])
+    if app("llama")["installed"]:
+        r = call("PUT", "/api/devices", {"app": "llama", "key": "engine", "value": "gpu"}); ok("devices: choose the GPU", r[0] == 200, r[1])
+        wait_running("llama", "after the change", 300)
+        for _ in range(150):  # it says so while it tests the GPU
+            j = next(j for j in d()["jobs"] if j["app"] == "llama")
+            if j["on"] and (j["on"] == "gpu" or j["why"]): break
+            time.sleep(2)
+        ok("devices: a part that does not work is replaced, with the reason", j["choice"] == "gpu" and (j["on"] == "gpu" or j["on"] == "cpu" and j["why"]), j)
+        print(f"INFO  devices: asked for the GPU, runs on {j['on']}: {j['why']}")
+        call("PUT", "/api/devices", {"app": "llama", "key": "engine", "value": "auto"}); wait_running("llama", "on automatic again", 300)
+    i = next((x for x in ("searxng", "caddy", "llama") if app(x)["installed"]), None)
+    if i:
+        name = call("GET", f"/api/apps/{i}/advanced")[1]["services"][0]["name"]; u = f"nuvora-app-{i}-{name}.service"
+        show = lambda *k: dict(l.split("=", 1) for l in sh(f"systemctl show {u} " + " ".join("-p " + x for x in k)).split("\n") if "=" in l)
+        first = show("MemoryMax", "CPUQuotaPerSecUSec", "CPUWeight", "Nice")
+        r = call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {"memory_mb": 700, "cpu_percent": 150, "cpu_weight": 50, "io_weight": 0, "nice": 5, "cores": "0-1", "env": {"MY_WORD": "a b", "MY_API_KEY": "hidden-word"}}})
+        ok("limits: saved", r[0] == 200, r[1]); wait_running(i, "with the limits")
+        v = show("MemoryMax", "CPUQuotaPerSecUSec", "CPUWeight", "Nice", "AllowedCPUs", "CPUAffinity")
+        ok("limits: systemd uses them", v["MemoryMax"] == str(700 << 20) and v["CPUQuotaPerSecUSec"] == "1.500000s" and v["CPUWeight"] == "50" and v["Nice"] == "5" and "0-1" in (v["AllowedCPUs"], v["CPUAffinity"]), v)
+        env = sh(f"tr '\\0' '\\n' < /proc/$(systemctl show -P MainPID {u})/environ")
+        ok("limits: extra environment", "MY_WORD=a b" in env and "MY_API_KEY=hidden-word" in env, [l.split("=")[0] for l in env.split("\n")])
+        ok("limits: a secret value is not shown again", "hidden-word" not in json.dumps(call("GET", f"/api/apps/{i}/advanced")[1]) and "hidden-word" not in sh("cat /data/nuvora/apps/*.json 2>/dev/null"))
+        ok("limits: nonsense is refused", call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {"cores": "0; reboot"}})[0] == 400)
+        ok("limits: taken away", call("PUT", f"/api/apps/{i}/advanced", {"service": name, "tweak": {}})[0] == 200); wait_running(i, "without them")
+        ok("limits: as before", show(*first) == first, (first, show(*first)))
+    if app("searxng")["installed"]:
+        f = call("GET", "/api/apps/searxng/files")[1]; p = next((x for x in f if x.endswith("settings.yml")), "")
+        ok("config: files are listed", p, f)
+        t = call("GET", f"/api/apps/searxng/file?path={urllib.parse.quote(p)}")[1]
+        b = {"path": p, "text": t["text"] + "# my line\n", "mark": t["mark"]}
+        ok("config: saved", call("PUT", "/api/apps/searxng/file", b)[0] == 200 and "# my line" in call("GET", f"/api/apps/searxng/file?path={urllib.parse.quote(p)}")[1]["text"])
+        ok("config: a change by someone else is not overwritten", call("PUT", "/api/apps/searxng/file", {**b, "text": "x"})[0] == 400)
+        for bad in ("../../../../etc/shadow", "/etc/shadow", "config/../../x"):
+            ok(f"config: {bad} is refused", call("GET", f"/api/apps/searxng/file?path={urllib.parse.quote(bad)}")[0] == 400)
+        t = call("GET", f"/api/apps/searxng/file?path={urllib.parse.quote(p)}")[1]; call("PUT", "/api/apps/searxng/file", {"path": p, "text": t["text"].replace("# my line\n", ""), "mark": t["mark"]})
+    t = call("GET", "/api/settings")[1]; tune = t["tuning"]
+    ok("kernel: a value outside its limits is refused", call("POST", "/api/settings", {"tuning": {**tune, "kernel": {"vm.swappiness": 999}}})[0] == 400)
+    ok("kernel: another name is refused", call("POST", "/api/settings", {"tuning": {**tune, "kernel": {"kernel.core_pattern": 1}}})[0] == 400)
+    was = sh("sysctl -n vm.swappiness").strip(); other = "41" if was != "41" else "42"
+    r = call("POST", "/api/settings", {"tuning": {**tune, "kernel": {"vm.swappiness": int(other)}}}); now = sh("sysctl -n vm.swappiness").strip()
+    # A container may not change the kernel it shares.
+    ok("kernel: a value is set", now == other or "container" in a.shell and r[0] in (200, 400), (r[1], now))
+    r = call("POST", "/api/settings", {"tuning": {**tune, "kernel": {}}}); ok("kernel: and comes back", sh("sysctl -n vm.swappiness").strip() == was, r[1])
+
 def smart_speaker():
     """Speech goes in through a virtual microphone and the answer is heard on a virtual speaker."""
     import re
     job("speaker: turn sound on", audio(do="power", on=True))
     sh(PA + "bash -c 'pactl load-module module-null-sink sink_name=spk; pactl load-module module-null-sink sink_name=micin; pactl load-module module-remap-source master=micin.monitor source_name=vmic source_properties=device.description=vmic; pactl set-default-sink spk; pactl set-default-source vmic'")
-    v = "R=$(ls -d /data/apps/voice/releases/*/ | head -1); V=\"/usr/lib/nuvora/nuvora-voice\"; L=$R/sherpa/lib/libsherpa-onnx-c-api.so; "
+    v = "R=$(ls -d /data/apps/voice/releases/*/ | tail -1); V=\"/usr/lib/nuvora/nuvora-voice\"; L=$R/sherpa/lib/libsherpa-onnx-c-api.so; "
     # A microphone appeared, so the speaker service has to start listening by itself.
     unit, t0 = "nuvora-app-voice-satellite.service", time.time()
     seen = lambda: "vmic" in sh(f"journalctl -u nuvora-helper -o cat --no-pager --since @{int(t0) - 1} | grep 'microphones changed'")
@@ -665,6 +809,101 @@ def smart_speaker():
         print(f"INFO  speaker {lang}: question, as recognised, answer: {log}")
         ok(f"speaker: question and spoken answer in {lang}", log[-1] != "no answer with a time", log)
     call("POST", "/api/apps/voice/settings", {"settings": {"language": "en"}})
+
+VOICE = "R=$(ls -d /data/apps/voice/releases/*/ | tail -1); V=\"/usr/lib/nuvora/nuvora-voice\"; L=$R/sherpa/lib/libsherpa-onnx-c-api.so; "
+def spoken(text, file, voice="ryan"):
+    sh(VOICE + f"$V say --lib $L --voices $R/voices --voice {voice} --text {shlex.quote(text)} --out /run/{file}.wav")
+def play_and_listen(files, seconds=16, language=""):
+    """Plays recordings into the virtual microphone and returns what the virtual speaker said, as text."""
+    plays = "; sleep 1.2; ".join(f"pw-play --target micin /run/{f}.wav" for f in files)
+    sh(PA + f"bash -c 'timeout {seconds} pw-record --target spk -P stream.capture.sink=true --channels 1 --rate 16000 --format s16 /run/answer.wav & sleep 1; {plays}; wait'")
+    own = f"--indic $R/indic --language {language}" if language in ("hi", "bn") else ""
+    return json.loads(sh(VOICE + f"$V hear --lib $L {own} --cpu-model $R/cpu/model.int8.onnx --in /run/answer.wav").strip().split("\n")[-1] or "{}").get("text", "")
+def voice_settings(limit=240, **k):
+    """Changes settings of the voice assistant and waits until Home Assistant has it again."""
+    t0 = time.time()
+    good = call("POST", "/api/apps/voice/settings", {"settings": k})[0] == 200
+    while time.time() - t0 < limit and "voice: [" not in sh(f"journalctl -u nuvora-helper -o cat --no-pager --since @{int(t0) - 1}"):
+        time.sleep(2)
+    time.sleep(8)
+    return good
+def virtual_devices():
+    if "sink_name=spk" not in sh(PA + "pactl list short modules"):
+        sh(PA + "bash -c 'pactl load-module module-null-sink sink_name=spk; pactl load-module module-null-sink sink_name=micin; pactl load-module module-remap-source master=micin.monitor source_name=vmic source_properties=device.description=vmic; pactl set-default-sink spk; pactl set-default-source vmic'")
+        time.sleep(20)
+TIME = r"\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve"
+
+def wake_words():
+    """The owner's wake words with the built-in one off: heard, taught, forgotten, and not confused with other speech."""
+    import re
+    virtual_devices()
+    ok("wake: the owner's words, without a built-in one", voice_settings(wake="none", wake_words="Hey Nuvora, Okay computer, শোনো বন্ধু", language="en"))
+    st = lambda: call("GET", "/api/voice/wake")[1]
+    end = time.time() + 180
+    while time.time() < end and not st().get("listening"):
+        time.sleep(2)
+    w = st(); ok("wake: listening", w.get("listening") and [x["word"] for x in w["words"]] == ["Hey Nuvora", "Okay computer", "শোনো বন্ধু"], w)
+    spoken("What time is it?", "ask"); spoken("Okay Nabu.", "nabu"); spoken("The weather is nice, and we will have dinner at the table.", "other")
+    said = play_and_listen(["nabu", "ask"], 12)
+    ok("wake: the built-in word is off", not re.search(TIME, said.lower()), said)
+    before = st()["last"]; said = play_and_listen(["other"], 9); ok("wake: ordinary speech does not wake it", st()["last"] == before, (said, st()["last"]))
+    for word, voice, text in (("Hey Nuvora", "kristin", "Hey Nuvora."), ("শোনো বন্ধু", "bangla_1", "শোনো বন্ধু")):
+        spoken(text, "own", voice)
+        for n in range(4):
+            said = play_and_listen(["own", "ask"])
+            if re.search(TIME, said.lower()): break
+        ok(f"wake: {word}, question and spoken answer (try {n + 1})", re.search(TIME, said.lower()) and (st()["last"] or {}).get("word") == word, (said, st(), sh("journalctl -u 'nuvora-app-voice-*' -o cat --no-pager -n 25")[-1200:]))
+    # Teaching: the button is pressed, then the word is said.
+    ok("wake: only saved words can be taught", "error" in call("POST", "/api/voice/wake/teach", {"word": "Something else"})[1])
+    spoken("Hey Nuvora.", "own", "cori")
+    p = subprocess.Popen(shlex.split(a.shell) + [PA + "bash -c 'sleep 1.5; pw-play --target micin /run/own.wav'"])
+    r = call("POST", "/api/voice/wake/teach", {"word": "Hey Nuvora"}, timeout=60); p.wait()
+    own = lambda: next(x["own"] for x in st()["words"] if x["word"] == "Hey Nuvora")
+    ok("wake: teach your own voice", r[0] == 200 and own() == 1, r[1])
+    ok("wake: only sounds are kept, no recording", "RIFF" not in sh("cat /data/apps/voice/data/wake.json") and "Hey Nuvora" in sh("cat /data/apps/voice/data/wake.json"))
+    ok("wake: forget it", call("POST", "/api/voice/wake/forget", {"word": "Hey Nuvora"})[0] == 200 and own() == 0)
+    ok("wake: back to the built-in word", voice_settings(wake="okay_nabu", wake_words="", language="en"))
+    ok("wake: no own words left", st()["words"] == [] and not st().get("listening"), st())
+
+def chinese():
+    """Question and answer in Chinese."""
+    import re
+    virtual_devices()
+    ok("speaker: change to Chinese", voice_settings(language="zh"))
+    spoken("Okay Nabu.", "nabu")
+    log = []
+    for text in ("现在几点了？", "现在几点", "现在是几点钟？", "几点了？"):
+        spoken(text, "ask", "xiao_ya"); log.append(play_and_listen(["nabu", "ask"]))
+        if re.search(r"点|點|\d", log[-1]): break
+    ok("speaker: question and spoken answer in Chinese", re.search(r"点|點|\d", log[-1]), log)
+    voice_settings(language="en")
+
+def npu_stand_in():
+    """The path to the NPU with a stand-in runtime (fake-rknn.c) and the models before their conversion, from /run/fake-npu.
+    It shows that NuvoraOS talks to the runtime correctly. It says nothing about the real NPU."""
+    virtual_devices()
+    drop = "/run/systemd/system/nuvora-app-voice-speech.service.d"
+    try:
+        sh(VOICE + f"""mkdir -p {drop} /run/fake-npu/driver; printf '[Service]\\nEnvironment=NUVORA_NPU=/run/fake-npu/driver\\nBindReadOnlyPaths=/run/fake-npu\\nBindReadOnlyPaths=/run/fake-npu/librknnrt.so:%s\\nBindReadOnlyPaths=/run/fake-npu/models:%s\\n' "$(realpath $R)/sherpa/lib/librknnrt.so" "$(realpath $R)/converted" > {drop}/90-test.conf; systemctl daemon-reload""")
+        for lang, voice, ask, job in (("hi", "priyamvada", "कितने बजे हैं", "engine_indic"), ("en", "kristin", "", "engine")):
+            voice_settings(language=lang, voice=voice, wake_words="Hey Nuvora")
+            end = time.time() + 240
+            while time.time() < end and not call("GET", "/api/voice/wake")[1].get("listening"): time.sleep(2)
+            d = {j["key"]: j for j in call("GET", "/api/devices")[1]["jobs"] if j["app"] == "voice"}
+            for k in ("engine_voice", "engine_wake") + (("engine_indic",) if lang == "hi" else ()):
+                ok(f"npu {lang}: {k} runs there", d[k]["on"] == "npu", (d[k]["on"], d[k]["why"], sh("journalctl -u nuvora-app-voice-speech -o cat --no-pager -n 15")))
+        # The ready-made general model needs the real runtime, so here it has to fall back and say why.
+        ok("npu: a model that fails its test goes to the processor, with the reason", d["engine"]["on"] == "cpu" and d["engine"]["why"], d["engine"])
+        ok("npu: the processor can be chosen", call("PUT", "/api/devices", {"app": "voice", "key": "engine_voice", "value": "cpu"})[0] == 200)
+        end = time.time() + 240
+        while time.time() < end:
+            j = next(j for j in call("GET", "/api/devices")[1]["jobs"] if j["key"] == "engine_voice")
+            if j["on"]: break
+            time.sleep(2)
+        ok("npu: and is used", j["on"] == "cpu" and not j["why"], j)
+    finally:
+        sh(f"rm -rf {drop}; systemctl daemon-reload")
+        call("PUT", "/api/devices", {"app": "voice", "key": "engine_voice", "value": "auto"}); voice_settings(language="en", voice="kristin", wake_words="")
 
 def hass_apps():
     """Installs an app from Home Assistant's own app store through its Supervisor, and removes it again."""
@@ -754,6 +993,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
+elif a.what in ("agent", "advanced", "wake-words", "chinese", "npu-stand-in"):
+    {"agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

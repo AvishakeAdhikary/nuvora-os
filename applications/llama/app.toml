@@ -83,6 +83,7 @@ if [ "$ENGINE" = gpu ]; then
   if [ -z "$gpu" ]; then why='"No driver for the GPU was found."'
   elif [ "$(cat /nuvora/gpu-passed 2>/dev/null)" = "$TESTED" ]; then on=gpu
   else
+    printf '{"engine":{"want":"gpu","on":null,"why":"The model is being tested on the GPU."}}' > /nuvora/engine.json
     /app/llama-server --model "/models/$MODEL" $args --port 8086 --device "$gpu" --n-gpu-layers 99 & p=$!
     why='"The model failed its test on the GPU."' n=0
     while [ $n -lt 150 ] && kill -0 $p 2>/dev/null; do

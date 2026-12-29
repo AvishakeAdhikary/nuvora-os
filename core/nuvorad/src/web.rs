@@ -116,9 +116,16 @@ pub async fn read(url: &str) -> Result<Value> {
             }
         }
         let t = String::from_utf8_lossy(&b);
-        return Ok(json!({ "url": url.as_str(), "text": short(&if kind.contains("html") { plain(&t) } else { t.into_owned() }, 9000) }));
+        let title = if kind.contains("html") { title(&t) } else { String::new() };
+        return Ok(json!({ "url": url.as_str(), "title": title, "text": short(&if kind.contains("html") { plain(&t) } else { t.into_owned() }, 9000) }));
     }
     bail!("The page sends its visitors around in circles")
+}
+/// The page's name, which is often missing from its text.
+fn title(html: &str) -> String {
+    let at = |s: &str, from: usize| html.as_bytes()[from..].windows(s.len()).position(|w| w.eq_ignore_ascii_case(s.as_bytes())).map(|i| from + i);
+    let Some(i) = at("<title", 0).and_then(|i| at(">", i)) else { return String::new() };
+    at("</title", i).map(|e| short(&plain(&html[i + 1..e]), 200)).unwrap_or_default()
 }
 /// The readable text of an HTML page.
 fn plain(html: &str) -> String {
@@ -171,5 +178,7 @@ mod tests {
         let t = plain("<html><HEAD><title>x</title></HEAD><body><script>var a = '<b>';</script><h1>Rain &amp; sun</h1><p>Two<br>lines</p><!-- no --><STYLE>p{}</STYLE>end</body>");
         assert_eq!(t, "Rain & sun\nTwo\nlines\nend");
         assert_eq!(plain("a < b"), "a");
+        assert_eq!(title("<head><TITLE lang=en>Rain &amp; sun\n</Title></head>é"), "Rain & sun");
+        assert_eq!(title("<title>open"), "");
     }
 }

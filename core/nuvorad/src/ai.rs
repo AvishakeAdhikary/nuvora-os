@@ -118,7 +118,7 @@ struct Chat {
     provider: String,
     #[serde(default)]
     messages: Vec<Said>,
-    /// Let the model use the assistant's tools and the owner's commands. `talk` names the conversation.
+    /// Let the model use the assistant's tools. `talk` names the conversation.
     #[serde(default)]
     tools: bool,
     #[serde(default)]

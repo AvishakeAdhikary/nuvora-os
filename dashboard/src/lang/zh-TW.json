@@ -300,7 +300,6 @@
 "Speed": "速度",
 "{0} of {1} MHz": "{0} / {1} MHz",
 "Device files": "裝置檔案",
-"The neural processor runs small vision models in RKNN format. It does not run language models with this board's software.": "神經處理器執行 RKNN 格式的小型視覺模型。這塊開發板的軟體無法用它執行語言模型。",
 "NPU load": "NPU 負載",
 "Runtime installed": "已安裝執行環境",
 "Video hardware": "影片硬體",
@@ -1181,5 +1180,7 @@
 "The NPU failed the test: {0}": "NPU 未通過測試：{0}",
 "No driver for the GPU was found.": "找不到 GPU 的驅動程式。",
 "The model failed its test on the GPU.": "模型在 GPU 上未通過測試。",
-"This machine has no video engine that is ready for use.": "這台機器沒有可用的視訊引擎。"
+"This machine has no video engine that is ready for use.": "這台機器沒有可用的視訊引擎。",
+"The model is being tested on the GPU.": "正在 GPU 上測試模型。",
+"The neural processor runs speech recognition, voices, your own wake words and object detection. Rockchip's software for language models does not support it.": "神經處理器執行語音辨識、語音、您自己的喚醒詞和物件偵測。Rockchip 的語言模型軟體不支援它。"
 }
