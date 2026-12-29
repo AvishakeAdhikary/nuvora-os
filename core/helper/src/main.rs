@@ -98,6 +98,15 @@ fn main() -> Result<()> {
         }
     }
     common::notify_ready();
+    if common::proto::installed("caddy").is_some_and(|i| i.enabled) {
+        // Apps start in the background. Caddy gets port 443 when it is there.
+        std::thread::spawn(|| {
+            let up = (0..90).any(|_| apps::runs("caddy") || { std::thread::sleep(std::time::Duration::from_secs(2)); false });
+            if let Err(e) = if up { net::apply_firewall() } else { Ok(()) } {
+                eprintln!("could not give port 443 to Caddy: {e:#}");
+            }
+        });
+    }
     // Programs started from here must not talk to systemd in our name. No other thread runs yet.
     unsafe { std::env::remove_var("NOTIFY_SOCKET") };
     apps::start_enabled();
@@ -210,6 +219,7 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         SshKeys { keys } => system::ssh_keys(keys),
         TuningSet { tuning } => done(system::set_tuning(tuning)),
         SitesSet { sites, email } => done(sites::set(sites, &email)),
+        DashboardCert { cert, key } => done(sites::certificate(&cert, &key)),
         AppInstall { id, settings } => apps::install(&id, settings, p),
         AppRemove { id, delete_data } => done(apps::remove(&id, delete_data, p)),
         AppUpdate { id } => apps::update(&id, p),

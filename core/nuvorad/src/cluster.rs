@@ -18,6 +18,28 @@ struct Node {
     url: String,
     #[serde(default)]
     token: String,
+    /// The other server's own authority, once a person has compared it.
+    #[serde(default)]
+    ca: String,
+}
+impl Node {
+    /// Trusts exactly the authority that was compared, or the public ones without it.
+    fn http(&self, app: &App) -> Result<reqwest::Client> {
+        if self.ca.is_empty() {
+            return Ok(app.http.clone());
+        }
+        Ok(reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(Duration::from_secs(10)).tls_built_in_root_certs(false).add_root_certificate(reqwest::Certificate::from_pem(self.ca.as_bytes())?).build()?)
+    }
+}
+/// What the owner enters. `fingerprint` answers the question about an unknown authority.
+#[derive(Deserialize)]
+struct NewNode {
+    name: String,
+    url: String,
+    #[serde(default)]
+    token: String,
+    #[serde(default)]
+    fingerprint: String,
 }
 fn node(app: &App, name: &str) -> Result<Node, E> {
     app.db.get::<Vec<Node>>("cluster").into_iter().find(|n| n.name == name).ok_or(not_found("That server"))
@@ -25,8 +47,9 @@ fn node(app: &App, name: &str) -> Result<Node, E> {
 async fn list(State(app): S) -> R {
     let nodes: Vec<Node> = app.db.get("cluster");
     let asks = nodes.iter().map(|n| {
-        let r = app.http.get(format!("{}/api/overview", n.url)).bearer_auth(&n.token).timeout(Duration::from_secs(5)).send();
-        let m = app.http.get(format!("{}/api/me", n.url)).bearer_auth(&n.token).timeout(Duration::from_secs(5)).send();
+        let http = n.http(&app).unwrap_or_else(|_| app.http.clone());
+        let r = http.get(format!("{}/api/overview", n.url)).bearer_auth(&n.token).timeout(Duration::from_secs(5)).send();
+        let m = http.get(format!("{}/api/me", n.url)).bearer_auth(&n.token).timeout(Duration::from_secs(5)).send();
         async move {
             let v = match r.await.and_then(|r| r.error_for_status()) {
                 Ok(r) => r.json::<Value>().await.unwrap_or_default(),
@@ -45,15 +68,25 @@ pub fn private_host(u: &str) -> bool {
     let h = u.trim_start_matches("http://").split(['/', ':']).next().unwrap_or("");
     h.ends_with(".local") || h.parse::<std::net::Ipv4Addr>().is_ok_and(|a| a.is_private() || (a.octets()[0] == 100 && a.octets()[1] & 0xc0 == 64))
 }
-async fn add(State(app): S, Json(mut n): Json<Node>) -> R {
-    n.url = n.url.trim_end_matches('/').to_owned();
+async fn add(State(app): S, Json(b): Json<NewNode>) -> R {
+    let mut n = Node { name: b.name, url: b.url.trim_end_matches('/').to_owned(), token: b.token, ca: String::new() };
     if n.name.is_empty() || n.name.len() > 40 || n.name.contains('/') {
         return Err(anyhow::anyhow!("Give the server a short name without slashes.").into());
     }
     if !(n.url.starts_with("https://") || n.url.starts_with("http://") && private_host(&n.url)) {
         return Err(anyhow::anyhow!("Use https://, or http:// with an address on your own network.").into());
     }
-    let r = app.http.get(format!("{}/api/overview", n.url)).bearer_auth(&n.token).timeout(Duration::from_secs(10)).send().await.map_err(|e| anyhow::anyhow!("{}", e.without_url()))?;
+    // The token only goes out after the other side has proved who it is.
+    if n.url.starts_with("https://") && app.http.get(format!("{}/api/health", n.url)).timeout(Duration::from_secs(10)).send().await.is_err() {
+        let u = reqwest::Url::parse(&n.url)?;
+        let (ca, print) = crate::tls::authority_of(u.host_str().unwrap_or("").trim_matches(['[', ']']), u.port_or_known_default().unwrap_or(443)).await?;
+        if b.fingerprint != print {
+            return Ok(Json(json!({ "fingerprint": print })));
+        }
+        n.ca = ca;
+    }
+    let http = n.http(&app)?;
+    let r = http.get(format!("{}/api/overview", n.url)).bearer_auth(&n.token).timeout(Duration::from_secs(10)).send().await.map_err(|e| anyhow::anyhow!("{}", e.without_url()))?;
     if !r.status().is_success() || r.json::<Value>().await?["version"].is_null() {
         return Err(anyhow::anyhow!("That address did not answer as a NuvoraOS machine with this token.").into());
     }
@@ -89,7 +122,8 @@ async fn pass(State(app): S, Path((name, path)): Path<(String, String)>, req: Re
     }
     let n = node(&app, &name)?;
     let url = format!("{}/api/{path}", n.url);
-    let r = if req.method() == Method::GET { app.http.get(url) } else { app.http.post(url).json(&json!({})) };
+    let http = n.http(&app)?;
+    let r = if req.method() == Method::GET { http.get(url) } else { http.post(url).json(&json!({})) };
     let r = r.bearer_auth(&n.token).send().await.map_err(|e| E(StatusCode::BAD_GATEWAY, format!("{name} does not answer: {}", e.without_url())))?;
     if r.status() == 401 || r.status() == 403 {
         // Passed on as it is, this code would sign the user out here.
@@ -211,7 +245,7 @@ async fn move_app(State(app): S, Extension(w): crate::auth::Me, Json(m): Json<Mo
             Side { http: app.http.clone(), name: "this server".into(), url: "http://127.0.0.1".into(), token: local.clone() }
         } else {
             let n = node(&app, name)?;
-            Side { http: app.http.clone(), name: n.name, url: n.url, token: n.token }
+            Side { http: n.http(&app)?, name: n.name, url: n.url, token: n.token }
         })
     };
     let (from, to) = (side(&m.from)?, side(&m.to)?);

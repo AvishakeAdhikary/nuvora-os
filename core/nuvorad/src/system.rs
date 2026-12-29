@@ -319,7 +319,7 @@ pub async fn share(app: Arc<App>) {
         let targets = units("nuvora-app-*.service").await.unwrap_or_default();
         let on = |id: &str| targets.iter().any(|u| u["ActiveState"] == "active" && u["Id"].strip_prefix("nuvora-app-").is_some_and(|r| r.starts_with(id)));
         let ids = crate::apps::installed_ids();
-        let s = common::screen::Shared { setup: crate::auth::needs_setup(), running: ids.iter().filter(|i| on(i)).count() as u32, installed: ids.len() as u32, alerts: a };
+        let s = common::screen::Shared { setup: crate::auth::needs_setup(), running: ids.iter().filter(|i| on(i)).count() as u32, installed: ids.len() as u32, authority: app.tls.fingerprint(), alerts: a };
         let f = common::screen::shared_file();
         let tmp = f.with_extension("new");
         if std::fs::write(&tmp, serde_json::to_vec(&s).unwrap_or_default()).is_ok() {
@@ -346,6 +346,7 @@ async fn settings(State(app): S) -> R {
         "ssh_keys": helper(Request::SshKeys { keys: None }).await.unwrap_or(Value::Null),
         "notify": { "kind": notify["kind"], "url_set": notify["url"].as_str().is_some_and(|u| !u.is_empty()) },
         "locale": app.db.get::<Option<String>>("locale"),
+        "https": { "fingerprint": app.tls.fingerprint(), "plain_programs": app.db.get::<bool>("plain_programs") },
     })))
 }
 #[derive(Deserialize)]
@@ -356,11 +357,16 @@ struct Settings {
     ssh_keys: Option<Vec<String>>,
     notify: Option<Value>,
     locale: Option<String>,
+    /// Tokens and web hooks may arrive without encryption.
+    plain_programs: Option<bool>,
 }
 async fn set_settings(State(app): S, Extension(w): crate::auth::Me, Json(b): Json<Settings>) -> R {
     // An SSH key signs in as the administrator of the whole system.
-    if b.ssh_keys.is_some() && !w.is_some_and(|w| w.rights.owner && w.person()) {
-        return Err(E(axum::http::StatusCode::FORBIDDEN, "Only an owner can change the SSH keys.".into()));
+    if (b.ssh_keys.is_some() || b.plain_programs.is_some()) && !w.is_some_and(|w| w.rights.owner && w.person()) {
+        return Err(E(axum::http::StatusCode::FORBIDDEN, "Only an owner can change this.".into()));
+    }
+    if let Some(p) = b.plain_programs {
+        app.db.set("plain_programs", &p)?;
     }
     if b.hostname.is_some() || b.timezone.is_some() {
         helper(Request::HostSet { hostname: b.hostname, timezone: b.timezone }).await?;

@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_rustls::TlsAcceptor;
 use tower::ServiceExt;
 
 /// A browser opens up to six connections per page and one or two live channels.
@@ -54,8 +56,22 @@ impl Drop for Slot {
     }
 }
 
-pub async fn serve(l: tokio::net::TcpListener, app: Router, header_time: Duration) -> Result<()> {
-    let open = Arc::new(Open::default());
+/// Marks requests that came in over TLS.
+#[derive(Clone, Copy)]
+pub struct Encrypted;
+
+async fn talk(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, app: Router, peer: SocketAddr, tls: bool, header_time: Duration) {
+    let service = hyper::service::service_fn(move |mut r: hyper::Request<hyper::body::Incoming>| {
+        r.extensions_mut().insert(ConnectInfo::<SocketAddr>(peer));
+        if tls {
+            r.extensions_mut().insert(Encrypted);
+        }
+        app.clone().oneshot(r.map(Body::new))
+    });
+    let _ = hyper::server::conn::http1::Builder::new().timer(TokioTimer::new()).header_read_timeout(header_time).serve_connection(TokioIo::new(io), service).with_upgrades().await;
+}
+
+pub async fn serve(l: tokio::net::TcpListener, tls: Option<TlsAcceptor>, open: Arc<Open>, app: Router, header_time: Duration) -> Result<()> {
     loop {
         let (stream, peer) = match l.accept().await {
             Ok(x) => x,
@@ -66,19 +82,17 @@ pub async fn serve(l: tokio::net::TcpListener, app: Router, header_time: Duratio
             }
         };
         let Some(slot) = open.enter(peer.ip()) else { continue };
-        let app = app.clone();
+        let (app, tls) = (app.clone(), tls.clone());
         tokio::spawn(async move {
             let _slot = slot;
-            let service = hyper::service::service_fn(move |mut r: hyper::Request<hyper::body::Incoming>| {
-                r.extensions_mut().insert(ConnectInfo::<SocketAddr>(peer));
-                app.clone().oneshot(r.map(Body::new))
-            });
-            let _ = hyper::server::conn::http1::Builder::new()
-                .timer(TokioTimer::new())
-                .header_read_timeout(header_time)
-                .serve_connection(TokioIo::new(stream), service)
-                .with_upgrades()
-                .await;
+            match tls {
+                None => talk(stream, app, peer, false, header_time).await,
+                Some(t) => {
+                    if let Ok(Ok(s)) = tokio::time::timeout(header_time, t.accept(stream)).await {
+                        talk(s, app, peer, true, header_time).await;
+                    }
+                }
+            }
         });
     }
 }
@@ -110,7 +124,7 @@ mod tests {
         let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = l.local_addr().unwrap();
         let app = Router::new().route("/", axum::routing::get(|ConnectInfo(p): ConnectInfo<SocketAddr>| async move { p.ip().to_string() }));
-        tokio::spawn(serve(l, app, Duration::from_millis(300)));
+        tokio::spawn(serve(l, None, Default::default(), app, Duration::from_millis(300)));
         let mut slow = tokio::net::TcpStream::connect(at).await.unwrap();
         slow.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n").await.unwrap();
         let mut good = tokio::net::TcpStream::connect(at).await.unwrap();

@@ -18,7 +18,7 @@ watch(a, (x) => {
   filled = key; auto.value = !!x.installed?.auto_update;
   for (const s of x.settings) { const v = x.installed?.settings[s.key]; form[s.key] = typeof v === "string" ? v : s.secret ? "" : s.default; }
 }, { immediate: true });
-const link = computed(() => a.value?.port && !a.value.local && `${location.protocol === "https:" ? "http:" : location.protocol}//${location.hostname}:${a.value.port}${a.value.path || ""}`);
+const link = computed(() => a.value?.port && !a.value.local && `http://${location.hostname}:${a.value.port}${a.value.path || ""}`);
 const run = (what) => act(() => post(`apps/${id}/${what}`)).then(load);
 // Leave an untouched secret out, so that saving other settings does not empty it.
 const values = () => Object.fromEntries(a.value.settings.filter((s) => !(s.secret && !form[s.key])).map((s) => [s.key, form[s.key]]));

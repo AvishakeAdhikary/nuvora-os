@@ -24,13 +24,30 @@ p.add_argument("ids", nargs="*")
 a = p.parse_args()
 state = pathlib.Path(a.state)
 cookie = state.read_text() if state.exists() else ""
+
+def trust(base):
+    """The HTTPS address of a machine, and a check that trusts nothing but its own certificate."""
+    c = ssl.create_default_context()
+    for _ in range(90):
+        try:
+            with urllib.request.urlopen(base + "/nuvora-ca.crt", timeout=3) as f:
+                c.load_verify_locations(cadata=f.read().decode())
+                # The dashboard's own port. On 443 a restart of Caddy would cut the tests off.
+                return base.replace("http://", "https://") + ":8443", c
+        except (OSError, ssl.SSLError):
+            time.sleep(1)
+    sys.exit("no certificate from " + base)
+
+if a.base.startswith("http://"):
+    PLAIN = a.base
+    a.base, TLS = trust(a.base)
 failed = []
 
 def call(method, path, body=None, raw=None, timeout=60, token=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
     r = urllib.request.Request(a.base + path, data=data, method=method, headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {"Cookie": cookie})})
     try:
-        with urllib.request.urlopen(r, timeout=timeout) as f:
+        with urllib.request.urlopen(r, timeout=timeout, context=TLS) as f:
             b, code, head = f.read(), f.status, f.headers
     except urllib.error.HTTPError as e:
         b, code, head = e.read(), e.code, e.headers
@@ -64,6 +81,13 @@ def job(name, r, limit=900):
 def app(i):
     return next(x for x in call("GET", "/api/apps")[1] if x["id"] == i)
 
+def add_server(name, url, token):
+    """Add another server after comparing its fingerprint, as a person would."""
+    r = call("POST", "/api/cluster", {"name": name, "url": url, "token": token})
+    if r[0] == 200 and "fingerprint" in r[1]:
+        r = call("POST", "/api/cluster", {"name": name, "url": url, "token": token, "fingerprint": r[1]["fingerprint"]})
+    return r
+
 def basic():
     global cookie
     for _ in range(90):
@@ -81,6 +105,7 @@ def basic():
         return
     cookie = h["Set-Cookie"].split(";")[0]
     state.write_text(cookie)
+    https("the dashboard itself")
     time.sleep(5)
     o = call("GET", "/api/overview")[1]
     ok("overview has real readings", o.get("memory", {}).get("total", 0) > 0 and o["point"]["time"] > 0, o)
@@ -219,10 +244,32 @@ def here():
     c = socket.create_connection((HOST, 80)); me = c.getsockname()[0]; c.close()
     return me
 
+def https(who):
+    """The dashboard's certificate is right on both ports, and without encryption nothing opens."""
+    for port in ("", ":8443"):
+        try:
+            with urllib.request.urlopen(f"https://{HOST}{port}/api/health", timeout=10, context=TLS) as f:
+                ok(f"https: {who}, port {port or ':443'}", json.loads(f.read())["ok"])
+        except OSError as e:
+            ok(f"https: {who}, port {port or ':443'}", False, e)
+    try:
+        urllib.request.urlopen(f"https://{HOST}/", timeout=10, context=ssl.create_default_context())
+        ok(f"https: {who}, unknown without the certificate", False)
+    except OSError as e:
+        ok(f"https: {who}, unknown without the certificate", "CERTIFICATE_VERIFY_FAILED" in str(e), e)
+    bad = []
+    for m, u in (("GET", "/api/me"), ("POST", "/api/login"), ("GET", "/api/overview"), ("GET", "/v1/models"), ("POST", "/mcp")):
+        r = urllib.request.Request(PLAIN + u, b"{}" if m == "POST" else None, {"Content-Type": "application/json", "Cookie": cookie, "X-Forwarded-Proto": "https", "X-Nuvora-Near": "1"}, method=m)
+        try:
+            with urllib.request.urlopen(r, timeout=10) as f: bad.append((u, f.status))
+        except urllib.error.HTTPError as e:
+            if e.code != 403: bad.append((u, e.code))
+    ok(f"https: {who}, nothing opens without encryption", not bad, bad)
+
 def slow():
     """Connections that never finish a request must not keep others out, and must go away."""
     import socket, select
-    port = urllib.parse.urlparse(a.base).port or 80
+    port = 80
     held = []
     for _ in range(150):
         s = socket.create_connection((HOST, port), timeout=10); held.append(s)
@@ -279,19 +326,20 @@ def extras():
 def cluster(i):
     """Manages a second machine from the first, and moves an installed app there and back with its data."""
     url, code = a.second.split(",")
+    url, ctx = trust(url)
     def two(method, path, body=None, auth={}):
         r = urllib.request.Request(url + path, json.dumps(body).encode() if body is not None else None, {"Content-Type": "application/json", **auth}, method=method)
         try:
-            with urllib.request.urlopen(r, timeout=60) as f: return f.status, json.loads(f.read()), f.headers
+            with urllib.request.urlopen(r, timeout=60, context=ctx) as f: return f.status, json.loads(f.read()), f.headers
         except urllib.error.HTTPError as e: return e.code, json.loads(e.read() or b"null"), e.headers
     r = two("POST", "/api/setup", {"code": code, "name": "owner", "password": "second password"})
     if r[0] != 200: r = two("POST", "/api/login", {"name": "owner", "password": "second password"})
     if not ok("cluster: the second machine is set up", r[0] == 200, r): return
     c = {"Cookie": r[2]["Set-Cookie"].split(";")[0]}
     t = {s: two("POST", "/api/tokens", {"name": s, "scope": s}, c)[1]["token"] for s in ("read", "admin")}
-    ok("cluster: add with a reading token", call("POST", "/api/cluster", {"name": "two", "url": url, "token": t["read"]})[0] == 200)
+    ok("cluster: add with a reading token", add_server("two", url, t["read"])[0] == 200)
     ok("cluster: a reading token cannot manage", not call("GET", "/api/cluster")[1][0]["manage"] and call("POST", "/api/cluster/two/node/apps/update-all")[0] == 502)
-    ok("cluster: add with an admin token", call("POST", "/api/cluster", {"name": "two", "url": url, "token": t["admin"]})[0] == 200 and call("GET", "/api/cluster")[1][0]["manage"])
+    ok("cluster: add with an admin token", add_server("two", url, t["admin"])[0] == 200 and call("GET", "/api/cluster")[1][0]["manage"])
     ok("cluster: other addresses are not passed on", call("GET", "/api/cluster/two/node/accounts")[0] == 404 and call("POST", f"/api/cluster/two/node/apps/{i}/login")[0] == 404)
     login = call("POST", f"/api/apps/{i}/login")[1]
     before = sh(f"find /data/apps/{i}/data -type f | wc -l")
@@ -470,6 +518,8 @@ def platform():
     call("PUT", "/api/files/content?path=library/Shared/hello.txt", raw=b"hello from a site")
     r = call("PUT", "/api/sites", {"sites": sites, "email": ""}, timeout=120)
     if ok("sites: save three", r[0] == 200, r[1]):
+        time.sleep(2)
+        https("while Caddy owns port 443")
         ok("sites: folder on a port", get(f"http://{HOST}:8090/hello.txt", tries=10)[1] == "hello from a site")
         ok("sites: host name and path", get(f"http://{HOST}:8080/files/hello.txt", "plain.nuvora.test")[1] == "hello from a site")
         import socket
@@ -567,11 +617,11 @@ def schedules():
     ok("wake-on-lan: a bad address is refused", call("POST", "/api/wol/nonsense")[0] == 400)
     # Another machine, played by this one
     t = call("POST", "/api/tokens", {"name": "test-node", "scope": "read"})[1]["token"]
-    r = call("POST", "/api/cluster", {"name": "itself", "url": f"http://{HOST}", "token": t})
+    r = add_server("itself", f"https://{HOST}:8443", t)
     ok("cluster: add a machine", r[0] == 200, r[1])
     n = call("GET", "/api/cluster")[1]
     ok("cluster: shows its readings, not its token", n and n[0]["status"].get("memory") and t not in json.dumps(n), n)
-    ok("cluster: a wrong token is refused", call("POST", "/api/cluster", {"name": "no", "url": f"http://{HOST}", "token": "wrong"})[0] == 400)
+    ok("cluster: a wrong token is refused", add_server("no", f"https://{HOST}:8443", "wrong")[0] == 400)
     call("DELETE", "/api/cluster/itself")
     for x in call("GET", "/api/accounts")[1].get("tokens", []):
         if x["name"] == "test-node":

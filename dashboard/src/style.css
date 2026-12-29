@@ -59,6 +59,7 @@ input:not([type="checkbox"], [type="radio"], [type="file"]), select, textarea { 
 @media (pointer: coarse) { input, select, textarea { font-size: 1rem !important; } }
 textarea { resize: vertical; min-height: 5rem; } textarea.mono, input.mono { font-family: var(--mono); font-size: 0.85rem; }
 input::placeholder, textarea::placeholder { color: var(--subtle-foreground); }
+fieldset { border: 1px solid var(--border); border-radius: 9px; padding: 0.8rem 1rem; min-width: 0; } legend { padding: 0 0.4rem; margin-inline-start: -0.4rem; font-size: 0.9rem; color: var(--muted-foreground); }
 .check { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 2.5rem; cursor: pointer; font-size: 0.9rem; }
 input[type="checkbox"] { appearance: none; flex: none; width: 2.5rem; height: 1.45rem; margin: 0; border-radius: 99px; background: var(--muted); border: 1px solid var(--border-strong); position: relative; cursor: pointer; }
 input[type="checkbox"]::after { content: ""; position: absolute; inset: 2px auto 2px 2px; aspect-ratio: 1; border-radius: 50%; background: var(--muted-foreground); transition: transform 0.15s; }

@@ -4,7 +4,9 @@ import { act, post } from "../lib/api.js";
 import { room } from "../lib/rtc.js";
 import Transfer from "../ui/Transfer.vue";
 const s = shallowRef(null), link = ref("");
-async function start() { const r = await act(() => post("share")); if (r) { s.value?.close(); link.value = `${location.origin}/join/${r.code}`; s.value = room(r.code, true); } }
+// Guests have no certificate of this server. Inside the house, the page for them also works without.
+const guests = /\.local$|^\d+\.\d+\.\d+\.\d+$/.test(location.hostname) ? `http://${location.hostname}` : location.origin;
+async function start() { const r = await act(() => post("share")); if (r) { s.value?.close(); link.value = `${guests}/join/${r.code}`; s.value = room(r.code, true); } }
 onUnmounted(() => s.value?.close());
 const copy = () => act(() => navigator.clipboard.writeText(link.value), "Copied");
 </script>

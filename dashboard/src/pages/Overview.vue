@@ -1,33 +1,35 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { state, admin, useLoad } from "../lib/store.js";
+import { state, can, useLoad } from "../lib/store.js";
 import { bytes, rate, pct, deg, span, when, enc } from "../lib/format.js";
 import { ui, saveUi } from "../lib/ui.js";
 import { act, get } from "../lib/api.js";
+import { allowed, pages } from "../router.js";
 const o = computed(() => ({ ...state.over, ...state.live }));
 const { data: apps } = useLoad("apps", 15);
 const mem = computed(() => o.value.memory);
 const hot = computed(() => (o.value.temperatures || []).reduce((m, t) => (t.celsius > (m?.celsius ?? -1) ? t : m), null));
 const here = computed(() => (apps.value || []).filter((a) => a.installed));
-const link = (a) => `${location.protocol}//${location.hostname}:${a.port}${a.path || ""}`;
+const link = (a) => `http://${location.hostname}:${a.port}${a.path || ""}`;
 const word = { running: "good", stopped: "", starting: "warn", failed: "bad" };
 const names = { alerts: "Needs attention", gauges: "Gauges", graphs: "Graphs", apps: "Applications", server: "This server", inbox: "Latest messages", cameras: "Cameras" };
+const opens = (p) => pages.some((x) => x.path === "/" + p && allowed(x));
 const edit = ref(false), rest = computed(() => Object.keys(names).filter((n) => !ui.widgets.includes(n)));
-const shown = computed(() => ui.widgets.filter((n) => names[n] && (admin.value || !["inbox", "cameras"].includes(n))));
+const shown = computed(() => ui.widgets.filter((n) => names[n] && (can("home") || !["inbox", "cameras"].includes(n))));
 function move(n, d) { const l = [...ui.widgets], i = l.indexOf(n); if (l[i + d] === undefined) return; [l[i], l[i + d]] = [l[i + d], l[i]]; ui.widgets = l; }
 async function finish() { edit.value = !edit.value; if (!edit.value) await act(saveUi, "Saved"); }
 const inbox = ref([]), cams = ref([]), t = Date.now();
-watch(() => [ui.widgets.includes("inbox"), ui.widgets.includes("cameras"), admin.value].join(), async () => {
-  if (!admin.value) return;
+watch(() => [ui.widgets.includes("inbox"), ui.widgets.includes("cameras"), can("home")].join(), async () => {
+  if (!can("home")) return;
   if (ui.widgets.includes("inbox")) inbox.value = (await get("inbox").catch(() => [])).slice(0, 5);
   if (ui.widgets.includes("cameras")) cams.value = (await get("cameras").catch(() => ({ cameras: [] }))).cameras;
 }, { immediate: true });
 </script>
 <template>
   <div class="page">
-    <div class="row"><h1>Overview</h1><span class="dim small end">Up {{ span(o.uptime) }}</span><button v-if="admin" class="btn" :aria-pressed="edit" @click="finish">{{ edit ? "Done" : "Arrange" }}</button></div>
+    <div class="row"><h1>Overview</h1><span class="dim small end">Up {{ span(o.uptime) }}</span><button class="btn" :aria-pressed="edit" @click="finish">{{ edit ? "Done" : "Arrange" }}</button></div>
     <div v-for="w in shown" :key="w" class="widget"><div v-if="edit" class="row tools"><strong class="grow">{{ names[w] }}</strong><button class="btn" :aria-label="`Move ${names[w]} up`" @click="move(w, -1)">Up</button><button class="btn" :aria-label="`Move ${names[w]} down`" @click="move(w, 1)">Down</button><button class="btn danger" @click="ui.widgets = ui.widgets.filter((x) => x !== w)">Hide</button></div>
-    <Panel v-if="w === 'alerts' && state.alerts.length" title="Needs attention"><ul class="list"><li v-for="a in state.alerts" :key="a.title"><span class="pill" :class="a.level">{{ { bad: 'problem', warn: 'warning' }[a.level] ?? 'note' }}</span><span class="grow break">{{ a.title }}</span><RouterLink v-if="a.page && admin" class="btn" :to="'/' + a.page">Open</RouterLink></li></ul></Panel>
+    <Panel v-if="w === 'alerts' && state.alerts.length" title="Needs attention"><ul class="list"><li v-for="a in state.alerts" :key="a.title"><span class="pill" :class="a.level">{{ { bad: 'problem', warn: 'warning' }[a.level] ?? 'note' }}</span><span class="grow break">{{ a.title }}</span><RouterLink v-if="a.page && opens(a.page)" class="btn" :to="'/' + a.page">Open</RouterLink></li></ul></Panel>
     <Panel v-if="w === 'gauges' && o.point">
       <div class="grid" style="--min: 13rem">
         <Meter label="Processor" :value="o.point.cpu" :text="pct(o.point.cpu)" :sub="o.cpu?.mhz?.[0] ? `${Math.round(Math.max(...o.cpu.mhz))} MHz` : ''" />

@@ -38,6 +38,9 @@ impl T {
         }
         let mut r = r.body(if body.is_null() { Body::empty() } else { Body::from(body.to_string()) }).unwrap();
         r.extensions_mut().insert(ConnectInfo(SocketAddr::from(([192, 168, 1, self.1], 999))));
+        if !h.iter().any(|(k, _)| *k == "x-test-plain") {
+            r.extensions_mut().insert(serve::Encrypted);
+        }
         let r = self.0.clone().oneshot(r).await.unwrap();
         let (code, h) = (r.status().as_u16(), r.headers().clone());
         let b = r.into_body().collect().await.unwrap().to_bytes();
@@ -52,7 +55,7 @@ impl T {
         assert_eq!(c, 200, "{b}");
         assert!(!dir().join("state/setup-code").exists(), "the code must only work once");
         let c = h["set-cookie"].to_str().unwrap().to_owned();
-        assert!(c.contains("HttpOnly") && c.contains("SameSite=Strict"));
+        assert!(c.starts_with("__Host-nuvora=") && c.contains("HttpOnly") && c.contains("SameSite=Strict") && c.contains("; Secure"));
         c.split(';').next().unwrap().to_owned()
     }
 }
@@ -333,4 +336,33 @@ async fn accounts_from_older_versions_keep_their_place() {
         // The older version still reads and writes its own columns.
         c.execute("INSERT OR IGNORE INTO users(name,role,hash) VALUES('ben','viewer','y')", []).unwrap();
     }
+    // Taken out of every group: a restart must not give anything back.
+    db::Db::open(&f).unwrap().lock().execute("DELETE FROM members WHERE user=2", []).unwrap();
+    let d = db::Db::open(&f).unwrap();
+    assert_eq!(d.lock().query_row("SELECT count(*) FROM members WHERE user=2", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+}
+
+#[tokio::test]
+async fn without_encryption_nobody_signs_in() {
+    let t = T::new(61);
+    let c = t.owner().await;
+    let p = ("x-test-plain", "1");
+    assert_eq!(t.send("GET", "/api/health", &[p], Value::Null).await.0, 200);
+    for (m, path) in [("GET", "/api/me"), ("POST", "/api/login"), ("GET", "/api/overview"), ("POST", "/api/setup"), ("GET", "/v1/models"), ("POST", "/mcp"), ("POST", "/hook/a/b")] {
+        // Neither a cookie nor a header that only a proxy on this machine may send helps.
+        for h in [vec![p, ("cookie", c.as_str())], vec![p, ("cookie", c.as_str()), ("x-forwarded-proto", "https"), ("x-nuvora-near", "1")]] {
+            let r = t.send(m, path, &h, if m == "GET" { Value::Null } else { json!({}) }).await;
+            assert_eq!((r.0, &r.2["https"]), (403, &json!(true)), "{m} {path}");
+        }
+    }
+    // The cookie that any app on this host could set is not accepted over the network.
+    let plain = c.replace("__Host-", "");
+    assert_eq!(t.send("GET", "/api/overview", &[("cookie", &plain), ("x-nuvora-near", "1")], Value::Null).await.0, 401);
+    // Tokens only work without encryption when the owner allows it.
+    let k = t.send("POST", "/api/tokens", &[("cookie", &c)], json!({ "name": "x", "scope": "admin" })).await.2["token"].as_str().unwrap().to_owned();
+    let k = format!("Bearer {k}");
+    assert_eq!(t.send("GET", "/api/overview", &[p, ("authorization", &k)], Value::Null).await.0, 403);
+    t.2.db.set("plain_programs", &true).unwrap();
+    assert_eq!(t.send("GET", "/api/overview", &[p, ("authorization", &k)], Value::Null).await.0, 200);
+    assert_eq!(t.send("GET", "/api/overview", &[p, ("cookie", &c)], Value::Null).await.0, 403);
 }

@@ -12,6 +12,8 @@ pub struct Shared {
     pub setup: bool,
     pub running: u32,
     pub installed: u32,
+    /// Fingerprint of the authority that signs the dashboard's certificate.
+    pub authority: String,
     /// Level and text, the worst first.
     pub alerts: Vec<(String, String)>,
 }

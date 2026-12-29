@@ -1,8 +1,13 @@
 import { reactive, ref, onUnmounted, computed } from "vue";
 import { get } from "./api.js";
 
-export const state = reactive({ me: null, live: null, over: null, points: [], jobs: [], alerts: [], online: true, toasts: [] });
-export const admin = computed(() => state.me?.role === "admin");
+export const state = reactive({ plain: false, me: null, live: null, over: null, points: [], jobs: [], alerts: [], online: true, toasts: [] });
+export const owner = computed(() => !!state.me?.rights?.owner);
+/** Whether this account may see (1) or change (2) an area. The server decides again on every request. */
+export const can = (area, level = 1) => owner.value || (state.me?.rights?.areas?.[area] || 0) >= level;
+/** The same for one app. */
+export const canApp = (id, level = 1) => can("apps", level) || (state.me?.rights?.apps?.[id] || 0) >= level;
+export const someApp = () => can("apps") || Object.values(state.me?.rights?.apps || {}).some((n) => n > 0);
 
 let n = 0;
 export function toast(text, kind = "good") {
@@ -57,7 +62,7 @@ function open() {
 }
 export async function refresh() {
   const quiet = (p) => get(p).catch(() => null);
-  const [over, alerts, points, jobs] = await Promise.all([quiet("overview"), quiet("alerts"), quiet("history"), admin.value ? quiet("jobs") : []]);
+  const [over, alerts, points, jobs] = await Promise.all([quiet("overview"), quiet("alerts"), quiet("history"), quiet("jobs")]);
   if (over) state.over = over;
   if (alerts) state.alerts = alerts;
   if (points) state.points = points;

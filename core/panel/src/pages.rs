@@ -191,7 +191,7 @@ mod tests {
     pub fn sample() -> Facts {
         Facts {
             host: "nuvora".into(), address: Some("192.168.1.50".into()), cpu: 37.0, heat: Some(51.6), npu: Some(12), memory: (3 << 30, 8 << 30), disk: (4 << 30, 10 << 30), uptime: "3 d 4 h".into(), clock: (9, 5),
-            code: Some("abcd2345efgh".into()), shared: Some(Shared { setup: true, running: 5, installed: 6, alerts: vec![("bad".into(), "Photos has failed and needs a look.".into()), ("info".into(), "x".into())] }),
+            code: Some("abcd2345efgh".into()), shared: Some(Shared { setup: true, running: 5, installed: 6, authority: String::new(), alerts: vec![("bad".into(), "Photos has failed and needs a look.".into()), ("info".into(), "x".into())] }),
         }
     }
     fn picture(f: &Frame) -> String {

@@ -123,6 +123,10 @@ fn status(ui: &mut Ui, code: Option<&str>) -> Result<bool> {
         let mut l: Vec<Line> = vec![];
         l.push(Line::from(vec![Span::styled("Dashboard  ", DIM), Span::styled(addresses.first().map_or("no network. Is the cable plugged in?".to_owned(), |a| match a.1 { std::net::IpAddr::V6(x) => format!("http://[{x}]/"), x => format!("http://{x}/") }), bold())]));
         l.push(Line::from(vec![Span::raw("           "), Span::raw(format!("http://{host}.local/"))]));
+        // Half of it is far more than anybody could imitate, and fits on one line.
+        if let Some(f) = shared.as_ref().and_then(|s| s.authority.get(..47)) {
+            l.push(Line::from(vec![Span::styled("Certificate", DIM), Span::raw(format!(" {f}"))]));
+        }
         if let Some(c) = code {
             l.push(Line::raw(""));
             l.push(Line::from(vec![Span::styled("Setup code ", DIM), Span::styled(c.to_owned(), Style::new().fg(RED).add_modifier(Modifier::BOLD)), Span::raw("   Open the address, or press Enter to set it up here.")]));

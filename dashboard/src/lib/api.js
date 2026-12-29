@@ -21,6 +21,7 @@ export async function api(method, path, body, opt = {}) {
   const v = json ? await r.json() : opt.text === false ? r : await r.text();
   if (r.ok) return v;
   if (r.status === 401 && state.me?.user) state.me = { ...state.me, user: null };
+  if (v?.https) { state.plain = true; throw new ApiError(r.status, ""); }
   throw new ApiError(r.status, v?.error || `The server answered with an error (${r.status}).`);
 }
 export const get = (p, o) => api("GET", p, undefined, o);

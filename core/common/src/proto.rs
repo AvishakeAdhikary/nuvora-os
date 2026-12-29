@@ -317,6 +317,8 @@ pub enum Request {
     SshKeys { keys: Option<Vec<String>> },
     TuningSet { tuning: Tuning },
     SitesSet { sites: Vec<Site>, email: String },
+    /// The dashboard's certificate, for Caddy.
+    DashboardCert { cert: String, key: String },
     /// Last lines of the web server access log.
     RequestLog { lines: u32 },
 

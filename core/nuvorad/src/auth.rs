@@ -46,7 +46,9 @@ pub fn bring_forward(c: &Connection) -> Result<()> {
     for (kind, name, rights) in crate::rights::built_in() {
         c.execute("INSERT INTO groups(name,kind,rights) SELECT ?1,?2,?3 WHERE NOT EXISTS (SELECT 1 FROM groups WHERE kind=?2)", params![name, kind, serde_json::to_string(&rights)?])?;
     }
-    c.execute("INSERT INTO members SELECT u.id,g.id FROM users u JOIN groups g ON g.kind=CASE u.role WHEN 'admin' THEN 'owner' ELSE 'viewer' END WHERE u.id NOT IN (SELECT user FROM members)", [])?;
+    c.execute("INSERT INTO members SELECT u.id,g.id FROM users u JOIN groups g ON g.kind=CASE u.role WHEN 'admin' THEN 'owner' ELSE 'viewer' END WHERE u.placed=0 AND u.id NOT IN (SELECT user FROM members)", [])?;
+    // Only once for each account: whoever was taken out of every group stays without one.
+    c.execute("UPDATE users SET placed=1", [])?;
     c.execute("UPDATE tokens SET user=(SELECT min(id) FROM users WHERE role='admin') WHERE user IS NULL", [])?;
     Ok(())
 }
@@ -143,8 +145,18 @@ pub fn client(h: &HeaderMap, peer: SocketAddr) -> IpAddr {
     }
     ip
 }
+/// Apps on other ports of this machine share its host name. The prefix keeps them from setting
+/// this cookie, and as a secure cookie it is not sent to their unencrypted pages.
+const SAFE: &str = "__Host-nuvora";
+/// Set by the server itself, never by the other side: the request came from a program on this
+/// machine, such as the text screen, without a proxy in between.
+pub const NEAR: &str = "x-nuvora-near";
+fn cookie_name(h: &HeaderMap) -> &'static str {
+    if h.contains_key(NEAR) { COOKIE } else { SAFE }
+}
 fn cookie(h: &HeaderMap) -> Option<&str> {
-    h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+    let name = cookie_name(h);
+    h.get_all(header::COOKIE).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(';')).find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
 }
 pub fn bearer(h: &HeaderMap) -> Option<&str> {
     h.get(header::AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
@@ -294,8 +306,8 @@ fn new_session(app: &App, user: i64, h: &HeaderMap, ip: IpAddr) -> Result<Respon
     let t = random_token();
     let agent: String = h.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or("").chars().take(200).collect();
     app.db.lock().execute("INSERT INTO sessions VALUES(?1,?2,?3,?3,?4,?5)", params![sha(&t), user, now(), agent, ip.to_string()])?;
-    let secure = if h.get("x-forwarded-proto").is_some_and(|p| p == "https") { "; Secure" } else { "" };
-    let c = format!("{COOKIE}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", 90 * 86400);
+    let (name, secure) = (cookie_name(h), if h.contains_key(NEAR) { "" } else { "; Secure" });
+    let c = format!("{name}={t}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{secure}", 90 * 86400);
     Ok(([(header::SET_COOKIE, c)], Json(json!({ "ok": true }))).into_response())
 }
 
@@ -334,7 +346,7 @@ async fn setup(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(b): Json<Set
         let t = c.transaction()?;
         t.execute("DELETE FROM users WHERE id IN (SELECT user FROM members WHERE grp IN (SELECT id FROM groups WHERE kind='owner'))", [])?;
         t.execute("DELETE FROM users WHERE name=?1", [&b.name])?;
-        t.execute("INSERT INTO users(name,role,hash) VALUES(?1,'admin',?2)", params![b.name, hash])?;
+        t.execute("INSERT INTO users(name,role,hash,placed) VALUES(?1,'admin',?2,1)", params![b.name, hash])?;
         let id = t.last_insert_rowid();
         t.execute("INSERT INTO members SELECT ?1,id FROM groups WHERE kind='owner'", [id])?;
         std::fs::remove_file(code_file())?;
@@ -495,7 +507,7 @@ async fn add_user(State(app): S, Extension(w): Me, Json(b): Json<Account>) -> R 
     check_password(&password)?;
     let h = hash(password).await?;
     let id = change(&app, |c| {
-        if c.execute("INSERT OR IGNORE INTO users(name,role,hash,must_change) VALUES(?1,'viewer',?2,?3)", params![name, h, b.must_change.unwrap_or(false)])? == 0 {
+        if c.execute("INSERT OR IGNORE INTO users(name,role,hash,must_change,placed) VALUES(?1,'viewer',?2,?3,1)", params![name, h, b.must_change.unwrap_or(false)])? == 0 {
             return Err(E(StatusCode::CONFLICT, "That name is taken.".into()));
         }
         let id = c.last_insert_rowid();

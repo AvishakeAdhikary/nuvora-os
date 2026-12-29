@@ -25,6 +25,7 @@ mod share;
 mod sound;
 mod system;
 mod terminal;
+mod tls;
 mod watch;
 mod web;
 
@@ -48,6 +49,7 @@ pub struct App {
     pub rooms: share::Rooms,
     pub http: reqwest::Client,
     pub agent: agent::Memory,
+    pub tls: tls::Tls,
     /// Counts up when anybody's rights change, so that live connections end and start again.
     pub access: tokio::sync::watch::Sender<u64>,
 }
@@ -104,6 +106,39 @@ async fn headers(req: Request, next: Next) -> Response {
     r
 }
 
+/// Whether nobody on the way can read along: TLS here, or in a proxy on this machine.
+pub fn encrypted(req: &Request) -> bool {
+    let near = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().is_some_and(|p| p.0.ip().to_canonical().is_loopback());
+    req.extensions().get::<serve::Encrypted>().is_some() || near && req.headers().get("x-forwarded-proto").is_some_and(|p| p == "https")
+}
+/// Without encryption there is no sign-in. What is left is the way to HTTPS, and the guests of a
+/// direct share, who have no account. Programs on this machine speak to it directly.
+async fn plain(axum::extract::State(app): S, mut req: Request, next: Next) -> Response {
+    let near = req.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().is_some_and(|p| p.0.ip().to_canonical().is_loopback());
+    let direct = near && !req.headers().contains_key("x-forwarded-for");
+    req.headers_mut().remove(auth::NEAR);
+    if direct {
+        req.headers_mut().insert(auth::NEAR, HeaderValue::from_static("1"));
+    }
+    let path = req.uri().path();
+    let closed = path.starts_with("/api/") && path != "/api/health" && !path.starts_with("/api/share/join/") || ["/v1/", "/mcp", "/hook/"].iter().any(|p| path.starts_with(p));
+    if !closed || direct || encrypted(&req) {
+        return next.run(req).await;
+    }
+    // Some programs cannot be told to trust a certificate. An owner may let them in with a token.
+    if (auth::bearer(req.headers()).is_some() || path.starts_with("/hook/")) && app.db.get::<bool>("plain_programs") {
+        return next.run(req).await;
+    }
+    (StatusCode::FORBIDDEN, Json(json!({ "error": "This address needs HTTPS.", "https": true }))).into_response()
+}
+/// Open to everybody. The fingerprint is for comparing by eye, for example with the text screen.
+async fn health(axum::extract::State(app): S) -> Json<Value> {
+    Json(json!({ "ok": true, "version": common::release("NUVORA_VERSION"), "authority": app.tls.fingerprint() }))
+}
+async fn certificate(axum::extract::State(app): S) -> Response {
+    ([(header::CONTENT_TYPE, "application/x-x509-ca-cert"), (header::CONTENT_DISPOSITION, "attachment; filename=\"nuvora-ca.crt\""), (header::CACHE_CONTROL, "no-store")], app.tls.authority()).into_response()
+}
+
 /// Caddy cannot use port 80, so send requests for its host names to HTTPS from here.
 async fn sites(req: Request, next: Next) -> Response {
     let via_proxy = req.headers().contains_key("x-forwarded-for");
@@ -118,7 +153,7 @@ async fn sites(req: Request, next: Next) -> Response {
 pub fn router(app: Arc<App>) -> Router {
     let web = common::share_dir().join("dashboard");
     let api = Router::new()
-        .route("/health", get(|| async { Json(json!({ "ok": true, "version": common::release("NUVORA_VERSION") })) }))
+        .route("/health", get(health))
         .merge(auth::routes())
         .merge(system::routes())
         .merge(apps::routes())
@@ -146,7 +181,9 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(mcp::routes())
         .merge(ai::public_routes())
         .merge(platform::public_routes())
+        .route("/nuvora-ca.crt", get(certificate))
         .fallback_service(ServeDir::new(&web).precompressed_gzip().fallback(ServeFile::new(web.join("index.html"))))
+        .layer(middleware::from_fn_with_state(app.clone(), plain))
         .layer(middleware::from_fn(headers))
         .layer(middleware::from_fn(sites))
         .with_state(app)
@@ -160,18 +197,21 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
         limits: Default::default(),
         rooms: Default::default(),
         agent: Default::default(),
+        tls: Default::default(),
         access: Default::default(),
         http: reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(std::time::Duration::from_secs(10)).build()?,
     }))
 }
 
-fn listener() -> Result<std::net::TcpListener> {
-    // Socket passed by systemd (sd_listen_fds protocol).
+/// The plain port and the one with TLS.
+fn listeners() -> Result<[std::net::TcpListener; 2]> {
+    // Sockets passed by systemd (sd_listen_fds protocol), in the order of the unit file.
     if std::env::var("LISTEN_PID").ok().and_then(|p| p.parse().ok()) == Some(std::process::id()) {
-        return Ok(unsafe { std::net::TcpListener::from_raw_fd(3) });
+        return Ok(unsafe { [std::net::TcpListener::from_raw_fd(3), std::net::TcpListener::from_raw_fd(4)] });
     }
     let addr = std::env::var("NUVORA_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
-    Ok(std::net::TcpListener::bind(addr)?)
+    let tls = std::env::var("NUVORA_LISTEN_TLS").unwrap_or_else(|_| "127.0.0.1:8743".into());
+    Ok([std::net::TcpListener::bind(addr)?, std::net::TcpListener::bind(tls)?])
 }
 
 fn main() -> Result<()> {
@@ -195,14 +235,17 @@ async fn run() -> Result<()> {
     tokio::spawn(watch::run(app.clone()));
     tokio::spawn(system::share(app.clone()));
     tokio::spawn(agent::listen(app.clone()));
-    let l = listener()?;
-    l.set_nonblocking(true)?;
-    let l = tokio::net::TcpListener::from_std(l)?;
+    tls::refresh(&app, db::now())?;
+    tokio::spawn(tls::keep(app.clone()));
+    let [plain, secure] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));
+    let acceptor = tokio_rustls::TlsAcceptor::from(tls::config(app.tls.shown.clone())?);
+    let (open, pages, wait) = (Arc::<serve::Open>::default(), router(app), std::time::Duration::from_secs(30));
     common::notify_ready();
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     // Open event streams would hold a graceful stop forever, so stop as soon as we are asked to.
     tokio::select! {
-        r = serve::serve(l, router(app), std::time::Duration::from_secs(30)) => r?,
+        r = serve::serve(plain?, None, open.clone(), pages.clone(), wait) => r?,
+        r = serve::serve(secure?, Some(acceptor), open, pages, wait) => r?,
         _ = term.recv() => {}
     }
     Ok(())

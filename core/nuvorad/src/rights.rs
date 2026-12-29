@@ -35,7 +35,7 @@ const ANY: &[Method] = &[Method::GET, Method::HEAD, Method::POST, Method::PUT, M
 /// `(methods, address, permission)`. The first line that fits counts.
 #[rustfmt::skip]
 pub const TABLE: &[(&[Method], &str, Need)] = &[
-    (R, "/health", Open), (R, "/me", Open), (W, "/login", Open), (W, "/setup", Open),
+    (R, "/health", Open), (R, "/nuvora-ca.crt", Open), (R, "/me", Open), (W, "/login", Open), (W, "/setup", Open),
     (ANY, "/share/join/{code}", Open),
     (W, "/logout", Signed), (W, "/password", Person), (ANY, "/ui", Signed),
     // Users
@@ -214,7 +214,7 @@ mod tests {
     #[test]
     fn only_harmless_addresses_are_open() {
         let open: Vec<_> = TABLE.iter().filter(|t| t.2 == Open).map(|t| t.1).collect();
-        assert_eq!(open, ["/health", "/me", "/login", "/setup", "/share/join/{code}"]);
+        assert_eq!(open, ["/health", "/nuvora-ca.crt", "/me", "/login", "/setup", "/share/join/{code}"]);
     }
     #[test]
     fn groups_add_up_and_tokens_cut_down() {

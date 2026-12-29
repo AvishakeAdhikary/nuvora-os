@@ -1,7 +1,7 @@
 <script setup>
 import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { state, admin, useLoad, busy } from "../lib/store.js";
+import { state, can, useLoad, busy } from "../lib/store.js";
 import { act, get, post } from "../lib/api.js";
 import { bytes, pct, deg, rate, when } from "../lib/format.js";
 const route = useRoute(), router = useRouter();
@@ -50,7 +50,7 @@ function facts(v, at = "") {
       <Panel title="History"><template #actions><label class="check">Last 24 hours <input v-model="day" type="checkbox" /></label></template><Line title="Hottest sensor" :points="points" field="temperature" :format="deg" :max="110" /></Panel>
     </template>
     <Panel v-if="tab === 'Tests'" title="Hardware tests" note="Each test does real work on the hardware and checks the result. A part counts as working only when its interrupt counter moved during the test.">
-      <template #actions><button v-if="admin" class="btn primary" :disabled="!!busy('hardware')" @click="act(() => post('hardware/test'))">{{ busy("hardware") ? "Testing…" : "Run the tests" }}</button></template>
+      <template #actions><button v-if="can('system', 2)" class="btn primary" :disabled="!!busy('hardware')" @click="act(() => post('hardware/test'))">{{ busy("hardware") ? "Testing…" : "Run the tests" }}</button></template>
       <p v-if="!tests.length" class="empty">Not run yet on this system.</p>
       <template v-else><p class="dim small">Last run {{ when(h.tests.time) }} on kernel {{ h.tests.kernel }}</p>
         <details v-for="[n, t] in tests" :key="n"><summary class="row"><span class="grow">{{ n.toUpperCase() }}</span><span class="small dim num">{{ t.seconds }} s</span><span class="pill" :class="t.ok ? 'good' : 'bad'">{{ t.ok ? "works" : "failed" }}</span></summary><p v-if="t.error" class="note break">{{ t.error }}</p><dl v-else class="facts"><template v-for="[k, v] in facts(t.detail)" :key="k"><dt>{{ k }}</dt><dd>{{ v }}</dd></template></dl></details></template></Panel>

@@ -6,19 +6,22 @@ import fs from "node:fs";
 import os from "node:os";
 const { BASE = "http://localhost:8880", OWNER = "owner", PASSWORD = "test password", BROWSER = "msedge" } = process.env;
 const b = await chromium.launch({ channel: BROWSER, headless: true });
+// The certificate is checked by api.py. Every window closes at the end of its flow: one address may only hold 64 connections.
+const all = new Set(), room = async (o = {}) => { const c = await b.newContext({ ignoreHTTPSErrors: true, ...o }); all.add(c); return c; };
+const empty = async () => { for (const c of all) await c.close(); all.clear(); };
 let failed = 0;
 const errors = [];
 const ok = (n, good, why = "") => { console.log((good ? "PASS  " : "FAIL  ") + n + (good ? "" : "  " + String(why).slice(0, 400))); if (!good) failed++; };
 const step = async (n, f) => { try { const r = await f(); ok(n, r !== false, r); } catch (e) { ok(n, false, e.message.split("\n").slice(0, 3).join(" ")); } };
 const watch = (p, who) => { p.setDefaultTimeout(15000); p.on("pageerror", (e) => errors.push(who + ": " + e.message)); p.on("request", (r) => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== new URL(BASE).origin) errors.push("outside request: " + u.origin); }); return p; };
 const login = async (ctx, name, pw) => { const p = watch(await ctx.newPage(), name); await p.goto(BASE); await p.getByLabel("User name").fill(name); await p.getByLabel("Password").fill(pw); await p.getByRole("button", { name: "Sign in" }).click(); return p; };
-const owner = await b.newContext();
+const owner = await room();
 const page = await login(owner, OWNER, PASSWORD);
 await step("sign in", () => page.getByRole("heading", { name: "Overview" }).waitFor());
 
 // Headless tabs all count as visible, so each flow gets a window of its own.
 const kept = await owner.storageState();
-const tab = async (path) => { const p = watch(await (await b.newContext({ storageState: kept })).newPage(), path); await p.goto(BASE + path); return p; };
+const tab = async (path) => { const p = watch(await (await room({ storageState: kept })).newPage(), path); await p.goto(BASE + path); return p; };
 const file = os.tmpdir() + "/flow test.txt"; fs.writeFileSync(file, "written by the flow test");
 
 const files = async () => {
@@ -40,7 +43,7 @@ const share = async () => {
   await step("direct share: file reaches a browser without an account", async () => {
     await p.getByRole("button", { name: "Start a share" }).click();
     const link = (await p.locator("code.out").textContent()).trim();
-    const g = watch(await (await b.newContext()).newPage(), "guest"); await g.goto(link);
+    const g = watch(await (await room()).newPage(), "guest"); await g.goto(link);
     await p.getByText("Connected", { exact: true }).waitFor(); await g.getByText("Connected", { exact: true }).waitFor();
     await p.locator("input[type=file]").setInputFiles(file);
     const [d] = await Promise.all([g.waitForEvent("download"), g.getByRole("link", { name: "Save" }).click()]);
@@ -55,14 +58,45 @@ const chat = async () => {
     await send.click({ timeout: 8000 }); await p.locator(".talk .assistant pre").filter({ hasText: /[a-z]{2}/i }).waitFor({ timeout: 45000 });
   });
 };
-const viewer = async () => {
-  const p = await tab("/security"), pw = "viewer password 1";
-  await step("viewer: create account", async () => { await p.getByLabel("New read-only account").fill("flowviewer"); await p.locator("form").filter({ hasText: "New read-only account" }).getByLabel("Password").fill(pw); await p.getByRole("button", { name: "Add", exact: true }).click(); await p.getByText("flowviewer").first().waitFor(); });
-  const ctx = await b.newContext(), v = await login(ctx, "flowviewer", pw);
-  await step("viewer: sees the overview", () => v.getByRole("heading", { name: "Overview" }).waitFor());
-  await step("viewer: no terminal, files or settings in the menu", async () => (await v.locator("nav[aria-label=Pages] a").filter({ hasText: /Terminal|Files|Settings|Security/ }).count()) === 0);
-  await step("viewer: cannot change anything through the API", async () => { const r = await v.evaluate(() => Promise.all([["POST", "/api/apps/caddy/restart"], ["GET", "/api/files"], ["POST", "/api/power/reboot"], ["GET", "/api/accounts"]].map(([method, u]) => fetch(u, { method }).then((r) => r.status)))); return r.every((s) => s === 403) || JSON.stringify(r) === "" || Promise.reject(new Error(r.join())); });
-  await step("viewer: remove account ends the session", async () => { await p.locator("li").filter({ hasText: "flowviewer" }).getByRole("button", { name: "Remove" }).first().click(); await p.locator("dialog[open]").getByRole("button").last().click(); await p.waitForTimeout(1500); return (await v.evaluate(() => fetch("/api/overview").then((r) => r.status))) === 401; });
+const people = async () => {
+  const p = await tab("/users"), first = "from the owner 1", pw = "my own password 1";
+  const row = (n) => p.locator("li").filter({ has: p.locator("strong", { hasText: new RegExp(`^${n}$`) }) }).first();
+  const status = (v, list) => v.evaluate((l) => Promise.all(l.map(([method, u]) => fetch(u, { method, headers: { "Content-Type": "application/json" }, body: method === "GET" ? undefined : "{}" }).then((r) => r.status))), list);
+  const menu = (v) => v.locator("nav[aria-label=Pages] a").allTextContents();
+  await step("users: add a group", async () => {
+    await p.getByRole("button", { name: "Add a group" }).click(); const d = p.locator("dialog[open]");
+    await d.getByLabel("Name", { exact: true }).fill("flow group"); await d.getByLabel("Files").selectOption({ label: "open" }); await d.getByLabel("Logs").selectOption({ label: "see" });
+    await d.getByRole("button", { name: "Save" }).click(); await row("flow group").waitFor();
+  });
+  await step("users: add an account", async () => {
+    await p.getByRole("button", { name: "Add an account" }).click(); const d = p.locator("dialog[open]");
+    await d.getByLabel("User name").fill("flowuser"); await d.getByLabel("First password").fill(first);
+    await d.getByLabel("Member").uncheck({ force: true }); await d.getByLabel("flow group").check({ force: true });
+    await d.getByRole("button", { name: "Save" }).click(); await row("flowuser").waitFor();
+  });
+  const v = await login(await room(), "flowuser", first);
+  await step("users: nothing opens before an own password is chosen", async () => {
+    await v.getByLabel("The password you just used").waitFor();
+    const r = await status(v, [["GET", "/api/overview"], ["GET", "/api/files"]]); if (r.some((s) => s !== 403)) throw new Error(r.join());
+    await v.getByLabel("The password you just used").fill(first); await v.getByLabel("New password").fill(pw); await v.getByLabel("Password again").fill(pw);
+    await v.getByRole("button", { name: "Save" }).click(); await v.getByRole("heading", { name: "Overview" }).waitFor();
+  });
+  await step("users: the menu shows what the group allows", async () => { const m = (await menu(v)).map((x) => x.trim()).join(); return m === "Overview,System health,Files,Direct share,Logs,Your account" || Promise.reject(new Error(m)); });
+  await step("users: a page without permission says so", async () => { const q = watch(await v.context().newPage(), "flowuser"); await q.goto(BASE + "/storage"); await q.getByText("Your account cannot open this page").waitFor(); await q.close(); });
+  await step("users: the server refuses the rest", async () => {
+    const r = await status(v, [["POST", "/api/apps/caddy/restart"], ["GET", "/api/storage"], ["POST", "/api/power/reboot"], ["GET", "/api/accounts"], ["POST", "/api/files/folder"], ["GET", "/api/files"], ["GET", "/api/logs"]]);
+    return (r.slice(0, 4).every((s) => s === 403) && r[5] === 200 && r[6] === 200) || Promise.reject(new Error(r.join()));
+  });
+  await step("users: a changed group counts at once", async () => {
+    await row("flow group").getByRole("button", { name: "Change" }).click(); const d = p.locator("dialog[open]"); await d.getByLabel("Logs").selectOption({ label: "nothing" });
+    await d.getByRole("button", { name: "Save" }).click(); await d.waitFor({ state: "detached" });
+    const r = await status(v, [["GET", "/api/logs"], ["GET", "/api/files"]]); return r.join() === "403,200" || Promise.reject(new Error(r.join()));
+  });
+  await step("users: a removed account is out at once", async () => {
+    await row("flowuser").getByRole("button", { name: "Remove" }).click(); await p.locator("dialog[open]").getByRole("button").last().click(); await row("flowuser").waitFor({ state: "detached" });
+    await row("flow group").getByRole("button", { name: "Remove" }).click(); await p.locator("dialog[open]").getByRole("button").last().click(); await row("flow group").waitFor({ state: "detached" });
+    return (await status(v, [["GET", "/api/overview"]]))[0] === 401;
+  });
 };
 const palette = async () => {
   const p = await tab("/");
@@ -118,10 +152,10 @@ const controls = async () => {
   });
 };
 const setup = async () => {
-  const p = watch(await (await b.newContext()).newPage(), "setup");
+  const p = watch(await (await room()).newPage(), "setup");
   await step("a wrong password is refused", async () => { await p.goto(BASE); await p.getByLabel("User name").fill(OWNER); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in" }).click(); await p.getByRole("alert").waitFor(); });
 };
-await Promise.all([files(), terminal(), share(), chat(), viewer(), setup(), controls()]);
+await Promise.all([files(), terminal(), share(), chat(), people(), setup(), controls()]);
 const filter = async () => {
   const p = await tab("/apps");
   await step("apps: show only what is installed or running", async () => {
@@ -133,7 +167,7 @@ const filter = async () => {
     }
   });
 };
-await palette(); await filter(); await arrange(); await look();
+for (const f of [palette, filter, arrange, look]) { await empty(); await f(); }
 ok("no script errors and nothing loaded from outside", !errors.length, [...new Set(errors)].join(" | "));
 await b.close();
 console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

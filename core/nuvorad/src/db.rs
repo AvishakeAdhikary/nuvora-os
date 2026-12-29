@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS documents(collection TEXT NOT NULL, key TEXT NOT NULL
 ";
 
 /// Entries that hold passwords or tokens. They are stored encrypted.
-const SECRET: [&str; 6] = ["agent", "ai_providers", "cluster", "ddns", "mail_account", "notify"];
+const SECRET: [&str; 8] = ["agent", "ai_providers", "cluster", "ddns", "mail_account", "notify", "tls_authority", "tls_leaf"];
 
 impl Db {
     /// Encrypt entries that are still readable from before.
@@ -48,6 +48,7 @@ impl Db {
         for (table, column, kind) in [
             ("tokens", "expires", "INTEGER NOT NULL DEFAULT 0"),
             ("tokens", "user", "INTEGER REFERENCES users(id) ON DELETE CASCADE"),
+            ("users", "placed", "INTEGER NOT NULL DEFAULT 0"),
             ("users", "disabled", "INTEGER NOT NULL DEFAULT 0"),
             ("users", "must_change", "INTEGER NOT NULL DEFAULT 0"),
         ] {
@@ -63,6 +64,10 @@ impl Db {
     }
     pub fn get<T: DeserializeOwned + Default>(&self, key: &str) -> T {
         self.raw(key).and_then(|v| serde_json::from_str(&common::seal::open(&v).ok()?).ok()).unwrap_or_default()
+    }
+    /// Whether something is saved, even if it cannot be read now.
+    pub fn has(&self, key: &str) -> bool {
+        self.raw(key).is_some()
     }
     pub fn set<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         let mut v = serde_json::to_string(value)?;

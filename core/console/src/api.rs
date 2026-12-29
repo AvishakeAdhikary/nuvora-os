@@ -55,7 +55,12 @@ impl Api {
         self.send("PUT", path, &body)
     }
     pub fn sign_in(&mut self, name: &str, password: &str) -> Result<()> {
-        self.post("login", json!({ "name": name, "password": password })).map(drop)
+        self.post("login", json!({ "name": name, "password": password }))?;
+        if self.get("me")?["must_change"] == true {
+            self.sign_out();
+            bail!("Choose your own password first: sign in to the dashboard in a browser.");
+        }
+        Ok(())
     }
     pub fn sign_out(&mut self) {
         if self.signed_in() {

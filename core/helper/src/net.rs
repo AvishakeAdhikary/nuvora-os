@@ -18,7 +18,7 @@ fn private(ip: Ipv4Addr) -> bool {
 }
 
 /// The nftables commands for saved rules and the ports of enabled apps.
-pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16]) -> Result<String> {
+pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16], caddy: bool) -> Result<String> {
     let mut o = String::from(
         "flush chain inet nuvora owner\nflush set inet nuvora app_tcp\nflush set inet nuvora app_udp\n\
          flush chain inet nuvora_nat prerouting\nflush chain inet nuvora_nat postrouting\n",
@@ -69,7 +69,7 @@ pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16]) -> Result<String> {
         if !matches!(w.proto.as_str(), "tcp" | "udp") || w.port == 0 || w.to_port == 0 {
             bail!("a port forward needs tcp or udp and two ports");
         }
-        if matches!(w.port, 22 | 80) {
+        if matches!(w.port, 22 | 80 | 8443) {
             bail!("port {} is used by this server", w.port);
         }
         // The board's kernel has no nft_fib_inet, so `fib daddr type local` cannot be used. The server routes
@@ -77,6 +77,10 @@ pub fn ruleset(f: &Firewall, tcp: &[u16], udp: &[u16]) -> Result<String> {
         // Container bridges are the one exception, and their traffic is left alone.
         let _ = writeln!(o, "add rule inet nuvora_nat prerouting iifname != {{ \"docker0\", \"hassio\" }} meta nfproto ipv4 meta pkttype host {} dport {} dnat ip to {to}:{}", w.proto, w.port, w.to_port);
         let _ = writeln!(o, "add rule inet nuvora_nat postrouting ip daddr {to} {} dport {} ct status dnat masquerade", w.proto, w.to_port);
+    }
+    // The dashboard's port for HTTPS. Caddy takes 443 itself and passes the dashboard on.
+    if !caddy {
+        o.push_str("add rule inet nuvora_nat prerouting iifname != { \"docker0\", \"hassio\" } meta pkttype host tcp dport 443 redirect to :8443\n");
     }
     Ok(o)
 }
@@ -98,8 +102,9 @@ pub fn apply_firewall() -> Result<()> {
         v.sort();
         v.dedup();
     }
+    let caddy = common::proto::installed("caddy").is_some_and(|i| i.enabled) && crate::apps::runs("caddy");
     let f: Firewall = util::load("firewall.json");
-    util::run_in("nft", &["-f", "-"], Some(&ruleset(&f, &tcp, &udp)?))?;
+    util::run_in("nft", &["-f", "-"], Some(&ruleset(&f, &tcp, &udp, caddy)?))?;
     // Home Assistant's containers reach the network through this machine.
     let containers = common::proto::installed("homeassistant").is_some_and(|i| i.enabled);
     let fwd = if f.forwards.is_empty() && !containers { "0" } else { "1" };
@@ -197,7 +202,7 @@ mod tests {
             ],
             forwards: vec![Forward { proto: "tcp".into(), port: 8022, to: "192.168.1.9".into(), to_port: 22, ..Default::default() }],
         };
-        let r = ruleset(&f, &[8096], &[]).unwrap();
+        let r = ruleset(&f, &[8096], &[], false).unwrap();
         assert!(r.contains("owner ip saddr 192.168.1.66/32 drop"));
         assert!(r.contains("owner tcp dport 443 accept"));
         assert!(r.contains("dport 8022 dnat ip to 192.168.1.9:22"));
@@ -207,10 +212,10 @@ mod tests {
     #[test]
     fn firewall_rejects_injection_and_public_targets() {
         let bad = |s: &str| Firewall { rules: vec![FirewallRule { action: "allow".into(), source: s.into(), ..Default::default() }], ..Default::default() };
-        assert!(ruleset(&bad("1.2.3.4 accept; flush ruleset"), &[], &[]).is_err());
-        assert!(ruleset(&bad(""), &[], &[]).is_err());
+        assert!(ruleset(&bad("1.2.3.4 accept; flush ruleset"), &[], &[], false).is_err());
+        assert!(ruleset(&bad(""), &[], &[], false).is_err());
         let f = Firewall { forwards: vec![Forward { proto: "tcp".into(), port: 1, to: "8.8.8.8".into(), to_port: 1, ..Default::default() }], ..Default::default() };
-        assert!(ruleset(&f, &[], &[]).is_err());
+        assert!(ruleset(&f, &[], &[], true).is_err());
     }
     #[test]
     fn network_settings() {

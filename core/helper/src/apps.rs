@@ -202,7 +202,7 @@ fn stop(app: &App) -> Result<()> {
     a.retain(|x| x != "stop" && *x != app.target());
     a.insert(0, "reset-failed".into());
     let _ = util::run("systemctl", &a);
-    Ok(())
+    front(app)
 }
 /// Start it again after its drive came back, if the owner wants it to run.
 pub fn revive(id: &str) {
@@ -232,9 +232,17 @@ fn start(app: &App) -> Result<()> {
     if app.service.iter().any(|s| s.net_admin) {
         let _ = util::run("modprobe", &["tun"]);
     }
+    if app.id == "caddy" {
+        crate::sites::configure()?;
+    }
     let mut a = vec!["start".to_owned()];
     a.extend(start_units(app));
-    util::run("systemctl", &a).map(drop)
+    util::run("systemctl", &a)?;
+    front(app)
+}
+/// Port 443 belongs to Caddy while it runs, and to the dashboard at all other times.
+fn front(app: &App) -> Result<()> {
+    if app.id == "caddy" { net::apply_firewall() } else { Ok(()) }
 }
 
 pub fn install(id: &str, settings: BTreeMap<String, String>, p: &mut Progress) -> Result<Value> {

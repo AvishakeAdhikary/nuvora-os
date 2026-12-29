@@ -3,22 +3,24 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { Menu, Search, X, LogOut, Loader } from "@lucide/vue";
 import { get, post, act } from "./lib/api.js";
-import { state, admin, connect, disconnect, refresh } from "./lib/store.js";
-import { pages } from "./router.js";
+import { state, can, connect, disconnect, refresh } from "./lib/store.js";
+import { visible, allowed } from "./router.js";
 import { loadUi } from "./lib/ui.js";
 import { bootDone, bootSay } from "./lib/boot.js";
+import Secure from "./pages/Secure.vue";
 import SignIn from "./pages/SignIn.vue";
 import Ask from "./ui/Ask.vue";
 const route = useRoute(), router = useRouter();
 const menu = ref(false), palette = ref(), q = ref(""), pick = ref(0), jobsOpen = ref(false);
 
 async function start() {
-  try { state.me = await get("me"); bootDone(); } catch (e) { bootSay(e.message); setTimeout(start, 3000); }
+  try { state.me = await get("me"); bootDone(); } catch (e) { if (state.plain) return bootDone(); bootSay(e.message); setTimeout(start, 3000); }
 }
 onMounted(start);
 setTimeout(() => state.me || bootSay("Connecting…"), 2500);
-watch(() => state.me?.user, (u) => { if (u) { connect(); refresh(); loadUi(); } else disconnect(); });
-const nav = computed(() => pages.filter((p) => admin.value || p.view));
+watch(() => state.me?.user && !state.me.must_change, (u) => { if (u) { connect(); refresh(); loadUi(); } else disconnect(); });
+const nav = computed(visible);
+const looking = computed(() => route.meta.area && route.meta.area !== "owner" && !route.meta.level && !["/files", "/share", "/ai"].includes(route.path) && !can(route.meta.area, 2));
 watch(route, () => { menu.value = false; nextTick(() => document.querySelector("h1")?.focus?.()); });
 
 const hits = computed(() => {
@@ -41,9 +43,10 @@ const running = computed(() => state.jobs.filter((j) => j.state === "running"));
 async function leave() { await act(() => post("logout")); state.me = { ...state.me, user: null }; }
 </script>
 <template>
-  <span v-if="!state.me" hidden />
-  <RouterView v-else-if="route.meta.open" />
-  <SignIn v-else-if="!state.me.user" @done="start" />
+  <RouterView v-if="route.meta.open" />
+  <Secure v-else-if="state.plain" />
+  <span v-else-if="!state.me" hidden />
+  <SignIn v-else-if="!state.me.user || state.me.must_change" @done="start" />
   <template v-else>
     <a class="skip" href="#main">Skip to content</a>
     <header class="bar">
@@ -65,7 +68,8 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
         </template>
       </nav>
       <main id="main" tabindex="-1">
-        <RouterView v-slot="{ Component }"><Suspense><component :is="Component" :key="route.path" /></Suspense></RouterView>
+        <p v-if="!allowed(route.meta)" class="empty">Your account cannot open this page. An owner can change that on the Users page.</p>
+        <RouterView v-else v-slot="{ Component }"><p v-if="looking" class="note" style="margin-bottom: 1rem">Your account can look here, but not change anything.</p><Suspense><component :is="Component" :key="route.path" /></Suspense></RouterView>
       </main>
     </div>
     <dialog ref="palette" class="palette" aria-label="Find a page" @click.self="palette.close()">
