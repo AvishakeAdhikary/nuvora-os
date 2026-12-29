@@ -69,7 +69,6 @@ check "kernel is signed by Debian" grep -aq "Debian Secure Boot" "$T/vmlinuz"
 fi
 check "initramfs has the slot script" test -f "$T/ird/scripts/local-premount/nuvora-slot"
 check "initramfs tells a card in a USB reader apart" test -f "$T/ird/etc/udev/rules.d/90-nuvora-other-card.rules"
-check "initramfs has the FAT driver" bash -c "find '$T/ird' -name 'vfat.ko*' | grep -q ."
 check "initramfs has boot-config" test -x "$T/ird/usr/lib/nuvora/boot-config"
 
 # Root file system
@@ -114,7 +113,10 @@ if [ -n "${NVIDIA:-}" ]; then
   for m in nvidia nvidia-uvm nvidia-modeset; do check "NVIDIA's open module $m" bash -c "find '$R/usr/lib/modules' -name '$m.ko' | grep -q ."; done
   check "NVIDIA's closed parts are not in the image" bash -c "! find '$R' -xdev \( -name 'libnvidia-*' -o -name 'libcuda*' -o -name 'gsp_*.bin' -path '*nvidia*' \) | grep -q ."
 fi
-for m in dm-crypt cifs fuse exfat btrfs; do check "kernel module $m" bash -c "find '$R/usr/lib/modules' -name '$m.ko*' | grep -q ."; done
+# Some kernels have a driver built in, others as a module.
+driver() { find "$1" -name "$2.ko*" | grep -q . || cat "$R"/usr/lib/modules/*/modules.builtin | grep -q "/$2\.ko$"; }
+check "initramfs has the FAT driver" driver "$T/ird" vfat
+for m in dm-crypt cifs fuse exfat btrfs; do check "kernel driver $m" driver "$R/usr/lib/modules" "$m"; done
 check "Rockchip's closed NPU runtime is not in the image" bash -c "! find '$R' -xdev -iname '*rknn*.so*' -o -xdev -name 'rknn_server*' | grep -q ."
 w=$R/etc/systemd/system
 for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service sysinit.target.wants/nuvora-console.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done
