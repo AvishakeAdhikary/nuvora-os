@@ -130,6 +130,26 @@ def basic():
     ok("diagnostics report", "== System" in str(call("GET", "/api/diagnostics", timeout=90)[1]))
 
 SETTINGS = {"accept": "yes"}
+def drive(share, user, password, write=""):
+    """What an ordinary client of a network folder sees. A program, because the kernel's client would look outside the container."""
+    prog = ("import sys; from samba.samba3 import libsmb_samba_internal as l, param; from samba.credentials import Credentials as C; p = param.get_context(); p.load('/etc/samba/smb.conf'); "
+            "c = C(); c.guess(p); c.set_domain('WORKGROUP'); c.set_username(sys.argv[2]); c.set_password(sys.argv[3]); s = l.Conn('127.0.0.1', sys.argv[1], p, c)\n"
+            "if sys.argv[4]: s.savefile(sys.argv[4], b'over the network')\n"
+            "print([e['name'] for e in s.list('')])")
+    return sh(shlex.join(["python3", "-c", prog, share, user, password, write]) + " 2>&1")
+
+def shares():
+    """Network folders, opened as another computer would."""
+    before = call("GET", "/api/storage")[1]["shares"]
+    r = call("PUT", "/api/storage/shares", {"shares": [{"name": "library", "path": "/data/media", "writable": True, "smb": True, "nfs": ""}, {"name": "look", "path": "/data/media", "writable": False, "smb": True, "nfs": ""}], "password": "share password"})
+    ok("network folders: share the library", r[0] == 200, r[1]); time.sleep(1)
+    r = drive("library", "admin", "share password", "from-a-computer.txt"); ok("network folders: open, write and list", "from-a-computer.txt" in r, r)
+    ok("network folders: the file is in the library", sh("cat /data/media/from-a-computer.txt") == "over the network")
+    r = drive("look", "admin", "share password"); ok("network folders: read only: look", "from-a-computer.txt" in r, r)
+    r = drive("look", "admin", "share password", "no.txt"); ok("network folders: read only: no changes", "DENIED" in r.upper() and sh("ls /data/media/no.txt") == "", r)
+    r = drive("library", "admin", "wrong password"); ok("network folders: not with a wrong password", "from-a-computer" not in r and "LOGON" in r.upper(), r)
+    sh("rm -f /data/media/from-a-computer.txt"); call("PUT", "/api/storage/shares", {"shares": before, "password": None})
+
 def test_app(i):
     x = app(i)
     while any(j["state"] == "running" and j["subject"] == i for j in call("GET", "/api/jobs")[1]):
@@ -143,6 +163,7 @@ def test_app(i):
     if not job(f"{i}: install and answer", call("POST", f"/api/apps/{i}/install", {"settings": {**SETTINGS, **extra}}), max(2400, x.get("wait", 0) + 900)):
         print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=12")[1]], indent=1))
         return
+    if i == "samba": shares()
     if i == "llama":
         t = call("POST", "/api/tokens", {"name": "test-ai", "scope": "ai"})[1]["token"]
         r = call("POST", "/v1/chat/completions", {"messages": [{"role": "user", "content": "Say hello."}], "max_tokens": 16}, timeout=180, token=t)
@@ -1084,13 +1105,10 @@ def people():
         ok("network drive: a short password is refused", call("PUT", "/api/mine/access", {"drive": "short"}, session=anna)[0] == 400)
         r = call("PUT", "/api/mine/access", {"drive": "drive password"}, session=anna)
         ok("network drive: a password", r[0] == 200 and call("GET", "/api/mine", session=anna)[1]["access"]["drive"] is True, r[1])
-        # The client of the kernel would look outside the container, so this one is a program.
-        prog = "import sys; from samba.samba3 import libsmb_samba_internal as l, param; from samba.credentials import Credentials as C; p = param.get_context(); p.load('/etc/samba/smb.conf'); c = C(); c.guess(p); c.set_domain('WORKGROUP'); c.set_username(sys.argv[2]); c.set_password(sys.argv[3]); print([e['name'] for e in l.Conn('127.0.0.1', sys.argv[1], p, c).list('')])"
-        mount = lambda share, user, pw: sh(shlex.join(["python3", "-c", prog, share, user, pw]) + " 2>&1")
-        ok("network drive: the private files", "diary.txt" in mount("anna", "anna", "drive password"), mount("anna", "anna", "drive password"))
-        ok("network drive: not with a wrong password", "diary.txt" not in mount("anna", "anna", "other password"))
-        r = mount("owner", "anna", "drive password"); ok("network drive: not the files of others", "DENIED" in r, r)
-        ok("network drive: off", call("PUT", "/api/mine/access", {"drive": ""}, session=anna)[0] == 200 and "diary.txt" not in mount("anna", "anna", "drive password"))
+        ok("network drive: the private files", "diary.txt" in drive("anna", "anna", "drive password"), drive("anna", "anna", "drive password"))
+        ok("network drive: not with a wrong password", "diary.txt" not in drive("anna", "anna", "other password"))
+        r = drive("owner", "anna", "drive password"); ok("network drive: not the files of others", "DENIED" in r, r)
+        ok("network drive: off", call("PUT", "/api/mine/access", {"drive": ""}, session=anna)[0] == 200 and "diary.txt" not in drive("anna", "anna", "drive password"))
     else:
         print("INFO  network drive: not tested, the app for network folders is not installed")
     call("POST", "/api/terminal", {"enable": False})

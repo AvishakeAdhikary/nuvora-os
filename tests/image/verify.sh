@@ -82,6 +82,7 @@ for m in dm-crypt cifs fuse exfat btrfs; do check "kernel module $m" bash -c "fi
 check "Rockchip's closed NPU runtime is not in the image" bash -c "! find '$R' -xdev -iname '*rknn*.so*' -o -xdev -name 'rknn_server*' | grep -q ."
 w=$R/etc/systemd/system
 for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service sysinit.target.wants/nuvora-console.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done
+for m in catia fruit streams_xattr; do check "Samba module $m" bash -c "ls '$R'/usr/lib/*/samba/vfs/$m.so"; done
 for u in smbd nmbd nfs-server mosquitto; do check "$u is off by default" bash -c "! find '$w' -path '*wants/$u.service' | grep -q ."; done
 mdir -i "$T/config" -b :: > "$T/fat"; check "FAT partition has the settings files" bash -c "grep -qi nuvora.txt '$T/fat' && grep -qi authorized_keys.txt '$T/fat'"
 used=$(dumpe2fs -h "$T/root" 2>/dev/null | awk -F: '/^Block count/{b=$2}/^Free blocks/{f=$2}/^Block size/{s=$2}END{printf "%d", (b-f)*s/1048576}')

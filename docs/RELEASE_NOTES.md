@@ -17,7 +17,6 @@
 - You get a message when a new browser signs in, and when somebody keeps guessing.
 - Important changes ask again who you are if your last check is older than 15 minutes.
 - The log of changes shows when somebody altered it.
-- SQLite was updated to 3.54 because of a weakness when opening prepared database files (CVE-2026-119375).
 
 **Good to know**
 

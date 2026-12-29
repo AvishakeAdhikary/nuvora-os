@@ -58,6 +58,7 @@ iperf3
 whois
 # Built-in services, installed disabled
 samba
+samba-vfs-modules
 nfs-kernel-server
 syncthing
 qbittorrent-nox
