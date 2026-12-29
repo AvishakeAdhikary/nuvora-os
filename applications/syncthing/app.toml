@@ -8,6 +8,7 @@ website = "https://syncthing.net"
 version = "debian12"
 uid = 2101
 port = 8384
+gate = "change"
 tcp = [22000]
 udp = [22000, 21027]
 groups = ["media"]

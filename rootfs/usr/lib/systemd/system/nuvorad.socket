@@ -5,6 +5,8 @@ Description=NuvoraOS dashboard socket
 ListenStream=80
 # TLS. The firewall sends port 443 here, unless Caddy has it.
 ListenStream=8443
+# Pages of apps behind the dashboard's sign-in. The firewall sends their ports here.
+ListenStream=8444
 NoDelay=yes
 
 [Install]

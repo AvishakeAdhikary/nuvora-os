@@ -123,7 +123,8 @@ def basic():
     body = bytes(range(256)) * 4096
     ok("upload a file", call("PUT", "/api/files/content?path=library/test.bin", raw=body)[0] == 200)
     ok("read it back", call("GET", "/api/files/content?path=library/test.bin")[1] == body)
-    ok("download a folder as ZIP", call("GET", "/api/files/zip?path=library")[1][:2] == b"PK" if isinstance(call("GET", "/api/files/zip?path=library")[1], bytes) else False)
+    z = call("GET", "/api/files/zip?path=library")
+    ok("download a folder as ZIP", z[0] == 200 and z[1][:2] == b"PK", z[:2])
     ok("dns tool", call("POST", "/api/nettools", {"tool": "dns", "host": "example.com"})[1].get("ok"))
     ok("ping tool", "packets transmitted" in str(call("POST", "/api/nettools", {"tool": "ping", "host": "127.0.0.1"})[1]))
     ok("diagnostics report", "== System" in str(call("GET", "/api/diagnostics", timeout=90)[1]))
@@ -856,6 +857,101 @@ def terminal(session, line, wait=8):
     c.close()
     return re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07", b"", got.split(b"\r\n\r\n", 1)[-1]).decode(errors="replace")
 
+FAKE_APP = r"""
+import base64, hashlib, http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def do_GET(self):
+        if self.headers.get("Upgrade", "").lower() == "websocket":
+            k = base64.b64encode(hashlib.sha1((self.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+            self.wfile.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {k}\r\n\r\n".encode())
+            while d := self.connection.recv(100): self.wfile.write(d)
+            self.close_connection = True
+            return
+        b = json.dumps([[k.lower(), v] for k, v in self.headers.items()]).encode()
+        self.send_response(200)
+        for k, v in (("Set-Cookie", "__Host-nuvora=evil; Secure; Path=/"), ("Set-Cookie", "app=1; Path=/"), ("Content-Length", len(b))): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
+http.server.ThreadingHTTPServer(("0.0.0.0", 8384), H).serve_forever()
+"""
+def gate():
+    """The dashboard's sign-in in front of the page of an app. Needs --shell and Syncthing, whose page has it from the start."""
+    import base64, http.client, socket
+    if not app("syncthing")["installed"]:
+        job("gate: install Syncthing", call("POST", "/api/apps/syncthing/install", {"settings": {}}))
+    def page(session=None, scheme="https", path="/", **head):
+        c = http.client.HTTPSConnection(HOST, 8384, timeout=15, context=TLS) if scheme == "https" else http.client.HTTPConnection(HOST, 8384, timeout=15)
+        try:
+            c.request("GET", path, headers={"Accept": "text/html", **({"Cookie": session} if session else {}), **head})
+            r = c.getresponse(); return r.status, r.read().decode(errors="replace"), r.headers
+        except OSError as e: return 0, str(e), {}
+        finally: c.close()
+    for u in call("GET", "/api/accounts")[1]["users"]:
+        if u["name"] in ("gate-in", "gate-out"): call("DELETE", f"/api/accounts/{u['id']}?files=delete")
+    for g in call("GET", "/api/accounts")[1]["groups"]:
+        if g["name"].startswith("gate-"): call("DELETE", f"/api/groups/{g['id']}")
+    ids, who = {}, {}
+    for n, v in {"gate-in": 2, "gate-out": 1}.items():
+        g = call("POST", "/api/groups", {"name": n, "rights": {"apps": {"syncthing": v}}})[1]["id"]
+        ids[n] = call("POST", "/api/accounts", {"name": n, "password": f"password of {n}", "groups": [g]})[1]["id"]
+        who[n] = call("POST", "/api/login", {"name": n, "password": f"password of {n}"})[2]["Set-Cookie"].split(";")[0]
+    ok("gate: on from the start for Syncthing", app("syncthing")["installed"]["gate"] == 2, app("syncthing")["installed"])
+    r = page(scheme="http", path="/a?b=1"); ok("gate: without encryption it leads to HTTPS", r[0] == 308 and r[2]["Location"] == f"https://{HOST}:8384/a?b=1", (r[0], r[1][:300], dict(r[2])))
+    r = page(cookie, "http"); ok("gate: and opens nothing there", r[0] == 308, r[:2])
+    r = page(); ok("gate: nobody without signing in", r[0] == 307 and r[2]["Location"] == f"https://{HOST}/open/syncthing", (r[0], r[1][:300], dict(r[2])))
+    ok("gate: a program gets an answer it can read", page(Accept="application/json")[0] == 401)
+    ok("gate: a made-up session", page("__Host-nuvora=" + "a" * 64)[0] == 307)
+    t = call("POST", "/api/tokens", {"name": "gate", "scope": "admin"})[1].get("token", "")
+    ok("gate: a token is not a session", page(Authorization="Bearer " + t)[0] == 307)
+    r = page(cookie); ok("gate: the owner reaches the app", r[0] in (200, 401) and "NuvoraOS" not in r[1], r[:2])
+    r = page(who["gate-out"]); ok("gate: not with too few rights", r[0] == 403 and "Syncthing" in r[1], r[:2])
+    ok("gate: with enough", page(who["gate-in"])[0] in (200, 401))
+    for host in ("evil.example/x", "a b"): ok(f"gate: refuses the name {host}", page(Host=host)[0] in (400, 0))
+    direct = 0
+    try: direct = urllib.request.urlopen(f"https://{HOST}:8444/", timeout=4, context=TLS).status
+    except urllib.error.HTTPError as e: direct = e.code
+    except OSError: pass
+    ok("gate: its own port is closed to the network", direct == 0, direct)
+
+    # A page that repeats what it was sent, in place of the app
+    sh("systemctl stop 'nuvora-app-syncthing*'; echo " + base64.b64encode(FAKE_APP.encode()).decode() + " | base64 -d > /run/fake-app.py; systemd-run --quiet --unit=t-fake --collect python3 /run/fake-app.py; sleep 2")
+    r = page(who["gate-in"] + "; other=2", **{"Remote-User": "admin", "X-Forwarded-For": "127.0.0.1"})
+    ok("gate: the app gets the request", r[0] == 200, r[:2])
+    if r[0] == 200:
+        h = json.loads(r[1]); d = dict(h)
+        ok("gate: without the session or a name somebody made up", "nuvora=" not in r[1] and "remote-user" not in d and d.get("cookie") == "other=2", h)
+        ok("gate: and is told about HTTPS and who asks", d.get("x-forwarded-proto") == "https" and d.get("x-forwarded-for") == here(), h)
+        ok("gate: the app cannot replace the session", r[2].get_all("Set-Cookie") == ["app=1; Path=/"], r[2].get_all("Set-Cookie"))
+    def socket_to(session):
+        s = TLS.wrap_socket(socket.create_connection((HOST, 8384), timeout=15), server_hostname=HOST)
+        s.sendall(f"GET /ws HTTP/1.1\r\nHost: {HOST}:8384\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {base64.b64encode(b'0' * 16).decode()}\r\nCookie: {session}\r\n\r\n".encode())
+        b = b""
+        while b"\r\n\r\n" not in b and (x := s.recv(1000)): b += x
+        return s, b.split(b"\r\n")[0]
+    s, first = socket_to(who["gate-in"]); echo = b""
+    if b"101" in first: s.sendall(b"ping"); echo = s.recv(100)
+    ok("gate: live connections", echo == b"ping", (first, echo))
+    call("PUT", f"/api/accounts/{ids['gate-in']}", {"disabled": True}); start = time.time(); left = b"x"
+    try: s.settimeout(20); left = s.recv(100)
+    except OSError as e: left = b"" if "timed out" not in str(e) else b"x"
+    ok("gate: end when the account is closed", left == b"" and page(who["gate-in"])[0] == 307, f"{left} after {time.time() - start:.0f} s")
+    ok("gate: a page of another app cannot use the session", page(cookie, Upgrade="websocket", Connection="Upgrade", Origin=f"http://{HOST}:8096")[0] == 403)
+    ok("gate: a live connection needs the session too", b"101" not in socket_to("a=1")[1])
+    ok("gate: the choice is for those who may change the app", call("PUT", "/api/apps/syncthing/gate", {"gate": "off"}, session=who["gate-out"])[0] == 403)
+    ok("gate: only choices that exist", call("PUT", "/api/apps/syncthing/gate", {"gate": "maybe"})[0] == 400)
+    ok("gate: for whoever can see the app", call("PUT", "/api/apps/syncthing/gate", {"gate": "see"})[0] == 200 and (time.sleep(4), page(who["gate-out"])[0])[1] == 200)
+    ok("gate: off", call("PUT", "/api/apps/syncthing/gate", {"gate": "off"})[0] == 200 and (time.sleep(1), page(scheme="http")[0])[1] == 200)
+    ok("gate: on again", call("PUT", "/api/apps/syncthing/gate", {"gate": "change"})[0] == 200 and (time.sleep(4), page(scheme="http")[0])[1] == 308)
+    sh("systemctl stop nuvorad.socket nuvorad"); r = page(cookie); sh("systemctl start nuvorad.socket nuvorad"); time.sleep(3)
+    ok("gate: closed when the dashboard does not run", r[0] == 0, r[:2])
+    sh("systemctl stop t-fake; rm /run/fake-app.py; systemctl start nuvora-app-syncthing.target 'nuvora-app-syncthing*'")
+    call("POST", "/api/apps/syncthing/restart")
+    for i in ids.values(): call("DELETE", f"/api/accounts/{i}?files=delete")
+    for g in call("GET", "/api/accounts")[1]["groups"]:
+        if g["name"].startswith("gate-"): call("DELETE", f"/api/groups/{g['id']}")
+    for t in call("GET", "/api/accounts")[1]["tokens"]:
+        if t["name"] == "gate": call("DELETE", f"/api/tokens/{t['id']}")
+
 def people():
     """Accounts of the dashboard in the system: private files, terminal, SSH and network drives. Needs --shell."""
     from urllib.parse import quote
@@ -920,18 +1016,18 @@ def people():
     while time.time() < end and "/bin/bash" not in sh("getent passwd anna"): time.sleep(0.5)
     t = terminal(anna, "id; pwd; cat diary.txt")
     ok("terminal: in the own account and folder", "uid=" + n in t and own in t and "dear diary" in t, t)
-    t = terminal(anna, "sudo -n id; su -c id; cat /data/nuvora/state/nuvora.db /etc/shadow | wc -c; ls /data/apps /data/nuvora /run/nuvora; ls -l /proc/1/environ; grep NoNewPrivs /proc/self/status")
+    t = terminal(anna, "sudo -n id; su -c id </dev/null; cat /data/nuvora/state/nuvora.db /etc/shadow | wc -c; ls /data/apps /data/nuvora /run/nuvora; ls -l /proc/1/environ; grep NoNewPrivs /proc/self/status")
     ok("terminal: no way to more rights", "uid=0" not in t and "\n0\r" in t and "NoNewPrivs:\t1" in t.replace("       ", "\t") and "nuvora.db" not in t.split("done")[-1], t)
     t = terminal(anna, "touch /etc/x /usr/x /data/x /var/tmp/x && echo written; echo hi > /data/media/hi && echo library")
     ok("terminal: writes to the library and nowhere else", "written" not in t.split("library\r")[-1].replace("echo written", "") and sh("cat /data/media/hi") == "hi\n", t); sh("rm -f /data/media/hi")
     if "output" in sh("nft list table inet nuvora"):
         sh("systemd-run --quiet --unit=t-inside --collect python3 -m http.server 9911 --bind 127.0.0.1 --directory /etc/ssh; sleep 1.5")
         ok("terminal: services inside this machine are out of reach", "sshd_config" in sh("curl -s -m 3 http://127.0.0.1:9911/") and "sshd_config" not in terminal(anna, "curl -s -m 3 http://127.0.0.1:9911/ ; curl -s -m 3 http://$(hostname -I | cut -d' ' -f1):9911/"))
-        ok("terminal: but the dashboard is not", "ok" in terminal(anna, "curl -s -m 3 http://127.0.0.1/api/health | cut -c1-60"))
+        ok("terminal: but the dashboard is not", '"ok":true' in terminal(anna, "curl -s -m 3 http://127.0.0.1/api/health | grep -o '.ok.:true'"))
         sh("systemctl stop t-inside")
     else:
         print("INFO  terminal: no firewall in this system, so its rule is not tested")
-    ok("terminal: what was left running ends with the window", (terminal(anna, "nohup sleep 4321 >/dev/null 2>&1 & disown"), time.sleep(5), sh("pgrep -f 'sleep 4321'").strip())[2] == "", sh("ps -eo user,args | grep sleep"))
+    ok("terminal: what was left running ends with the window", (terminal(anna, "nohup sleep 4321 >/dev/null 2>&1 & disown"), time.sleep(5), sh("pgrep -f '[s]leep 4321'").strip())[2] == "", sh("ps -eo user,args | grep sleep"))
     ok("ssh: with a command line now", "uid=" + n in sh(f"ssh {ssh} anna@127.0.0.1 id"), sh(f"ssh {ssh} anna@127.0.0.1 id 2>&1"))
     ok("ssh: and no administrator there either", "uid=0" not in sh(f"ssh {ssh} anna@127.0.0.1 'sudo -n id; cat /data/nuvora/state/nuvora.db | wc -c'"))
     ok("terminal: an owner is the administrator", "uid=1000" in terminal(cookie, "id"))
@@ -1271,8 +1367,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
-elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people"):
-    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people}[a.what]()
+elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people", "gate"):
+    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people, "gate": gate}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

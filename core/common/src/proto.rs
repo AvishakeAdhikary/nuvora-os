@@ -328,6 +328,8 @@ pub enum Request {
     AppRollback { id: String },
     AppAction { id: String, action: Action },
     AppEnable { id: String, enabled: bool },
+    /// Sign-in in front of the app's page: `off`, `see` or `change`.
+    AppGate { id: String, gate: String },
     AppSettings { id: String, settings: BTreeMap<String, String>, auto_update: Option<bool> },
     /// Limits and extra environment of one service of an app.
     AppTweak { id: String, service: String, tweak: Tweak },
@@ -404,7 +406,7 @@ pub enum Request {
     /// Copies with the rights of that person, so that a link cannot reach further than they can.
     PersonCopy { uid: u32, from: String, to: String },
     /// After the reply, the connection carries a ZIP archive, made with the rights of that person.
-    PersonZip { uid: u32, dir: String, name: String },
+    PersonZip { uid: u32, path: String },
     /// After the reply, the connection carries raw terminal bytes. Without a person it is the administrator's.
     Terminal { cols: u16, rows: u16, #[serde(default)] uid: Option<u32> },
 }

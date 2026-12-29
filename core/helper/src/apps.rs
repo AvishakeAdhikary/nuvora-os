@@ -739,6 +739,15 @@ pub fn enable(id: &str, on: bool) -> Result<()> {
     net::apply_firewall()?;
     if on { start(&app) } else { stop(&app) }
 }
+pub fn gate(id: &str, gate: &str) -> Result<()> {
+    let (app, mut inst) = get(id)?;
+    if app.port.is_none() || app.local || !["off", "see", "change"].contains(&gate) {
+        bail!("this cannot be set for {}", app.name);
+    }
+    inst.gate = Some(gate.into());
+    save(id, &inst)?;
+    net::apply_firewall()
+}
 pub fn settings(id: &str, s: BTreeMap<String, String>, auto: Option<bool>) -> Result<()> {
     let (app, mut inst) = get(id)?;
     if let Some(a) = auto {

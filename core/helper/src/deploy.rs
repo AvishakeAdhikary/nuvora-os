@@ -122,7 +122,7 @@ fn ensure_runtime(r: &Runtime, p: &mut Progress) -> Result<()> {
     let holder = App {
         id: "deploy".into(), name: r.name.clone(), category: String::new(), summary: String::new(), method: Method::Oci, licence: String::new(),
         website: String::new(), version: "1".into(), uid: Some(FIRST_UID), port: None, path: String::new(), local: true, tcp: vec![], udp: vec![], ram_mb: [0, 0], disk_mb: 0,
-        groups: vec![], secrets: vec![], notice: String::new(), accept: String::new(), login: None, setting: vec![], image: vec![], archive: vec![], service: vec![],
+        groups: vec![], secrets: vec![], gate: String::new(), notice: String::new(), accept: String::new(), login: None, setting: vec![], image: vec![], archive: vec![], service: vec![],
         units: vec![], wait: 0, health: String::new(), backup_exclude: vec![],
     };
     apps::image(&Image { name: r.name.clone(), reference: r.image.reference.clone(), digest: r.image.digest.clone() }, &part, &holder)?;

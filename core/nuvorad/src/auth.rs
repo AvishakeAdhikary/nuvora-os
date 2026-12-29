@@ -155,6 +155,10 @@ const SAFE: &str = "__Host-nuvora";
 /// Set by the server itself, never by the other side: the request came from a program on this
 /// machine, such as the text screen, without a proxy in between.
 pub const NEAR: &str = "x-nuvora-near";
+/// Cookies that prove who somebody is here.
+pub fn ours(name: &str) -> bool {
+    ["__Host-nuvora", COOKIE].iter().any(|n| name.eq_ignore_ascii_case(n))
+}
 fn cookie_name(h: &HeaderMap) -> &'static str {
     if h.contains_key(NEAR) { COOKIE } else { SAFE }
 }
@@ -371,6 +375,7 @@ async fn setup(State(app): S, Extension(ip): Ip, h: HeaderMap, Json(b): Json<Set
         t.execute("INSERT INTO users(name,role,hash,placed) VALUES(?1,'admin',?2,1)", params![b.name, hash])?;
         let id = t.last_insert_rowid();
         t.execute("INSERT INTO members SELECT ?1,id FROM groups WHERE kind='owner'", [id])?;
+        crate::people::number(&t)?;
         std::fs::remove_file(code_file())?;
         t.commit()?;
         id

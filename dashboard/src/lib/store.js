@@ -7,6 +7,8 @@ export const owner = computed(() => !!state.me?.rights?.owner);
 export const can = (area, level = 1) => owner.value || (state.me?.rights?.areas?.[area] || 0) >= level;
 /** The same for one app. */
 export const canApp = (id, level = 1) => can("apps", level) || (state.me?.rights?.apps?.[id] || 0) >= level;
+/** The address of an app's page, or nothing if this account cannot open it. With the dashboard's sign-in in front, it uses HTTPS. */
+export const appLink = (a) => (!a?.port || a.local || !a.installed || !canApp(a.id, a.installed.gate || 0) ? "" : `${a.installed.gate ? "https" : "http"}://${location.hostname}:${a.port}${a.path || ""}`);
 export const someApp = () => can("apps") || Object.values(state.me?.rights?.apps || {}).some((n) => n > 0);
 
 let n = 0;

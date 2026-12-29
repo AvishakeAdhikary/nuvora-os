@@ -39,7 +39,7 @@ static CHANGES: Mutex<BTreeMap<String, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::n
 fn subject(r: &Request) -> String {
     use Request::*;
     match r {
-        AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. }
+        AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. } | AppGate { id, .. }
         | AppSettings { id, .. } | AppTweak { id, .. } | AppFileWrite { id, .. } | Relocate { what: id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
         DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
@@ -147,22 +147,23 @@ fn serve(c: UnixStream) -> Result<()> {
     r.read_line(&mut line)?;
     let req: Request = serde_json::from_str(&line)?;
     let mut out = c.try_clone()?;
-    let mut accept = || out.write_all(format!("{}\n", serde_json::to_string(&Reply::Ok(Value::Null)).unwrap_or_default()).as_bytes());
+    let mut answer = |r: Reply| Ok(out.write_all(format!("{}\n", serde_json::to_string(&r)?).as_bytes())?);
     match &req {
         Request::Terminal { cols, rows, uid } => {
-            let shell = match uid {
-                None => term::admin(),
-                Some(u) => match people::shell(*u) {
-                    Ok(s) => s,
-                    Err(e) => return Ok(out.write_all(format!("{}\n", serde_json::to_string(&Reply::Err(format!("{e:#}")))?).as_bytes())?),
-                },
+            let shell = match uid.map_or(Ok(term::admin()), people::shell) {
+                Ok(s) => s,
+                Err(e) => return answer(Reply::Err(format!("{e:#}"))),
             };
-            accept()?;
+            answer(Reply::Ok(Value::Null))?;
             return term::run(shell, r, out, *cols, *rows);
         }
-        Request::PersonZip { uid, dir, name } => {
-            accept()?;
-            return people::zip(*uid, dir, name, out);
+        Request::PersonZip { uid, path } => {
+            let zip = match people::zip(*uid, path) {
+                Ok(z) => z,
+                Err(e) => return answer(Reply::Err(format!("{e:#}"))),
+            };
+            answer(Reply::Ok(Value::Null))?;
+            return people::pass_on(zip, out);
         }
         _ => {}
     }
@@ -170,8 +171,7 @@ fn serve(c: UnixStream) -> Result<()> {
         Ok(v) => Reply::Ok(v),
         Err(e) => Reply::Err(format!("{e:#}")),
     };
-    out.write_all(format!("{}\n", serde_json::to_string(&reply)?).as_bytes())?;
-    Ok(())
+    answer(reply)
 }
 
 fn handle(req: Request, p: &mut Progress) -> Result<Value> {
@@ -249,6 +249,7 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         AppUpdate { id } => apps::update(&id, p),
         AppRollback { id } => done(apps::rollback(&id, p)),
         AppAction { id, action } => done(apps::action(&id, action)),
+        AppGate { id, gate } => done(apps::gate(&id, &gate)),
         AppEnable { id, enabled } => done(apps::enable(&id, enabled)),
         AppSettings { id, settings, auto_update } => done(apps::settings(&id, settings, auto_update)),
         AppTweak { id, service, tweak } => done(apps::tweak(&id, &service, tweak)),

@@ -57,7 +57,7 @@ fn view(m: &Manifest, newest: &str, inst: Option<&Installed>, units: &[HashMap<S
         "memory": mine.iter().filter_map(|u| u["memory"].as_u64()).sum::<u64>()
             // Containers that an app starts itself run in a slice of its own.
             + if mine.is_empty() { 0 } else { crate::system::used(&format!("nuvora.slice/nuvora-{}.slice", m.id)).unwrap_or(0) },
-        "installed": inst.map(|i| json!({ "version": i.version, "enabled": i.enabled, "previous": i.previous, "auto_update": i.auto_update, "outdated": i.version != newest,
+        "installed": inst.map(|i| json!({ "version": i.version, "gate": crate::gate::level(m, i), "enabled": i.enabled, "previous": i.previous, "auto_update": i.auto_update, "outdated": i.version != newest,
             // Secret settings are write-only: the dashboard only learns whether one is set.
             "settings": i.settings.iter().map(|(k, v)| (k.clone(), if secret.contains(&k.as_str()) { json!({ "set": !v.is_empty() }) } else { json!(v) })).collect::<BTreeMap<_, _>>() })),
     })
@@ -115,6 +115,14 @@ async fn remove(State(app): S, Path(id): Path<String>, Json(b): Json<Remove>) ->
         return Err(anyhow::anyhow!("Type \"delete\" to remove the app's data.").into());
     }
     Ok(Json(json!({ "job": app.helper_job(&format!("Remove {}", m.name), &id, Request::AppRemove { id: id.clone(), delete_data: b.delete_data }) })))
+}
+#[derive(Deserialize)]
+struct Gate {
+    gate: String,
+}
+async fn gate(Path(id): Path<String>, Json(b): Json<Gate>) -> R {
+    helper(Request::AppGate { id, gate: b.gate }).await?;
+    ok()
 }
 async fn act(State(app): S, Path((id, what)): Path<(String, String)>) -> R {
     let m = free(&app, &id)?;
@@ -251,6 +259,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/apps/{id}/install", post(install))
         .route("/apps/{id}/remove", post(remove))
         .route("/apps/{id}/settings", post(settings))
+        .route("/apps/{id}/gate", put(gate))
         .route("/apps/{id}/login", post(login))
         .route("/apps/{id}/databases", get(databases))
         .route("/apps/{id}/query", post(query))

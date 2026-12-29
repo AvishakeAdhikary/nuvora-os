@@ -60,7 +60,7 @@ impl Drop for Slot {
 #[derive(Clone, Copy)]
 pub struct Encrypted;
 
-async fn talk(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, app: Router, peer: SocketAddr, tls: bool, header_time: Duration) {
+pub async fn talk(io: impl AsyncRead + AsyncWrite + Unpin + Send + 'static, app: Router, peer: SocketAddr, tls: bool, header_time: Duration) {
     let service = hyper::service::service_fn(move |mut r: hyper::Request<hyper::body::Incoming>| {
         r.extensions_mut().insert(ConnectInfo::<SocketAddr>(peer));
         if tls {

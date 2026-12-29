@@ -55,7 +55,7 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     (R, "/apps", See("apps")), (W, "/apps/update-all", Do("apps")), (W, "/apps/media-link", Do("apps")), (W, "/apps-autoupdate", Do("apps")),
     (W, "/apps/{id}/{action}", DoApp), (W, "/apps/{id}/install", DoApp), (W, "/apps/{id}/remove", DoApp), (W, "/apps/{id}/settings", DoApp),
     (W, "/apps/{id}/login", DoApp), (R, "/apps/{id}/databases", DoApp), (W, "/apps/{id}/query", DoApp),
-    (ANY, "/apps/{id}/advanced", DoApp), (R, "/apps/{id}/files", DoApp), (ANY, "/apps/{id}/file", DoApp),
+    (ANY, "/apps/{id}/advanced", DoApp), (W, "/apps/{id}/gate", DoApp), (R, "/apps/{id}/files", DoApp), (ANY, "/apps/{id}/file", DoApp),
     // Backups hold passwords and the data of every app.
     (R, "/backups", See("backups")), (W, "/backups", Do("backups")), (W, "/backups/schedule", Do("backups")), (W, "/backups/restore", Do("backups")), (ANY, "/backups/file", Do("backups")),
     // Files
@@ -106,7 +106,7 @@ const CAREFUL: &[(&[Method], &str)] = &[
     (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"), (W, "/mine/access"),
     (W, "/second/start"), (W, "/second"), (W, "/second/codes"), (W, "/passkeys/start"), (W, "/passkeys"), (W, "/passkeys/{id}"), (R, "/confirm"),
     (W, "/vault/key"), (W, "/vault/recover"),
-    (W, "/storage/drive"), (W, "/storage/memory"),
+    (W, "/storage/drive"), (W, "/storage/memory"), (W, "/apps/{id}/gate"),
     (W, "/updates/upload"), (W, "/updates/install"), (W, "/updates/rollback"), (W, "/updates/token"),
     (R, "/backups/file"), (W, "/backups/restore"), (W, "/terminal"),
 ];

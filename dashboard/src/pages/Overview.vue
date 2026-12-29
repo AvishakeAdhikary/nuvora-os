@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from "vue";
-import { state, can, useLoad } from "../lib/store.js";
+import { state, can, useLoad, appLink } from "../lib/store.js";
 import { bytes, rate, pct, deg, span, when, enc } from "../lib/format.js";
 import { ui, saveUi } from "../lib/ui.js";
 import { act, get } from "../lib/api.js";
@@ -10,7 +10,6 @@ const { data: apps } = useLoad("apps", 15);
 const mem = computed(() => o.value.memory);
 const hot = computed(() => (o.value.temperatures || []).reduce((m, t) => (t.celsius > (m?.celsius ?? -1) ? t : m), null));
 const here = computed(() => (apps.value || []).filter((a) => a.installed));
-const link = (a) => `http://${location.hostname}:${a.port}${a.path || ""}`;
 const word = { running: "good", stopped: "", starting: "warn", failed: "bad" };
 const names = { alerts: "Needs attention", gauges: "Gauges", graphs: "Graphs", apps: "Applications", server: "This server", inbox: "Latest messages", cameras: "Cameras" };
 const opens = (p) => pages.some((x) => x.path === "/" + p && allowed(x));
@@ -47,7 +46,7 @@ watch(() => [ui.widgets.includes("inbox"), ui.widgets.includes("cameras"), can("
     <Panel v-if="w === 'apps'" title="Applications"><template #actions><RouterLink class="btn" to="/apps">{{ here.length ? "All applications" : "Browse the catalogue" }}</RouterLink></template>
       <p v-if="!apps" class="empty">Loading…</p><p v-else-if="!here.length" class="empty">Nothing is installed yet.</p>
       <ul v-else class="list"><li v-for="a in here" :key="a.id"><RouterLink :to="'/apps/' + a.id" class="grow">{{ a.name }}</RouterLink><span class="small dim num">{{ a.memory ? bytes(a.memory) : "" }}</span><span class="pill" :class="word[a.state]">{{ a.state }}</span>
-        <a v-if="a.port && !a.local && a.state === 'running'" class="btn" :href="link(a)" target="_blank" rel="noopener">Open</a></li></ul></Panel>
+        <a v-if="a.port && !a.local && a.state === 'running'" class="btn" :href="appLink(a)" target="_blank" rel="noopener">Open</a></li></ul></Panel>
     <Panel v-if="w === 'server'" title="This server"><dl class="facts"><dt>Board</dt><dd>{{ o.board || "Not a known board" }}</dd><dt>NuvoraOS</dt><dd>{{ o.version }}</dd><dt>Kernel</dt><dd>{{ o.kernel }}</dd><dt>System slot</dt><dd>{{ o.slot || "not started from a slot" }}</dd></dl></Panel>
     <Panel v-if="w === 'inbox'" title="Latest messages"><template #actions><RouterLink class="btn" to="/inbox">Inbox</RouterLink></template><p v-if="!inbox.length" class="empty">No messages.</p><ul class="list"><li v-for="m in inbox" :key="m.id"><span class="grow break">{{ m.title }}</span><span class="small dim">{{ when(m.time) }}</span></li></ul></Panel>
     <Panel v-if="w === 'cameras'" title="Cameras"><p v-if="!cams.length" class="empty">No cameras yet.</p><div class="grid"><RouterLink v-for="c in cams" :key="c.name" to="/home" class="cam"><img :src="`/api/cameras/${enc(c.name)}/still.jpg?t=${t}`" :alt="c.name" loading="lazy" /><span class="small">{{ c.name }}</span></RouterLink></div></Panel></div>

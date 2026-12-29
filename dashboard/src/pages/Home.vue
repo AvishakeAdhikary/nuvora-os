@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onUnmounted, reactive, ref } from "vue";
-import { useLoad } from "../lib/store.js";
+import { useLoad, appLink } from "../lib/store.js";
 import { act, del, post, put } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { enc } from "../lib/format.js";
@@ -24,7 +24,7 @@ const word = { running: "good", starting: "warn", failed: "bad" };
 </script>
 <template>
   <div class="page"><h1>Home automation</h1>
-    <div class="grid even"><Panel v-for="a in list" :key="a.id" :title="a.name" :note="a.summary"><div class="row"><span class="pill" :class="word[a.state]">{{ a.installed ? a.state : "not installed" }}</span><RouterLink class="btn end" :to="'/apps/' + a.id">Details</RouterLink><a v-if="a.port && a.state === 'running'" class="btn" :href="`http://${host}:${a.port}`" target="_blank" rel="noopener">Open</a></div></Panel></div>
+    <div class="grid even"><Panel v-for="a in list" :key="a.id" :title="a.name" :note="a.summary"><div class="row"><span class="pill" :class="word[a.state]">{{ a.installed ? a.state : "not installed" }}</span><RouterLink class="btn end" :to="'/apps/' + a.id">Details</RouterLink><a v-if="appLink(a) && a.state === 'running'" class="btn" :href="appLink(a)" target="_blank" rel="noopener">Open</a></div></Panel></div>
     <Panel v-if="ha?.homeassistant" title="Home Assistant" note="Its apps, updates and backups are in its own settings, under Apps."><p v-if="ha.error" class="note">{{ ha.error }}</p>
       <template v-if="ha.status"><div class="row"><span class="pill" :class="ha.status.healthy ? 'good' : 'bad'">{{ ha.status.healthy ? "healthy" : "needs attention" }}</span><span class="small dim">Supervisor {{ ha.status.supervisor }}</span></div><p v-if="ha.status.unhealthy.length" class="note">Reported by Home Assistant: {{ ha.status.unhealthy.join(", ") }}</p>
         <ul v-if="ha.status.apps.length" class="small"><li v-for="a in ha.status.apps" :key="a.slug">{{ a.name }} {{ a.version }}: {{ a.state }}</li></ul><p v-else class="small dim">No Home Assistant apps are installed.</p></template></Panel>

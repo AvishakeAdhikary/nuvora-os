@@ -235,7 +235,7 @@ fn hand_over(p: &Path, uid: u32) -> Result<()> {
 }
 /// The files of somebody whose account is gone go to another person, or away.
 pub fn files(uid: u32, to: Option<u32>) -> Result<()> {
-    let s: Saved = util::load(FILE);
+    let mut s: Saved = util::load(FILE);
     if !PEOPLE.contains(&uid) || s.people.iter().any(|p| p.uid == uid) {
         bail!("this account still exists");
     }
@@ -256,7 +256,9 @@ pub fn files(uid: u32, to: Option<u32>) -> Result<()> {
         }
     }
     std::fs::remove_dir_all(own)?;
-    Ok(())
+    // Nothing carries the number any more, so the name is free again.
+    s.logins.remove(&uid);
+    util::save(FILE, &s)
 }
 
 /// Start a program with nothing but the rights of a person.
@@ -295,9 +297,12 @@ pub fn copy(uid: u32, from: &str, to: &str) -> Result<()> {
     }
     Ok(())
 }
-pub fn zip(uid: u32, dir: &str, name: &str, mut out: impl std::io::Write) -> Result<()> {
-    place(dir)?;
-    let mut c = as_person(uid, dir)?.args(["zip", "-r", "-q", "-y", "-1", "-", "--", name]).stdout(Stdio::piped()).spawn()?;
+pub fn zip(uid: u32, path: &str) -> Result<std::process::Child> {
+    place(path)?;
+    let (dir, name) = path.rsplit_once('/').context("bad path")?;
+    Ok(as_person(uid, dir)?.args(["zip", "-r", "-q", "-y", "-1", "-", "--", name]).stdout(Stdio::piped()).spawn()?)
+}
+pub fn pass_on(mut c: std::process::Child, mut out: impl std::io::Write) -> Result<()> {
     let mut from = c.stdout.take().context("no output")?;
     if std::io::copy(&mut from, &mut out).is_err() {
         // The browser went away.

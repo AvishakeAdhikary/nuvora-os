@@ -43,6 +43,15 @@ pub fn number(c: &Connection) -> rusqlite::Result<()> {
 pub fn uid(c: &Connection, user: i64) -> rusqlite::Result<u32> {
     c.query_row("SELECT uid FROM users WHERE id=?1", [user], |r| r.get(0))
 }
+/// The number of somebody. An account that is new gets its place in the system first.
+pub async fn ready(app: &App, user: i64) -> Result<u32> {
+    let id = uid(&app.db.lock(), user)?;
+    if app.people.get(id).is_none() {
+        // Without it only the own files are missing. The library works.
+        let _ = sync(app).await;
+    }
+    Ok(id)
+}
 fn all(app: &App) -> Result<Vec<Person>> {
     let on = app.db.get::<bool>("terminal");
     let c = app.db.lock();

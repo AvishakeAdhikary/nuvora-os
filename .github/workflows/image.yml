@@ -98,6 +98,7 @@ jobs:
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --code "$CODE" basic
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" machine
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" people
+          python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" gate
       - name: Install and test every app
         if: inputs.apps
         run: bash tests/container/all-apps.sh "http://$IP" /tmp/session

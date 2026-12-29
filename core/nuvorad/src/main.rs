@@ -8,6 +8,7 @@ mod cluster;
 mod db;
 mod devices;
 mod files;
+mod gate;
 mod jobs;
 mod llm;
 mod logs;
@@ -214,15 +215,16 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
     }))
 }
 
-/// The plain port and the one with TLS.
-fn listeners() -> Result<[std::net::TcpListener; 2]> {
+/// The plain port, the one with TLS, and the one for pages of apps.
+fn listeners() -> Result<[std::net::TcpListener; 3]> {
     // Sockets passed by systemd (sd_listen_fds protocol), in the order of the unit file.
     if std::env::var("LISTEN_PID").ok().and_then(|p| p.parse().ok()) == Some(std::process::id()) {
-        return Ok(unsafe { [std::net::TcpListener::from_raw_fd(3), std::net::TcpListener::from_raw_fd(4)] });
+        return Ok(unsafe { [std::net::TcpListener::from_raw_fd(3), std::net::TcpListener::from_raw_fd(4), std::net::TcpListener::from_raw_fd(5)] });
     }
     let addr = std::env::var("NUVORA_LISTEN").unwrap_or_else(|_| "127.0.0.1:8700".into());
     let tls = std::env::var("NUVORA_LISTEN_TLS").unwrap_or_else(|_| "127.0.0.1:8743".into());
-    Ok([std::net::TcpListener::bind(addr)?, std::net::TcpListener::bind(tls)?])
+    let apps = std::env::var("NUVORA_LISTEN_APPS").unwrap_or_else(|_| "127.0.0.1:8744".into());
+    Ok([std::net::TcpListener::bind(addr)?, std::net::TcpListener::bind(tls)?, std::net::TcpListener::bind(apps)?])
 }
 
 fn main() -> Result<()> {
@@ -249,15 +251,18 @@ async fn run() -> Result<()> {
     tokio::spawn(people::keep(app.clone()));
     tls::refresh(&app, db::now())?;
     tokio::spawn(tls::keep(app.clone()));
-    let [plain, secure] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));
+    let [plain, secure, apps] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));
     let acceptor = tokio_rustls::TlsAcceptor::from(tls::config(app.tls.shown.clone())?);
+    let me = app.clone();
     let (open, pages, wait) = (Arc::<serve::Open>::default(), router(app), std::time::Duration::from_secs(30));
+    let gate = gate::serve(apps?, acceptor.clone(), open.clone(), me, wait);
     common::notify_ready();
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
     // Open event streams would hold a graceful stop forever, so stop as soon as we are asked to.
     tokio::select! {
         r = serve::serve(plain?, None, open.clone(), pages.clone(), wait) => r?,
         r = serve::serve(secure?, Some(acceptor), open, pages, wait) => r?,
+        r = gate => r?,
         _ = term.recv() => {}
     }
     Ok(())

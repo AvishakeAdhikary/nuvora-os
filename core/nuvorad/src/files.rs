@@ -42,7 +42,8 @@ impl Place {
     }
     /// For programs that run with the person's own rights.
     fn real(&self) -> String {
-        let p = self.base.join(&self.rel);
+        // Joining nothing would leave a slash at the end.
+        let p = if self.rel.as_os_str().is_empty() { self.base.clone() } else { self.base.join(&self.rel) };
         self.name.as_ref().map(|n| p.join(n)).unwrap_or(p).to_string_lossy().into_owned()
     }
     fn exists(&self) -> bool {
@@ -107,7 +108,7 @@ fn spot(mine: Option<u32>, p: &str) -> Result<Place> {
 }
 async fn uid(app: &App, w: Option<Who>) -> Result<Option<u32>, E> {
     Ok(match w {
-        Some(w) => Some(crate::people::uid(&app.db.lock(), w.id)?),
+        Some(w) => Some(crate::people::ready(app, w.id).await?),
         None => None,
     })
 }
@@ -216,13 +217,10 @@ async fn content(State(app): S, Extension(w): Me, Query(q): Query<P>, req: Reque
 async fn zip(State(app): S, Extension(w): Me, Query(q): Query<P>) -> Result<Response, E> {
     let id = uid(&app, w).await?;
     let d = find(id, &q.path)?;
-    let name = d.rel.file_name().or(d.base.file_name()).context("bad path")?.to_string_lossy().into_owned();
-    let shown = if d.root == "mine" && d.rel.as_os_str().is_empty() { "My files".into() } else { name.clone() };
-    let real = PathBuf::from(d.real());
-    let dir = real.parent().context("bad path")?.to_string_lossy().into_owned();
+    let shown = if d.root == "mine" && d.rel.as_os_str().is_empty() { "My files".into() } else { d.rel.file_name().or(d.base.file_name()).context("bad path")?.to_string_lossy().into_owned() };
     // The program walks through the folder by itself, so it does that with the rights of the person.
     let mut c = tokio::net::UnixStream::connect(common::helper_socket()).await?;
-    c.write_all(format!("{}\n", serde_json::to_string(&proto::Request::PersonZip { uid: id.unwrap_or(0), dir, name })?).as_bytes()).await?;
+    c.write_all(format!("{}\n", serde_json::to_string(&proto::Request::PersonZip { uid: id.unwrap_or(0), path: d.real() })?).as_bytes()).await?;
     let mut r = tokio::io::BufReader::new(c);
     let mut line = String::new();
     r.read_line(&mut line).await?;

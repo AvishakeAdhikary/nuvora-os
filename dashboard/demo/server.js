@@ -31,7 +31,7 @@ function manifest(id) {
 const list = fs.readdirSync(path.join(root, "applications")).filter((d) => fs.existsSync(path.join(root, "applications", d, "app.toml"))).map(manifest);
 const here = { caddy: 34, samba: 41, jellyfin: 412, homeassistant: 690, voice: 910, llama: 780, "npu-vision": 88, searxng: 168, adguard: 96, n8n: 310, vaultwarden: 58, syncthing: 74 };
 const version = JSON.parse(fs.readFileSync(path.join(root, "dashboard/package.json"), "utf8")).version;
-const inst = Object.fromEntries(Object.keys(here).map((id) => [id, { version: list.find((a) => a.id === id)?.version, enabled: true, previous: null, auto_update: false, outdated: false, settings: {} }]));
+const inst = Object.fromEntries(Object.keys(here).map((id) => [id, { version: list.find((a) => a.id === id)?.version, enabled: true, previous: null, auto_update: false, outdated: false, gate: ["syncthing", "adguard"].includes(id) ? 2 : 0, settings: {} }]));
 inst.voice.settings = { language: "en", voice: "kristin", wake_words: "Hey Nuvora, Shuno Bondhu" };
 const off = new Set(["n8n"]);
 const unit = (a, s) => ({ unit: `nuvora-app-${a.id}-${s.name}.service`, description: `${a.name} (${s.name})`, state: off.has(a.id) ? "inactive" : "active", detail: off.has(a.id) ? "dead" : "running", memory: off.has(a.id) ? null : Math.round((here[a.id] || 60) * MB / (a.services.length || 1)), restarts: 0, result: "success", since: 93000, boot: "static", cpu_seconds: 41 });

@@ -8,6 +8,7 @@ website = "https://adguard.com/adguard-home/overview.html"
 version = "1.0.3"
 uid = 2106
 port = 3000
+gate = "change"
 tcp = [53]
 udp = [53]
 ram_mb = [40, 100]

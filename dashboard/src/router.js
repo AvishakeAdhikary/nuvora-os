@@ -46,6 +46,7 @@ const router = createRouter({
   routes: [
     ...pages.filter((p) => p.path).map((p) => ({ path: p.path, component: p.file, meta: p })),
     { path: "/apps/:id", component: () => import("./pages/AppPage.vue"), meta: { name: "Application" } },
+    { path: "/open/:id", component: () => import("./pages/Open.vue"), meta: { name: "Application" } },
     { path: "/join/:code", component: () => import("./pages/Join.vue"), meta: { name: "Direct share", open: true } },
     { path: "/:rest(.*)", component: () => import("./pages/Missing.vue"), meta: { name: "Not found" } },
   ],

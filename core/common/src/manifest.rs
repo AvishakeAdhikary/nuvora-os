@@ -36,6 +36,10 @@ pub struct App {
     pub port: Option<u16>,
     #[serde(default)]
     pub path: String,
+    /// Who gets to the page after signing in to the dashboard, until the owner chooses: `see` or
+    /// `change` as in the permissions. Empty: the page is open to the network.
+    #[serde(default)]
+    pub gate: String,
     /// The port only listens on this machine: no firewall opening and no link.
     #[serde(default)]
     pub local: bool,
@@ -344,6 +348,9 @@ pub struct Installed {
     pub settings: BTreeMap<String, String>,
     #[serde(default)]
     pub auto_update: bool,
+    /// The owner's choice for the sign-in in front of the page: `off`, `see` or `change`.
+    #[serde(default)]
+    pub gate: Option<String>,
     /// The owner's limits, by service name.
     #[serde(default)]
     pub tweaks: BTreeMap<String, Tweak>,
