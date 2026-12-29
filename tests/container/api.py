@@ -137,6 +137,22 @@ def test_app(i):
             with urllib.request.urlopen(q, timeout=60) as f: r = f.status
         except urllib.error.HTTPError as e: r = e.code
         ok(f"{i}: the account made for the owner works", r in (200, 201), r)
+    if i in ("navidrome", "holyarrs"):
+        def enter(password):
+            u, k = ("/auth/login", "username") if i == "navidrome" else ("/api/v1/auth/login", "name")
+            q = urllib.request.Request(f"http://{HOST}:{app(i)['port']}{u}", json.dumps({k: l["username"], "password": password}).encode(), {"content-type": "application/json"})
+            try:
+                with urllib.request.urlopen(q, timeout=30) as f: return f.status
+            except urllib.error.HTTPError as e: return e.code
+        l = call("POST", f"/api/apps/{i}/login")[1]
+        r = enter(l["password"]), enter("not the password")
+        ok(f"{i}: the account made for the owner works", r == (200, 401), r)
+    if i == "holyarrs":
+        call("POST", f"/api/apps/{i}/settings", {"settings": {"offline": "on"}})
+        t0, line = time.time(), ""
+        while "offline" not in line.lower() and time.time() - t0 < 40:
+            time.sleep(3); line = sh("journalctl -u nuvora-app-holyarrs-server -o cat -n 14 --no-pager", 3000)
+        ok(f"{i}: the switch stops contact with its maker", "offline" in line.lower() and "the HolyArrs metadata server at" not in line[line.lower().rfind("low-memory"):], line)
     x = app(i)
     ok(f"{i}: running", x["state"] == "running", x["services"])
     print(f"INFO  {i}: {x['memory'] >> 20} MB of memory after start")
@@ -202,6 +218,26 @@ def here():
     import socket
     c = socket.create_connection((HOST, 80)); me = c.getsockname()[0]; c.close()
     return me
+
+def slow():
+    """Connections that never finish a request must not keep others out, and must go away."""
+    import socket, select
+    port = urllib.parse.urlparse(a.base).port or 80
+    held = []
+    for _ in range(150):
+        s = socket.create_connection((HOST, port), timeout=10); held.append(s)
+        try: s.sendall(b"GET /api/health HTTP/1.1\r\nHost: x\r\n")
+        except OSError: pass
+    time.sleep(2)
+    left = lambda: len(held) - len(select.select(held, [], [], 0)[0])
+    n = left()
+    ok("slow connections: one address gets its share and no more", 0 < n <= 64, n)
+    r = sh("curl -s -m 5 http://127.0.0.1/api/health")
+    ok("slow connections: others still get an answer", '"ok":true' in r, r[:300])
+    time.sleep(32)
+    ok("slow connections: they are closed after half a minute", left() == 0, left())
+    ok("slow connections: this address is welcome again", call("GET", "/api/health")[0] == 200)
+    for s in held: s.close()
 
 def extras():
     """Mail in routines, and the log in memory."""
@@ -1043,8 +1079,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
-elif a.what in ("machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in"):
-    {"machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in}[a.what]()
+elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in"):
+    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

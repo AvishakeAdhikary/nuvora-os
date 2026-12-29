@@ -19,6 +19,7 @@ mod nettools;
 mod network;
 mod platform;
 mod routines;
+mod serve;
 mod share;
 mod sound;
 mod system;
@@ -190,10 +191,9 @@ async fn run() -> Result<()> {
     let l = tokio::net::TcpListener::from_std(l)?;
     common::notify_ready();
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let service = router(app).into_make_service_with_connect_info::<std::net::SocketAddr>();
     // Open event streams would hold a graceful stop forever, so stop as soon as we are asked to.
     tokio::select! {
-        r = axum::serve(l, service) => r?,
+        r = serve::serve(l, router(app), std::time::Duration::from_secs(30)) => r?,
         _ = term.recv() => {}
     }
     Ok(())

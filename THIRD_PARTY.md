@@ -46,7 +46,7 @@ The release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases
 
 | Work | Licence | Used for |
 |---|---|---|
-| HomeDroid 2.0.2, commit `8098b38` | GPL-3.0 | App recipes, resource estimates, media linking, validation rules, assistant tools |
+| HomeDroid 2.0.2 and 2.1.1, commits `8098b38` and `9a5e609` | GPL-3.0 | App recipes, resource estimates, media linking, validation rules, assistant tools |
 | design-language by Avishake Adhikary | CC BY 4.0 | Dashboard colours, type and layout |
 | Vue, Vue Router, Vite, xterm.js | MIT | Dashboard |
 | Lucide icons | ISC | Dashboard |
@@ -71,6 +71,7 @@ Nothing here is in the image, except apps marked "in the image".
 | Fireshare | 1.9.8 | GPL-3.0 | github.com/ShaneIsrael/fireshare |
 | Cameras | 1.11.0-2 | MIT; FFmpeg GPL-3.0 | github.com/AlexxIT/go2rtc, github.com/jellyfin/jellyfin-ffmpeg |
 | FlareSolverr | 3.5.2 | MIT; Chromium BSD-3-Clause | github.com/FlareSolverr/FlareSolverr |
+| HolyArrs | 1.4.22 | AGPL-3.0 | github.com/HolyArrs/HolyArrs |
 | Home Assistant | supervised-1 (updates itself) | Apache-2.0; Docker Engine Apache-2.0 | www.home-assistant.io, download.docker.com |
 | Immich | 3.2.4 | AGPL-3.0 | immich.app |
 | Jellyfin | 12.4 | GPL-2.0 | jellyfin.org |
@@ -78,6 +79,7 @@ Nothing here is in the image, except apps marked "in the image".
 | Minecraft (Paper) | 26.3-273 | GPL-3.0; Minecraft server proprietary | papermc.io |
 | Mosquitto | debian12 | EPL-2.0 | mosquitto.org (in the image) |
 | n8n | 3.4.5 | Sustainable Use License (not open source) | n8n.io |
+| Navidrome | 0.66.0 | GPL-3.0; FFmpeg GPL-3.0 | github.com/navidrome/navidrome, github.com/jellyfin/jellyfin-ffmpeg |
 | NFS server | debian12 | GPL-2.0 | linux-nfs.org (in the image) |
 | Node-RED | 5.0.10 | Apache-2.0 | nodered.org |
 | Object detection | 4 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |

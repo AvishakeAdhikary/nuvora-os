@@ -1300,5 +1300,19 @@
 "the server has another identity than before. If you did not set it up again, somebody may be pretending to be it": "للخادم هوية مختلفة عمّا قبل. إن لم تُعد إعداده فقد يكون أحد ينتحل شخصيته",
 "the server refuses. Check the user name, the password and who may use this folder": "الخادم يرفض. تحقق من اسم المستخدم وكلمة المرور ومن يحق له استخدام هذا المجلد",
 "the server has no such folder": "لا يوجد هذا المجلد على الخادم",
-"the server does not support what was asked for. Older devices cannot encrypt SMB": "لا يدعم الخادم ما طُلب منه. الأجهزة الأقدم لا تستطيع تشفير SMB"
+"the server does not support what was asked for. Older devices cannot encrypt SMB": "لا يدعم الخادم ما طُلب منه. الأجهزة الأقدم لا تستطيع تشفير SMB",
+"Which applications": "أي التطبيقات",
+"has ended": "انتهت صلاحيته",
+"ends {0}": "ينتهي في {0}",
+"Ends": "ينتهي",
+"after 30 days": "بعد 30 يومًا",
+"after 90 days": "بعد 90 يومًا",
+"after a year": "بعد سنة",
+"Films, shows, music, subtitles, requests and downloads in one app, instead of Radarr, Sonarr, Prowlarr and Jellyseerr.": "الأفلام والمسلسلات والموسيقى والترجمات والطلبات والتنزيلات في تطبيق واحد، بدلًا من Radarr وSonarr وProwlarr وJellyseerr.",
+"This app is young and still a beta. Do not let it manage the same folders as Radarr or Sonarr: they rename and replace each other's files. It contacts api.holyarrs.com at every start for titles, pictures and lists, and the maker counts installs by country. A setting of the app turns this off.": "هذا التطبيق حديث وما زال في مرحلة تجريبية. لا تدعه يدير المجلدات نفسها التي يديرها Radarr أو Sonarr، لأن كلًا منها يعيد تسمية ملفات الآخر ويستبدلها. يتصل عند كل تشغيل بـ api.holyarrs.com للحصول على العناوين والصور والقوائم، ويحصي المطوّر عمليات التثبيت بحسب البلد. يمكن إيقاف ذلك من إعدادات التطبيق.",
+"Work without the maker's servers": "العمل دون خوادم المطوّر",
+"When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from.": "عند التفعيل لا يتصل HolyArrs بمطوّره أبدًا. وعندها تحتاج العناوين والصور إلى مفاتيحك الخاصة للخدمات التي تأتي منها.",
+"Streams your music collection to a browser or any Subsonic app on your phone.": "يبث مجموعتك الموسيقية إلى المتصفح أو إلى أي تطبيق Subsonic على هاتفك.",
+"Pictures and texts about artists from the internet": "صور ونصوص عن الفنانين من الإنترنت",
+"Asks Last.fm, Deezer and similar services about the artists in your collection.": "يسأل Last.fm وDeezer وخدمات مشابهة عن الفنانين في مجموعتك."
 }

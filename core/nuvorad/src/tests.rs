@@ -22,14 +22,14 @@ fn dir() -> &'static std::path::Path {
     })
     .path()
 }
-struct T(Router, u8);
+struct T(Router, u8, Arc<App>);
 impl T {
     fn new(host: u8) -> T {
         dir();
         let f = tempfile::NamedTempFile::new().unwrap().into_temp_path();
         common::seal::set_key([7; 32]);
         let a = build(db::Db::open(&f).unwrap()).unwrap();
-        T(router(a), host)
+        T(router(a.clone()), host, a)
     }
     async fn send(&self, m: &str, path: &str, h: &[(&str, &str)], body: Value) -> (u16, axum::http::HeaderMap, Value) {
         let mut r = Request::builder().method(m).uri(path).header("host", "nuvora.local").header("content-type", "application/json");
@@ -120,6 +120,18 @@ async fn viewers_and_tokens_have_limits() {
     assert!(names.contains("status") && !names.contains("stop_app"));
     let (_, _, v) = t.send("POST", "/mcp", &[("authorization", &mcp)], json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "stop_app", "arguments": { "id": "samba" } } })).await;
     assert_eq!(v["result"]["isError"], true);
+    let admin = make("admin").await;
+    assert_eq!(t.send("GET", "/api/settings", &[("authorization", &admin)], Value::Null).await.0, 200);
+    for (m, p) in [("POST", "/api/tokens"), ("DELETE", "/api/tokens/1"), ("GET", "/api/accounts"), ("POST", "/api/accounts"), ("POST", "/api/vault/key")] {
+        assert_eq!(t.send(m, p, &[("authorization", &admin)], json!({ "name": "more", "scope": "admin" })).await.0, 403, "{m} {p}");
+    }
+    // A token that has ended is as good as none.
+    let (code, _, b) = t.send("POST", "/api/tokens", &[("cookie", &c)], json!({ "name": "short", "scope": "read", "days": 1 })).await;
+    let short = format!("Bearer {}", b["token"].as_str().unwrap());
+    assert_eq!((code, t.send("GET", "/api/overview", &[("authorization", &short)], Value::Null).await.0), (200, 200));
+    t.2.db.lock().execute("UPDATE tokens SET expires=expires-86400 WHERE name='short'", []).unwrap();
+    assert_eq!(t.send("GET", "/api/overview", &[("authorization", &short)], Value::Null).await.0, 401);
+    assert_eq!(t.send("POST", "/api/tokens", &[("cookie", &c)], json!({ "name": "x", "scope": "read", "days": 9999 })).await.0, 400);
     let (_, _, a) = t.send("GET", "/api/accounts", &[("cookie", &c)], Value::Null).await;
     assert!(!a.to_string().contains("nvr_") && !a.to_string().contains("argon2"));
 }

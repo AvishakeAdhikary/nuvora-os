@@ -1300,5 +1300,19 @@
 "the server has another identity than before. If you did not set it up again, somebody may be pretending to be it": "у сервера не та личность, что раньше. Если вы не устанавливали его заново, кто-то может выдавать себя за него",
 "the server refuses. Check the user name, the password and who may use this folder": "сервер отказывает. Проверьте имя пользователя, пароль и кому можно пользоваться этой папкой",
 "the server has no such folder": "на сервере нет такой папки",
-"the server does not support what was asked for. Older devices cannot encrypt SMB": "сервер не поддерживает то, что запрошено. Старые устройства не умеют шифровать SMB"
+"the server does not support what was asked for. Older devices cannot encrypt SMB": "сервер не поддерживает то, что запрошено. Старые устройства не умеют шифровать SMB",
+"Which applications": "Какие приложения",
+"has ended": "срок истёк",
+"ends {0}": "действует до {0}",
+"Ends": "Срок действия",
+"after 30 days": "30 дней",
+"after 90 days": "90 дней",
+"after a year": "один год",
+"Films, shows, music, subtitles, requests and downloads in one app, instead of Radarr, Sonarr, Prowlarr and Jellyseerr.": "Фильмы, сериалы, музыка, субтитры, запросы и загрузки в одном приложении вместо Radarr, Sonarr, Prowlarr и Jellyseerr.",
+"This app is young and still a beta. Do not let it manage the same folders as Radarr or Sonarr: they rename and replace each other's files. It contacts api.holyarrs.com at every start for titles, pictures and lists, and the maker counts installs by country. A setting of the app turns this off.": "Это молодое приложение, пока в стадии бета. Не давайте ему управлять теми же папками, что и Radarr или Sonarr: они переименовывают и заменяют файлы друг друга. При каждом запуске оно обращается к api.holyarrs.com за названиями, изображениями и списками, а автор считает установки по странам. Это отключается в настройках приложения.",
+"Work without the maker's servers": "Работать без серверов автора",
+"When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from.": "Если включено, HolyArrs никогда не обращается к автору. Тогда для названий и изображений нужны ваши собственные ключи к сервисам, откуда они берутся.",
+"Streams your music collection to a browser or any Subsonic app on your phone.": "Воспроизводит вашу музыкальную коллекцию в браузере или в любом приложении Subsonic на телефоне.",
+"Pictures and texts about artists from the internet": "Изображения и тексты об исполнителях из интернета",
+"Asks Last.fm, Deezer and similar services about the artists in your collection.": "Запрашивает у Last.fm, Deezer и подобных сервисов сведения об исполнителях из вашей коллекции."
 }

@@ -20,7 +20,7 @@ diagnostics|CI-TESTED|`api.py basic`; Rust test for removed secrets
 ssh|CI-TESTED, partial|Service, keys-only setting and key management tested. A login over the network is not in the automated tests
 terminal|PC-TESTED|`flows.mjs`: asks for the password, runs a command, off by default
 files|CI-TESTED|`api.py basic`, `flows.mjs`
-usbnas|CI-TESTED, partial|`tests/image/drives.sh`: a virtual drive is erased, formatted, mounted and unmounted, and the system disk is refused. A real USB drive and SMART are UNVERIFIED
+usbnas|CI-TESTED, partial|`tests/image/drives.sh`: a virtual drive is erased, partitioned, mounted, enlarged and pulled out; the system disk is refused. `tests/image/remote.sh`: SMB, NFS and SFTP. A real USB drive and SMART are UNVERIFIED
 directshare|PC-TESTED|`flows.mjs`: a file reaches a browser that has no account
 deploys|CI-TESTED|`api.py deploy` for static, Node, Bun, Deno, Python, PHP and Go, with hooks; `api.py platform` for a public Git repository
 domains|CI-TESTED|`api.py platform`: ports, host names, paths, HTTPS with the local certificate. Public certificates are UNVERIFIED
@@ -93,3 +93,9 @@ app-opentubex-sync|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on,
 app-ytptube|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
 app-opencode|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
 app-brightbean|CI-TESTED|`all-apps.sh`: install, answer, backup, off and on, restart, remove
+apitokens|PC-TESTED|Rust tests: scopes, end date, no access to accounts and tokens
+connlimit|PC-TESTED|`api.py slow`, Rust tests
+owncontainers|Not started|Planned for 0.6
+appgate|Not started|Planned for 0.5, with users and permissions
+app-navidrome|PC-TESTED|`all-apps.sh`: install, sign in, backup, off and on
+app-holyarrs|PC-TESTED|`all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off

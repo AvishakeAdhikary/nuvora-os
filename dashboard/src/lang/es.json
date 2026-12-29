@@ -1300,5 +1300,19 @@
 "the server has another identity than before. If you did not set it up again, somebody may be pretending to be it": "el servidor tiene otra identidad que antes. Si no lo has instalado de nuevo, puede que alguien se haga pasar por él",
 "the server refuses. Check the user name, the password and who may use this folder": "el servidor lo rechaza. Comprueba el usuario, la contraseña y quién puede usar esta carpeta",
 "the server has no such folder": "el servidor no tiene esa carpeta",
-"the server does not support what was asked for. Older devices cannot encrypt SMB": "el servidor no admite lo que se le pidió. Los dispositivos antiguos no pueden cifrar SMB"
+"the server does not support what was asked for. Older devices cannot encrypt SMB": "el servidor no admite lo que se le pidió. Los dispositivos antiguos no pueden cifrar SMB",
+"Which applications": "Qué aplicaciones",
+"has ended": "ha caducado",
+"ends {0}": "caduca el {0}",
+"Ends": "Caduca",
+"after 30 days": "a los 30 días",
+"after 90 days": "a los 90 días",
+"after a year": "al cabo de un año",
+"Films, shows, music, subtitles, requests and downloads in one app, instead of Radarr, Sonarr, Prowlarr and Jellyseerr.": "Películas, series, música, subtítulos, peticiones y descargas en una sola aplicación, en lugar de Radarr, Sonarr, Prowlarr y Jellyseerr.",
+"This app is young and still a beta. Do not let it manage the same folders as Radarr or Sonarr: they rename and replace each other's files. It contacts api.holyarrs.com at every start for titles, pictures and lists, and the maker counts installs by country. A setting of the app turns this off.": "Esta aplicación es joven y sigue en fase beta. No dejes que gestione las mismas carpetas que Radarr o Sonarr: se cambian el nombre y se sustituyen los archivos entre sí. En cada inicio contacta con api.holyarrs.com para obtener títulos, imágenes y listas, y el autor cuenta las instalaciones por país. Un ajuste de la aplicación lo desactiva.",
+"Work without the maker's servers": "Funcionar sin los servidores del autor",
+"When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from.": "Si está activado, HolyArrs nunca contacta con su autor. Los títulos y las imágenes necesitan entonces tus propias claves para los servicios de los que proceden.",
+"Streams your music collection to a browser or any Subsonic app on your phone.": "Reproduce tu colección de música en un navegador o en cualquier aplicación Subsonic de tu teléfono.",
+"Pictures and texts about artists from the internet": "Imágenes y textos sobre artistas desde internet",
+"Asks Last.fm, Deezer and similar services about the artists in your collection.": "Pregunta a Last.fm, Deezer y servicios parecidos por los artistas de tu colección."
 }

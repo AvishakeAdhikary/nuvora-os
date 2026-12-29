@@ -16,6 +16,7 @@ ExecStart=/usr/lib/nuvora/nuvorad
 Restart=on-failure
 RestartSec=2
 MemoryMax=256M
+LimitNOFILE=4096
 CapabilityBoundingSet=
 NoNewPrivileges=yes
 ProtectSystem=strict

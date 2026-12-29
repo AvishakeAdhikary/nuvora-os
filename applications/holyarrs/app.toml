@@ -1,0 +1,40 @@
+id = "holyarrs"
+name = "HolyArrs"
+category = "Downloads"
+summary = "Films, shows, music, subtitles, requests and downloads in one app, instead of Radarr, Sonarr, Prowlarr and Jellyseerr."
+method = "archive"
+licence = "AGPL-3.0"
+website = "https://holyarrs.com"
+version = "1.4.22"
+uid = 2162
+port = 6262
+wait = 180
+groups = ["media"]
+ram_mb = [95, 300]
+disk_mb = 60
+secrets = ["admin"]
+login = { username = "admin", secret = "admin" }
+notice = "This app is young and still a beta. Do not let it manage the same folders as Radarr or Sonarr: they rename and replace each other's files. It contacts api.holyarrs.com at every start for titles, pictures and lists, and the maker counts installs by country. A setting of the app turns this off."
+[[setting]]
+key = "offline"
+label = "Work without the maker's servers"
+default = "off"
+choices = ["off", "on"]
+note = "When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from."
+[[archive]]
+url = "https://github.com/HolyArrs/HolyArrs/releases/download/1.4.22/holyarrs_1.4.22_linux_arm64.tar.gz"
+sha256 = "1eb3dba784349f5cc7383d7661e42b2110fc223cc6b7f764b1d78a5989e21f4d"
+strip = 1
+[[service]]
+name = "server"
+command = ["{{release}}/holyarrs", "-config", "{{data}}"]
+memory_mb = 512
+prepare = "mkdir -p {{media}}/Movies {{media}}/Shows {{media}}/Music {{media}}/Downloads"
+[service.env]
+HOLYARRS_ADDR = "0.0.0.0:{{port}}"
+HOLYARRS__AUTH__INITIALUSERNAME = "admin"
+HOLYARRS__AUTH__INITIALPASSWORD = "{{secret.admin}}"
+HOLYARRS_OFFLINE = "{{set.offline}}"
+HOLYARRS_UPDATES = "off"
+HOLYARRS_UPDATE_CHECK = "off"
+UMASK = "002"

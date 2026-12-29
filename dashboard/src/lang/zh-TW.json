@@ -1300,5 +1300,19 @@
 "the server has another identity than before. If you did not set it up again, somebody may be pretending to be it": "伺服器的身分與之前不同。如果您沒有重新安裝它，可能有人在冒充它",
 "the server refuses. Check the user name, the password and who may use this folder": "伺服器拒絕。請檢查使用者名稱、密碼以及誰能使用這個資料夾",
 "the server has no such folder": "伺服器上沒有這個資料夾",
-"the server does not support what was asked for. Older devices cannot encrypt SMB": "伺服器不支援所要求的功能。較舊的裝置無法加密 SMB"
+"the server does not support what was asked for. Older devices cannot encrypt SMB": "伺服器不支援所要求的功能。較舊的裝置無法加密 SMB",
+"Which applications": "哪些應用程式",
+"has ended": "已到期",
+"ends {0}": "於 {0} 到期",
+"Ends": "到期",
+"after 30 days": "30 天後",
+"after 90 days": "90 天後",
+"after a year": "一年後",
+"Films, shows, music, subtitles, requests and downloads in one app, instead of Radarr, Sonarr, Prowlarr and Jellyseerr.": "在一個應用程式中處理電影、影集、音樂、字幕、請求和下載，取代 Radarr、Sonarr、Prowlarr 和 Jellyseerr。",
+"This app is young and still a beta. Do not let it manage the same folders as Radarr or Sonarr: they rename and replace each other's files. It contacts api.holyarrs.com at every start for titles, pictures and lists, and the maker counts installs by country. A setting of the app turns this off.": "這個應用程式還很新，仍是測試版。請不要讓它管理與 Radarr 或 Sonarr 相同的資料夾：它們會互相重新命名和取代檔案。它每次啟動時都會連線到 api.holyarrs.com 取得標題、圖片和清單，作者也會依國家統計安裝數量。可以在應用程式的設定中關閉。",
+"Work without the maker's servers": "不使用作者的伺服器",
+"When on, HolyArrs never contacts its maker. Titles and pictures then need your own keys for the services they come from.": "開啟後，HolyArrs 絕不會連線到作者。標題和圖片則需要您自己在各來源服務的金鑰。",
+"Streams your music collection to a browser or any Subsonic app on your phone.": "將您的音樂收藏串流到瀏覽器或手機上的任何 Subsonic 應用程式。",
+"Pictures and texts about artists from the internet": "來自網際網路的藝人圖片和文字",
+"Asks Last.fm, Deezer and similar services about the artists in your collection.": "向 Last.fm、Deezer 和類似服務查詢您收藏中的藝人。"
 }

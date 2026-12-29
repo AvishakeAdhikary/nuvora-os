@@ -110,9 +110,15 @@ pub fn bearer(h: &HeaderMap) -> Option<&str> {
 pub fn token(app: &App, h: &HeaderMap) -> Option<(String, String)> {
     let t = sha(bearer(h)?);
     let c = app.db.lock();
-    let r = c.query_row("SELECT name,scope FROM tokens WHERE hash=?1", [&t], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
-    let _ = c.execute("UPDATE tokens SET seen=?1 WHERE hash=?2", params![now(), t]);
-    Some(r)
+    let (name, scope, seen) = c
+        .query_row("SELECT name,scope,seen FROM tokens WHERE hash=?1 AND (expires=0 OR expires>?2)", params![t, now()], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Option<i64>>(2)?)))
+        .optional()
+        .ok()??;
+    // Busy scripts must not cause a write to the card with every call.
+    if now() - seen.unwrap_or(0) >= 60 {
+        let _ = c.execute("UPDATE tokens SET seen=?1 WHERE hash=?2", params![now(), t]);
+    }
+    Some((name, scope))
 }
 fn who(app: &App, h: &HeaderMap) -> Option<Who> {
     if bearer(h).is_some() {
@@ -154,6 +160,8 @@ pub fn same_origin(h: &HeaderMap) -> bool {
 }
 
 const OPEN: [&str; 4] = ["/health", "/me", "/login", "/setup"];
+/// Only for people who signed in, never for tokens.
+const KEYS: [&str; 5] = ["/accounts", "/tokens", "/sessions", "/password", "/vault"];
 /// What a read-only account may see. Everything else is refused by default.
 const VIEWER: [&str; 10] = ["/ui", "/overview", "/history", "/hardware", "/apps", "/services", "/alerts", "/events", "/password", "/logout"];
 
@@ -174,6 +182,10 @@ pub async fn gate(State(app): State<Arc<App>>, ConnectInfo(peer): ConnectInfo<So
         let allowed = VIEWER.contains(&path.as_str()) && (read || path == "/password" || path == "/logout");
         if w.role != "admin" && !allowed {
             return E(StatusCode::FORBIDDEN, "This account can only look.".into()).into_response();
+        }
+        // A token that got into the wrong hands must not make itself more ways in.
+        if w.session.is_empty() && KEYS.iter().any(|k| path == *k || path.strip_prefix(k).is_some_and(|r| r.starts_with('/'))) {
+            return E(StatusCode::FORBIDDEN, "Accounts and tokens can only be managed after signing in, not with a token.".into()).into_response();
         }
     }
     let ip = client(req.headers(), peer);
@@ -313,9 +325,9 @@ async fn list(State(app): S, Extension(w): Me) -> R {
     let c = app.db.lock();
     let mut s = c.prepare("SELECT id,name,role FROM users ORDER BY id")?;
     let users: Vec<_> = s.query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "role": r.get::<_, String>(2)? })))?.flatten().collect();
-    let mut s = c.prepare("SELECT id,name,scope,created,seen FROM tokens ORDER BY id")?;
+    let mut s = c.prepare("SELECT id,name,scope,created,seen,expires FROM tokens ORDER BY id")?;
     let tokens: Vec<_> = s
-        .query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "scope": r.get::<_, String>(2)?, "created": r.get::<_, i64>(3)?, "seen": r.get::<_, Option<i64>>(4)? })))?
+        .query_map([], |r| Ok(json!({ "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "scope": r.get::<_, String>(2)?, "created": r.get::<_, i64>(3)?, "seen": r.get::<_, Option<i64>>(4)?, "expires": r.get::<_, i64>(5)? })))?
         .flatten()
         .collect();
     let mine = w.map(|w| w.session).unwrap_or_default();
@@ -356,13 +368,20 @@ async fn end_session(State(app): S, Path(id): Path<String>) -> R {
 struct NewToken {
     name: String,
     scope: String,
+    /// Days until it ends; 0 is never.
+    #[serde(default)]
+    days: u32,
 }
 async fn add_token(State(app): S, Json(b): Json<NewToken>) -> R {
     if !["read", "admin", "ai", "mcp-read", "mcp-act"].contains(&b.scope.as_str()) || b.name.is_empty() || b.name.len() > 60 {
         return Err(anyhow::anyhow!("Give the token a name and a known scope.").into());
     }
+    if b.days > 3650 {
+        return Err(anyhow::anyhow!("A token can last up to 3650 days, or have no end.").into());
+    }
+    let end = if b.days == 0 { 0 } else { now() + b.days as i64 * 86400 };
     let t = format!("nvr_{}", random_token());
-    app.db.lock().execute("INSERT INTO tokens(name,hash,scope,created) VALUES(?1,?2,?3,?4)", params![b.name, sha(&t), b.scope, now()])?;
+    app.db.lock().execute("INSERT INTO tokens(name,hash,scope,created,expires) VALUES(?1,?2,?3,?4,?5)", params![b.name, sha(&t), b.scope, now(), end])?;
     Ok(Json(json!({ "token": t })))
 }
 async fn remove_token(State(app): S, Path(id): Path<i64>) -> R {

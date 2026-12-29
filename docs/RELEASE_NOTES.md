@@ -9,7 +9,14 @@
 - **Sliders for memory and processor limits.** They stop at what your machine really has.
 - **A small OLED display** (SSD1306 or SH1106) shows the address, load, storage and problems. The Performance page has its settings and a live copy.
 - **More room on small cards.** The system uses 4 GB less, and grows to the whole card by itself.
+- **Two new apps.** Navidrome streams your music to any Subsonic app. HolyArrs handles films, shows, music and requests in one app; it is still a beta and contacts its maker's servers unless you switch that off.
+- **Find your apps faster.** Running apps come first, and the list can show only running or installed ones.
+- **Tokens can end by themselves.** Choose 30 days, 90 days, a year or no end. A token can no longer manage accounts or other tokens.
 - **Movement in the dashboard,** which stays still if your device asks for less motion.
+
+**Security**
+
+- One device on your network could hold every connection to the dashboard without knowing a password. Each address now gets a limited share, and unfinished requests are closed after 30 seconds. This affects 0.3.0, so please update.
 
 **Good to know**
 

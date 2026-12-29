@@ -4,7 +4,7 @@ import { useLoad, busy, state } from "../lib/store.js";
 import { act, post } from "../lib/api.js";
 import { bytes } from "../lib/format.js";
 const { data } = useLoad("apps", 15), { data: files } = useLoad("files"), { data: hw } = useLoad("hardware");
-const ids = ["jellyfin", "seerr", "radarr", "sonarr", "prowlarr", "qbittorrent", "aria2", "ytptube", "audiobookshelf", "romm", "fireshare", "immich", "opentubex-sync"];
+const ids = ["jellyfin", "seerr", "radarr", "sonarr", "prowlarr", "qbittorrent", "aria2", "ytptube", "holyarrs", "navidrome", "audiobookshelf", "romm", "fireshare", "immich", "opentubex-sync"];
 const list = computed(() => ids.map((i) => data.value?.find((a) => a.id === i)).filter(Boolean));
 const lib = computed(() => files.value?.roots?.[0]?.space);
 const link = (a) => `http://${location.hostname}:${a.port}${a.path || ""}`;

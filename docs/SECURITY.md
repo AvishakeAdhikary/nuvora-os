@@ -7,6 +7,8 @@
 | Accounts | No default password. The first account needs a random code that is only on the card. Passwords are stored with Argon2id |
 | Sessions | Random tokens, stored hashed. The cookie is HttpOnly and SameSite. Changes need a request from the dashboard itself |
 | Guessing | Attempts are limited per address and per account |
+| Connections | One address gets at most 64 at a time, and an unfinished request is closed after 30 seconds, so a single device cannot keep others out. Many devices together still can |
+| Tokens | For scripts and assistants, stored hashed, with a purpose and an end date. A token can never manage accounts, tokens or stored passwords |
 | SSH | Keys only. No root login |
 | Firewall | Dashboard, SSH and app ports answer private networks only. An app's port opens when the app is on |
 | Core | The web service runs without rights. A small root helper accepts a fixed list of typed requests from it, never a command |

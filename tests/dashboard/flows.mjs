@@ -122,7 +122,18 @@ const setup = async () => {
   await step("a wrong password is refused", async () => { await p.goto(BASE); await p.getByLabel("User name").fill(OWNER); await p.getByLabel("Password").fill("nope"); await p.getByRole("button", { name: "Sign in" }).click(); await p.getByRole("alert").waitFor(); });
 };
 await Promise.all([files(), terminal(), share(), chat(), viewer(), setup(), controls()]);
-await palette(); await arrange(); await look();
+const filter = async () => {
+  const p = await tab("/apps");
+  await step("apps: show only what is installed or running", async () => {
+    await p.locator(".card").first().waitFor();
+    const real = await p.evaluate(() => fetch("/api/apps").then((r) => r.json())), pick = p.getByLabel("Which applications");
+    for (const [v, n] of [["installed", real.filter((a) => a.installed).length], ["running", real.filter((a) => a.installed && a.state !== "stopped").length], ["", real.length]]) {
+      await pick.selectOption(v); await p.waitForTimeout(300);
+      const seen = await p.locator(".card").count(); if (seen !== n) return Promise.reject(new Error(`${v || "all"}: ${seen} shown, ${n} expected`));
+    }
+  });
+};
+await palette(); await filter(); await arrange(); await look();
 ok("no script errors and nothing loaded from outside", !errors.length, [...new Set(errors)].join(" | "));
 await b.close();
 console.log(failed ? `${failed} failed` : "all passed"); process.exit(failed ? 1 : 0);

@@ -1,0 +1,50 @@
+id = "navidrome"
+name = "Navidrome"
+category = "Media"
+summary = "Streams your music collection to a browser or any Subsonic app on your phone."
+method = "archive"
+licence = "GPL-3.0; FFmpeg GPL-3.0"
+website = "https://www.navidrome.org"
+version = "0.66.0"
+uid = 2161
+port = 4533
+health = "/ping"
+wait = 180
+groups = ["media"]
+ram_mb = [50, 200]
+disk_mb = 300
+secrets = ["admin", "key"]
+login = { username = "admin", secret = "admin" }
+backup_exclude = ["cache"]
+[[setting]]
+key = "outside"
+label = "Pictures and texts about artists from the internet"
+default = "off"
+choices = ["off", "on"]
+note = "Asks Last.fm, Deezer and similar services about the artists in your collection."
+[[archive]]
+url = "https://github.com/navidrome/navidrome/releases/download/v0.66.0/navidrome_0.66.0_linux_arm64.tar.gz"
+sha256 = "d22225d6ecc7d2783cb00c827d8d4a302b71602beb8df1209b2339ad3f18905e"
+[[archive]]
+url = "https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_linuxarm64-gpl.tar.xz"
+sha256 = "6522585818059cc886363fb1dee86ac9b8579fec3b914337fb92974ef9eb9884"
+dest = "ffmpeg"
+[[service]]
+name = "server"
+command = ["{{release}}/navidrome", "--configfile", "{{data}}/navidrome.toml"]
+memory_mb = 512
+prepare = '''
+mkdir -p {{media}}/Music
+[ "{{set.outside}}" = on ] && v=true || v=false
+printf 'EnableExternalServices = %s\n' "$v" > {{data}}/navidrome.toml
+'''
+[service.env]
+ND_ADDRESS = "0.0.0.0"
+ND_PORT = "{{port}}"
+ND_DATAFOLDER = "{{data}}"
+ND_CACHEFOLDER = "{{data}}/cache"
+ND_MUSICFOLDER = "{{media}}/Music"
+ND_FFMPEGPATH = "{{release}}/ffmpeg/ffmpeg"
+ND_PASSWORDENCRYPTIONKEY = "{{secret.key}}"
+ND_DEVAUTOCREATEADMINPASSWORD = "{{secret.admin}}"
+ND_ENABLEINSIGHTSCOLLECTOR = "false"
