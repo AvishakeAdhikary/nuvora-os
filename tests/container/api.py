@@ -56,6 +56,12 @@ def call(method, path, body=None, raw=None, timeout=60, token=None, session=None
         b = json.loads(b)
     except ValueError:
         pass
+    # After 15 minutes the server asks for the password again before some changes, as it would ask a person.
+    if code == 403 and isinstance(b, dict) and b.get("confirm") and not token and not session and path != "/api/confirm":
+        r = call("POST", "/api/confirm", {"password": "test password"})
+        print(f"INFO  asked again before {method} {path}: {r[0]}", flush=True)
+        if r[0] == 200:
+            return call(method, path, body, raw, timeout)
     return code, b, head
 
 def ok(name, good, why=""):
@@ -1297,6 +1303,13 @@ def hardening():
     check = lambda: call("GET", "/api/audit/check")[1].get("altered_at", "?")
     ok("log: complete", check() is None, check())
     sql = lambda q: sh("python3 -c " + shlex.quote(f"import sqlite3; c = sqlite3.connect('/data/nuvora/state/nuvora.db', timeout=20); print(c.execute({q!r}).fetchone()); c.commit()")).strip()
+    old_check = {"id": "none", "file": "none"}
+    if sql("SELECT count(*) FROM checks").startswith("("):
+        sql("UPDATE checks SET time=time-1000")
+        r = call("POST", "/api/backups/restore", old_check, session=cookie)
+        ok("asking again: after 15 minutes the password is needed", r[0] == 403 and r[1].get("confirm") is True, r[1])
+        ok("asking again: not with a wrong one", call("POST", "/api/confirm", {"password": "not the password"})[0] == 403 and call("POST", "/api/backups/restore", old_check, session=cookie)[0] == 403)
+        r = call("POST", "/api/backups/restore", old_check); ok("asking again: then it goes on", r[0] != 403, r[1])
     if sql("SELECT max(id) FROM audit").startswith("("):
         n = int(sql("SELECT max(id) FROM audit").strip("(,)")); who = sql(f"SELECT who FROM audit WHERE id={n}").strip("(',)")
         sql(f"UPDATE audit SET who='nobody' WHERE id={n}"); ok("log: a changed entry is found", check() == n, check())
