@@ -4,7 +4,7 @@ Version 0.3.0. **It has not run on a ZERO 3E yet.** Software tests pass; everyth
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 52459740908](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52459740908), commit c6e8feb, 977 checks passed and none failed. It covers the 35 apps of 0.2.2. Object detection and speech recognition ran there on the processor; on the NPU they are UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+Evidence for CI-TESTED: [run 52523573168](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52523573168), commit 5418ab1, 1,087 checks passed and none failed. It covers all 36 apps of 0.3.0, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -48,7 +48,7 @@ Evidence for CI-TESTED: [run 52459740908](https://github.com/AvishakeAdhikary/nu
 | Wake word, question, spoken answer | CI-TESTED | "What time is it?" was played into a virtual microphone and the answer was heard, also in Hindi and Bengali. No real microphone was used |
 | Several speakers in step | CI-TESTED | Two virtual speakers in a group, 0.00 ms apart. Real Bluetooth speakers add their own delay, which the Sound page can correct |
 | Bluetooth pairing | UNVERIFIED | Needs a USB Bluetooth adapter: the ZERO 3E has no radio |
-| Own wake words | PC-TESTED | `api.py wake-words`: said into a virtual microphone, with the built-in word off. How often they are heard: see below |
+| Own wake words | CI-TESTED | `api.py wake-words`: said into a virtual microphone, with the built-in word off. On the ARM64 machine "Hey Nuvora" was heard at the fourth try, "Shuno Bondhu" at the first. How often they are heard: see below |
 | Speech recognition, voices and own wake words on the NPU | UNVERIFIED | Fall back to the processor by themselves. Their speed on the board is unknown |
 
 Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese. Answers are spoken in English, Hindi, Bengali or Chinese. Measured on 40 recordings of real people for each language (FLEURS, a PC): 14.8% wrong words in Hindi and 15.9% in Bengali, many of them other spellings. Home Assistant knows fewer kinds of commands in these two languages than in English.
@@ -59,12 +59,12 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 
 | Part | State | Notes |
 |---|---|---|
-| Agent with the OpenAI and the Anthropic protocol | PC-TESTED | `api.py agent`, against stand-ins that check every request as the real services do. No real cloud model was used |
-| Tools: Home Assistant, web search, web pages, other tool servers, server, notes | PC-TESTED | Same test, including the lock after reading a web page |
-| Switch between the agent and Home Assistant's own assistant | PC-TESTED | Both ways, checked in Home Assistant's own settings |
-| Choice of NPU, GPU, video engine or processor | PC-TESTED | The choice and the fallback with its reason. The NPU, GPU and video engine themselves are UNVERIFIED |
+| Agent with the OpenAI and the Anthropic protocol | CI-TESTED | `api.py agent`, against stand-ins that check every request as the real services do. No real cloud model was used |
+| Tools: Home Assistant, web search, web pages, other tool servers, server, notes | CI-TESTED | Same test, including the lock after reading a web page |
+| Switch between the agent and Home Assistant's own assistant | CI-TESTED | Both ways, checked in Home Assistant's own settings |
+| Choice of NPU, GPU, video engine or processor | CI-TESTED | The choice and the fallback with its reason. The NPU, GPU and video engine themselves are UNVERIFIED |
 | Language models on the GPU | UNVERIFIED | May not work at all: Mesa's Vulkan driver for this GPU generation is unfinished |
-| App limits, environment, configuration editor, kernel values | PC-TESTED | `api.py advanced` |
+| App limits, environment, configuration editor, kernel values | CI-TESTED | `api.py advanced` |
 | Clock speeds | UNVERIFIED | Need the board |
 | Start screen on HDMI | UNVERIFIED | Its pictures were checked as files. It has not been on a screen |
 
