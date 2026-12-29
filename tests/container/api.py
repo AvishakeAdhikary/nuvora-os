@@ -33,8 +33,11 @@ def trust(base):
         try:
             with urllib.request.urlopen(base + "/nuvora-ca.crt", timeout=3) as f:
                 c.load_verify_locations(cadata=f.read().decode())
-                # The dashboard's own port. On 443 a restart of Caddy would cut the tests off.
-                return base.replace("http://", "https://") + ":8443", c
+            # The dashboard's own port. On 443 a restart of Caddy would cut the tests off.
+            # After a restart it takes a few seconds until the certificate has the new address.
+            safe = base.replace("http://", "https://") + ":8443"
+            urllib.request.urlopen(safe + "/api/health", timeout=3, context=c).close()
+            return safe, c
         except (OSError, ssl.SSLError):
             time.sleep(1)
     sys.exit("no certificate from " + base)
@@ -436,11 +439,9 @@ def vault(i):
         sh(f"mkdir -p /run/systemd/system/nuvora-helper.service.d; echo {serial} > /run/test-serial; printf '[Service]\\nEnvironment=NUVORA_BOARD_SERIAL=/run/test-serial\\n' > /run/systemd/system/nuvora-helper.service.d/test.conf; systemctl daemon-reload; rm -f /run/nuvora/key; systemctl restart nuvora-helper; systemctl restart nuvorad")
         up()
     def up():
-        for _ in range(30):
-            try:
-                if call("GET", "/api/health")[0] == 200: return
-            except OSError: pass
-            time.sleep(1)
+        # While the passwords are locked, the dashboard shows a temporary certificate.
+        global TLS
+        time.sleep(1); TLS = trust(PLAIN)[1]
     board("other-board-1")
     ok("passwords: locked on another board", call("GET", "/api/vault")[1]["locked"] and call("POST", f"/api/apps/{i}/login")[0] >= 400, call("GET", "/api/vault"))
     ok("passwords: the dashboard says so", any(x["page"] == "security" for x in call("GET", "/api/alerts")[1]))
