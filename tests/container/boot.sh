@@ -1,5 +1,5 @@
 #!/bin/bash
-# Boot the built system in systemd-nspawn on a native ARM64 machine and run the API and app tests.
+# Boot the built system in systemd-nspawn on a machine with the same processor type and run the API and app tests.
 # This checks the real userspace. It does not check the kernel, boot loader or board hardware.
 . "$(dirname "$0")/../../build/lib.sh"
 # BASE=<directory> boots an unpacked root (tests/container/twin.sh) instead of the image.
@@ -34,12 +34,14 @@ case ${1:-up} in
       echo "/data/log/journal /var/log/journal none bind,x-systemd.requires-mounts-for=/data 0 0" > "$T/fstab"
       start; exit
     fi
-    [ "$(uname -m)" = aarch64 ] || die "needs a native ARM64 machine"
+    [ "$(dpkg --print-architecture)" = "$ARCH" ] || die "needs a native $ARCH machine"
+    # With UEFI there is one more partition in front.
+    n=2; [ "$START" = extlinux ] || n=3
     L=$(losetup -r -f --show -P "$IMG")
-    mount -o ro,noload "${L}p3" "$T/root"
+    mount -o ro,noload "${L}p$((n + 1))" "$T/root"
     mount -t overlay overlay -o "lowerdir=$T/root,upperdir=$T/upper,workdir=$T/work" "$T/merged"
-    mount -o ro,noload "${L}p2" /mnt; cp -a /mnt/. "$T/boot/"; umount /mnt
-    mcopy -s -n -i "$IMG@@$((FIRST_PART_MIB * 1048576))" ::/ "$T/config/" || true
+    mount -o ro,noload "${L}p$n" /mnt; cp -a /mnt/. "$T/boot/"; umount /mnt
+    mcopy -s -n -i "$IMG@@$(((FIRST_PART_MIB + ${EFI_MIB:-0}) * 1048576))" ::/ "$T/config/" || true
     echo "/data/log/journal /var/log/journal none bind,x-systemd.requires-mounts-for=/data 0 0" > "$T/fstab"
     start ;;
   restart)

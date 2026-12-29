@@ -23,10 +23,12 @@
 | Apps | One account each, a read-only system, a memory limit, no new rights and a system-call filter. Images and archives are pinned by SHA-256 |
 | Your own containers | An image, a `docker run` command or a Compose file runs without Docker, as numbers that own nothing outside, with a system-call filter and no devices. Requests such as `--privileged` or access to folders of the system are left out, and the dashboard says so. Each app has its own network, from which the inner services of this server cannot be reached. Values that look like passwords are stored encrypted |
 | AI on other machines | Off until you choose it. The dashboard says what is sent for each job and whether it leaves your house. Keys are stored encrypted and never given to the voice service. Your own wake words go only to another NuvoraOS in your network |
-| Updates | Only files whose SHA-256 GitHub lists, over HTTPS, with a release of this project's repository; for this board only, never older than the running version, and read back after writing |
-| Secrets | Generated on the server and stored encrypted (AES-256-GCM). The main key is locked to the board's serial number and a recovery key. The dashboard shows them on request, and each request is logged. The report for bug reports removes addresses and secrets |
+| Updates | Only files whose SHA-256 GitHub lists, over HTTPS, with a release of this project's repository; for this kind of machine only, never older than the running version, and read back after writing |
+| Secrets | Generated on the server and stored encrypted (AES-256-GCM). The main key is locked to the serial number of the machine (on a PC the id of its mainboard) and a recovery key. The dashboard shows them on request, and each request is logged. The report for bug reports removes addresses and secrets |
 | Agent | Off by default. Reaching every device, making automations, and starting or stopping apps are separate permissions, also off by default. Once a conversation has read a web page, those tools and all other tool servers are locked for it, because a page can carry instructions. Pages in your own network are never read. Keys are stored encrypted and never shown again |
 | Configuration files | The editor in the dashboard opens only an app's own configuration, never follows links, and shows passwords and keys as hidden |
+| Start on a PC | Secure Boot can stay on: loader and kernel are Debian's signed ones. It ends there: the initramfs, the settings of the loader and the system itself are not checked, so it does not protect against somebody with the drive in their hands |
+| Installing on a drive | Owners only, after a fresh check of who they are. The name of the drive has to be typed, and a drive whose size changed since is refused |
 | Remote drives | Passwords are stored encrypted, are on no command line, and are never sent to a server they were not made for. SMB is encrypted unless you allow otherwise. An SFTP server has to show the identity you confirmed. Nothing on a remote drive can run as a program here. The SFTP program runs as a user without rights |
 | Disk memory | Encrypted with a random key for each start |
 | Text screen and OLED | No rights of their own. The menu needs a sign-in and signs out after five minutes. The setup code is shown until the first account exists, because whoever sees the screen has the board |
@@ -56,7 +58,8 @@
 - **The other computer of a remote drive.** Whoever controls it can read and change what you keep there. With SFTP, every account and system service on this server can use the folder; apps only see it if you show it in the media library.
 - **An app reading the shared media library.** Apps that use media can change files there.
 - **Weaknesses in Rockchip's closed parts:** the first bootloader stage, trusted firmware and the NPU runtime.
-- **The old kernel.** The NPU and video need Radxa's 6.1.84. It gets fixes later than Debian's kernel. Do not forward the dashboard or SSH to the internet.
+- **NVIDIA's closed driver parts,** if you switch them on. They are checked against a fixed SHA-256, but nobody outside NVIDIA can read them. Secure Boot has to be off for this driver.
+- **The old kernel of the ZERO 3E.** The NPU and video need Radxa's 6.1.84. It gets fixes later than Debian's kernel, which PCs use. Do not forward the dashboard or SSH to the internet.
 
 ## Review before release
 

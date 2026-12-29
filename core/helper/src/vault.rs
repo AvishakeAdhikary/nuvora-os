@@ -36,7 +36,7 @@ fn load() -> Result<Vault> {
 }
 fn main_key() -> Result<[u8; 32]> {
     let v = load()?;
-    let hex = seal::open_with(&wrap_key(&v.salt), &v.main).context("this card belongs to another board. Enter the recovery key on the Security page")?;
+    let hex = seal::open_with(&wrap_key(&v.salt), &v.main).context("this system was moved here from another machine. Enter the recovery key on the Security page")?;
     seal::unhex(&hex).and_then(|b| b.try_into().ok()).context("the key file is damaged")
 }
 fn use_key(main: &[u8; 32]) -> Result<()> {
@@ -83,7 +83,7 @@ pub fn recover(text: &str) -> Result<()> {
     let clean: String = text.chars().filter(char::is_ascii_hexdigit).collect::<String>().to_lowercase();
     let main: [u8; 32] = seal::unhex(&clean).and_then(|b| b.try_into().ok()).context("a recovery key has 64 letters and digits")?;
     if seal::open_with(&main, &load()?.check).is_err() {
-        bail!("this is not the recovery key of this card");
+        bail!("this is not the recovery key of this system");
     }
     store(&main)?;
     use_key(&main)?;

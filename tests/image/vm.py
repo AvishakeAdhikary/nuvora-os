@@ -223,6 +223,10 @@ else:
     o = call("GET", "overview")[1]; ok("the machine has a name", o["pc"] is True and o["board"], o.get("board"))
     ok("the stick was filled", int(sh("df -BM --output=size /data | tail -1").strip(" M")) > 4000, sh("df -h /data"))
     ok("messages do not disturb the screen", sh("cat /proc/sys/kernel/printk").split()[0] == "2", sh("cat /proc/sys/kernel/printk"))
+    if env.get("NVIDIA"):
+        g = call("GET", "graphics"); ok("graphics: found, and nothing is offered without an NVIDIA card", g[0] == 200 and g[1]["cards"] and g[1]["nvidia"] is None, g[1])
+        ok("graphics: the NVIDIA modules fit the kernel", len(set(sh("uname -r; for m in nvidia nvidia-uvm nvidia-modeset; do modinfo -F vermagic $m | cut -d' ' -f1; done").split())) == 1, sh("uname -r; modinfo nvidia"))
+        j = job(call("PUT", "graphics", {"on": True, "accept": True})); ok("graphics: no driver without a card", j["state"] == "failed" and "no NVIDIA card" in j["message"], j)
     t = call("GET", "storage/install")[1]; names = {d["name"]: d for d in t["drives"]}
     ok("drives to install on", t["possible"] and names[drive]["reason"] is None and len(names) == 2, t)
     ok("a small drive is refused, with the reason", any("smaller" in (d["reason"] or "") for d in names.values()), t)
@@ -253,6 +257,24 @@ if A.console: call("POST", "power/poweroff", {}); ok("switches off again", power
 call("POST", "power/poweroff", {}); power()
 start("nvme"); up("starts without the stick"); sign_in("signed in")
 sh("echo kept > /data/media/Shared/kept.txt")
+
+# Real pressure: a program needs more than the free memory. Its data is random, so compressing it does not help.
+r = call("PUT", "storage/memory", {"memory": {"on": True, "place": "card", "size_mb": 1536}}); ok("disk memory: switched on", r[0] == 200, r[1])
+sh("systemd-run -q --unit=pressure bash -c 'n=2900M; head -c $n /dev/urandom | tee >(sha256sum > /run/before) | tail -c $n | sha256sum > /run/after'")
+most, slowest = 0, 0
+for _ in range(120):
+    t0 = time.time()
+    try: good = call("GET", "health", timeout=20)[0] == 200
+    except OSError: good = False
+    slowest = max(slowest, time.time() - t0 if good else 99)
+    most = max(most, int(sh("awk '/dm-/{print $4}' /proc/swaps") or 0) >> 10)
+    if sh("systemctl is-active pressure") != "active": break
+    time.sleep(1)
+print(f"INFO  up to {most} MB lay in disk memory, slowest answer {slowest:.1f} s")
+ok("disk memory: holds what does not fit", most > 100, sh("cat /proc/swaps; free -m"))
+ok("disk memory: comes back unchanged", sh("cmp /run/before /run/after && echo same") == "same", sh("systemctl status pressure; journalctl -k -n 20 --no-pager"))
+ok("disk memory: the dashboard goes on answering", slowest < 15, slowest)
+r = call("PUT", "storage/memory", {"memory": {"on": False, "place": "card", "size_mb": 1536}}); ok("disk memory: switched off", r[0] == 200 and "dm-" not in sh("cat /proc/swaps"), r[1])
 
 update("v90.0.0", A.update, "an update")
 restart("starts after the update"); ok("from the other slot", slot() == "b", slot()); healthy("updated")

@@ -13,7 +13,9 @@ Decisions are fixed here and change only when a measurement says so.
 | Dashboard | Vue 3 and Vite, static files | No Node on the device |
 | Apps | systemd units | No container daemon |
 
-## Card layout
+A folder in `board/` describes each machine: `board.env` says processor type, start method and partitions, and the rest holds what differs. The build scripts and tests read it. The table above is the ZERO 3E. A PC uses Debian's own kernel, shim and GRUB, all signed for Secure Boot.
+
+## Card layout of the ZERO 3E
 
 | # | Name | Size | Format | Purpose |
 |---|---|---|---|---|
@@ -26,6 +28,18 @@ Decisions are fixed here and change only when a measurement says so.
 
 The image ships with a small `data` partition that grows on first boot. Updates write only the inactive root slot and its boot directory. `/data` holds apps, app data, secrets, core state, SSH host keys and the journal.
 
+## Drive layout of a PC
+
+| # | Name | Size | Format | Purpose |
+|---|---|---|---|---|
+| 1 | `efi` | 64 MiB | FAT | Debian's signed shim and GRUB |
+| 2 | `config` | 16 MiB | FAT | As above |
+| 3 | `boot` | 768 MiB | ext4 | `grub/`, and one directory per slot |
+| 4, 5 | `root-a`, `root-b` | 3 GiB each | ext4 | System slots |
+| 6 | `data` | rest, or the size chosen when installing | ext4 | As above |
+
+**Installing** (`core/helper/src/install.rs`) copies the running system from the stick to a drive, compares it, and adds an entry to the firmware. Every installed drive gets a number of its own in its partition ids, kept in `/boot/disk-id` and on the kernel command line (`nuvora.disk=`). So the stick and the drive, or two installed drives, can be connected together. All images carry the number 8000.
+
 ## Updates and rollback
 
 1. Download the update from the newest GitHub release. Its SHA-256 has to be the one GitHub lists for that release. Then write it to the inactive slot, and read it back.
@@ -34,7 +48,7 @@ The image ships with a small `data` partition that grows on first boot. Updates 
 4. `nuvora-boot-ok` marks the slot good once the core, network, SSH and data mount are healthy. If they are not after a few minutes, it restarts the board, which uses up the trial boots.
 5. `use-other-version.txt` on the FAT drive makes the initramfs switch versions, so a PC is enough to go back.
 
-The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fails before the initramfs runs is not counted, because U-Boot 2017.09 has no boot counter. That case needs the card edited on a PC, which the troubleshooting guide covers.
+The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fails before the initramfs runs is not counted, because U-Boot 2017.09 has no boot counter. That case needs the card edited on a PC, which the troubleshooting guide covers. A PC does not have this limit: GRUB counts trial starts itself (`grub/tried`), and goes on with the other slot at once if a kernel cannot be loaded.
 
 ## Core
 
@@ -42,7 +56,7 @@ The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fai
 - `nuvora-helper` runs as root and listens on a Unix socket that only `nuvora` can open. It accepts a fixed set of typed requests. It never runs a shell command supplied by a client.
 - Accounts use Argon2id. Session tokens are stored hashed. State-changing requests need a same-origin check.
 - State is one SQLite database in `/data/nuvora`.
-- Stored passwords are sealed with a main key in `/data/nuvora/vault.json`. That key is kept twice: locked with the board's serial number and with the recovery key. The helper unlocks it at start and hands `nuvorad` a copy in memory (`/run/nuvora/key`).
+- Stored passwords are sealed with a main key in `/data/nuvora/vault.json`. That key is kept twice: locked with the serial number of the machine (on a PC the id of its mainboard) and with the recovery key. The helper unlocks it at start and hands `nuvorad` a copy in memory (`/run/nuvora/key`).
 
 ## People
 
@@ -59,6 +73,14 @@ The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fai
 - Moving an app or the media library copies, compares every file, and then mounts the new folder over the old place. The original is deleted last. A move that was cut off is undone at the next start.
 - **Disk memory** is swap on a partition or in a file, encrypted by dm-crypt with a random key that is lost at power-off. It has a lower priority than compressed memory. The NPU and GPU have no memory of their own on this chip and cannot use it directly.
 - **Remote drives** (SMB, NFS, SFTP) can vanish at any time, and a program that touches one then waits. Each has its own thread in the helper with time limits. The dashboard reads the state from `/run/nuvora/remotes.json` and never asks the folder. After two failed checks the drive is let go and connected again later. App data is not allowed there.
+
+## Graphics cards on a PC
+
+`graphics.rs` in the helper finds the cards. NVIDIA's open kernel module is built with the image for its exact kernel (`build/nvidia.sh`). It does not start by itself. When the owner switches it on and accepts the licence, the helper downloads NVIDIA's package, checks its SHA-256 and unpacks only the needed libraries and firmware into `/data/nuvora/nvidia`. NVIDIA's installer never runs. After an update of the system the package that fits the new module is fetched by itself.
+
+Apps with `gpu = true` in their manifest get the device files and libraries read-only. A language model fills the card's memory first, up to the limit the owner set. The rest lies in normal memory. What exceeds the app's memory limit is read from the drive again when needed.
+
+nouveau, the free driver, is switched off, because it would take the card first. The screen uses the picture that the firmware set up.
 
 ## Screens
 

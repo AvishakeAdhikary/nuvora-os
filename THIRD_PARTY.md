@@ -10,6 +10,8 @@ These parts are **not open source**. This repository contains none of them, only
 |---|---|---|
 | RKNN runtime (`librknnrt.so`) | Not in the image. The apps Object detection and Voice assistant download it from Rockchip | [RKNN SDK licence](https://github.com/airockchip/rknn-toolkit2/blob/master/LICENSE). It does not clearly allow passing the file on, so do not add it to an image |
 | First bootloader stage and trusted firmware | In the image | Rockchip binaries. [Their licence](https://github.com/rockchip-linux/rkbin/blob/master/LICENSE) allows copying and distributing them |
+| NVIDIA driver 620.73.04: libraries and GSP firmware | Not in the image. A PC downloads it from NVIDIA when you switch the driver on | [NVIDIA driver licence](https://www.nvidia.com/en-us/drivers/nvidia-license/linux/). You accept it in the dashboard |
+| Firmware for network, graphics and processors | In the PC image, from Debian's `non-free-firmware`: `firmware-misc-nonfree`, `firmware-realtek`, `firmware-iwlwifi`, `firmware-atheros`, `firmware-bnx2`, `firmware-amd-graphics`, `intel-microcode`, `amd64-microcode` | Each maker's own terms, which allow passing the files on unchanged. They are in `/usr/share/doc/<package>/copyright` |
 | YOLOv8 model weights | In the image | AGPL-3.0, from Ultralytics through Rockchip's model zoo |
 
 ## In the image from Radxa and Rockchip
@@ -29,6 +31,13 @@ Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`. Radxa deletes older pack
 | rockchip-udev | 0.4.2-5 | GPL-2.0 |
 | radxa-udev | 0.1.4 | GPL-3.0 |
 | rknn-model-zoo | 1.6.0-1 | GPL-3.0+AGPL-3.0-weights |
+
+## In the PC image
+
+| Part | Version | Licence |
+|---|---|---|
+| [NVIDIA open kernel modules](https://github.com/NVIDIA/open-gpu-kernel-modules) | 620.73.04 | MIT and GPL-2.0. Built by `build/nvidia.sh`, source pinned in `board/pc-x86-64/board.env` |
+| Linux, shim and GRUB | Debian's signed packages | GPL-2.0, BSD-2-Clause, GPL-3.0 |
 
 All other system packages are Debian 12. Their licences are in `/usr/share/doc/*/copyright` on the server, and `packages.txt` beside each image lists the exact versions.
 

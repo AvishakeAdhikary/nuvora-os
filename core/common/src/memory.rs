@@ -19,7 +19,7 @@ pub fn swap_mb() -> u32 {
 pub fn file_limit(folder: &Path, card: bool, have: u64) -> u32 {
     // Before the first use, the folder of NuvoraOS does not exist on the drive.
     let at = if folder.exists() { folder } else { folder.parent().unwrap_or(folder) };
-    limit(hw::space(at).map_or(0, |s| s.available) + have, hw::memory().total, card)
+    limit(hw::space(at).map_or(0, |s| s.available) + have, hw::memory().total, card && !hw::starts_with_grub())
 }
 fn limit(free: u64, memory: u64, card: bool) -> u32 {
     // Room for the rest stays free. The memory card is slow and wears out, so it gives a quarter and never more than 4 GB.

@@ -5,9 +5,9 @@
 
 # NuvoraOS
 
-A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM64). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware. Apps run directly under systemd. There is no emulation and no Android layer. Docker comes only with Home Assistant, whose own apps need it.
+A home-server operating system for the **Radxa ZERO 3E** (RK3566, ARM64) and for **ordinary PCs** (x86-64 with UEFI). It is Debian 12 without a desktop, with a web dashboard, one-click apps, and support for the board's video, NPU and GPU hardware and for graphics cards. Apps run directly under systemd. There is no emulation and no Android layer. Docker comes only with Home Assistant, whose own apps need it.
 
-> **Status: not yet run on a real board.** The image builds and its system passes its tests on native ARM64 machines. Booting on the ZERO 3E, and all hardware acceleration, still need testing. See [STATUS](docs/STATUS.md).
+> **Status: not yet run on a real board or a real PC.** The images build and pass their tests: the board's system on ARM64 machines, the PC version in a virtual machine. Starting on the ZERO 3E, and all hardware acceleration, still need testing. See [STATUS](docs/STATUS.md).
 
 ## What it does
 
@@ -29,7 +29,7 @@ A home-server operating system for one board, the **Radxa ZERO 3E** (RK3566, ARM
 - **Your own containers:** an image, a `docker run` command or a Compose file becomes an app, without Docker.
 - **Your own web apps:** deploy from Git or a ZIP file (Node, Python, Go, PHP, Bun, Deno or static).
 - **Ten languages:** English, German, Portuguese, Spanish, Russian, Ukrainian, Arabic, Korean, and Simplified and Traditional Chinese.
-- **Safe updates:** new versions come from this repository's releases. An update goes to a second system slot. If it does not start properly, the board goes back by itself. Your data is never touched.
+- **Safe updates:** new versions come from this repository's releases. An update goes to a second system slot. If it does not start properly, the machine goes back by itself. Your data is never touched.
 
 ## Look at the dashboard first
 
@@ -41,7 +41,7 @@ cd dashboard && npm ci && npm run demo
 
 Open `http://localhost:5180`. It shows sample data, so nothing you change there is real.
 
-## Install
+## Install on a Radxa ZERO 3E
 
 You need a ZERO 3E, a microSD card of 16 GB or more (32 GB or more if you want many apps), Ethernet and a second computer.
 
@@ -52,6 +52,20 @@ You need a ZERO 3E, a microSD card of 16 GB or more (32 GB or more if you want m
 5. Open `http://nuvora.local`. It explains how to install the certificate of your server, then continues over HTTPS. The setup code is on the HDMI screen, in `setup-code.txt` on the NUVORA drive, or in `sudo cat /data/nuvora/state/setup-code` over SSH.
 
 Or set it up without a browser: connect a monitor and a USB keyboard, or a serial cable (1,500,000 baud, 3.3 V), and follow the questions on the screen.
+
+## Install on a PC
+
+You need a 64-bit PC with UEFI (most since 2012), 4 GB of memory or more, network by cable, a USB stick of 16 GB or more, and a drive of 16 GB or more for the system.
+
+1. Write `nuvoraos-*-pc-x86-64.img.xz` to the stick, as described above. **This erases the stick.**
+2. Start the PC from the stick. The drives inside are not touched. Secure Boot can stay on.
+3. Set the server up on its screen, or open `http://nuvora.local`.
+4. Choose **Install on a drive** on the screen, or **Storage → Install on this machine** in the dashboard. **This erases the drive you choose, also another system such as Windows.** You have to type its name first. Your account and settings come along.
+5. Switch off, take the stick out, and start again.
+
+Do not connect two freshly written sticks to the same PC at once: they carry the same identity.
+
+For an NVIDIA card (GeForce GTX 16, RTX 20 or newer), open **Performance → Graphics card**. Secure Boot has to be off for its driver.
 
 There is no default password. SSH accepts keys only, as user `admin`.
 

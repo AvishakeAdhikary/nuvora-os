@@ -24,7 +24,7 @@ if ! (cd "$new" && ls nuvoraos-"$new"-*.img.xz nuvoraos-"$new"-*.update >/dev/nu
 fi
 for v in "${all[@]}"; do
   [ "$v" != "$new" ] || continue
-  rm -f -- "$v"/nuvoraos-"$v"-*.img "$v"/nuvoraos-"$v"-*.img.xz "$v"/nuvoraos-"$v"-*.update "$v"/SHA256SUMS "$v"/packages.txt "$v"/bin/nuvora-diag
+  rm -f -- "$v"/nuvoraos-"$v"-*.img "$v"/nuvoraos-"$v"-*.img.xz "$v"/nuvoraos-"$v"-*.update "$v"/SHA256SUMS "$v"/packages.txt "$v"/packages-*.txt "$v"/bin/nuvora-diag
   [ ! -d "$v/bin" ] || rmdir --ignore-fail-on-non-empty "$v/bin"
   rmdir --ignore-fail-on-non-empty "$v"
   if [ -d "$v" ]; then echo "$v: kept, because it holds other files: $(find "$v" -type f | head -5 | tr '\n' ' ')"; else echo "$v: removed"; fi

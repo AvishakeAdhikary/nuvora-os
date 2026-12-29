@@ -203,7 +203,7 @@ pub fn enlarge(part: &str, seen: u64) -> Result<()> {
 fn remember(d: &Value) -> Result<Drive> {
     let uuid = d["uuid"].as_str().filter(|u| u.len() >= 4 && u.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).context("this drive has no identity of its own; format it first")?;
     if uuid.to_ascii_lowercase().starts_with("4e55564f-5241-4f53-8000") {
-        bail!("this is another NuvoraOS card; its partitions cannot be told apart from those of this system");
+        bail!("this drive holds another NuvoraOS; its partitions cannot be told apart from those of this system");
     }
     let mut all = known();
     if let Some(k) = all.iter().find(|k| k.uuid == uuid) {

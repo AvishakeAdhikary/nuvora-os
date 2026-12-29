@@ -277,7 +277,7 @@ fn install(path: &Path, sums: &[String], p: &mut Progress) -> Result<Value> {
     }
     let room = std::io::Seek::seek(&mut File::open(&real)?, std::io::SeekFrom::End(0))?;
     if m.root.size > room {
-        bail!("this update needs a system slot of {} MB, but this card has {} MB; write the new image to the card instead", m.root.size >> 20, room >> 20);
+        bail!("this update needs a system slot of {} MB, but this drive has {} MB; write the new image instead", m.root.size >> 20, room >> 20);
     }
     // From here the other slot is incomplete, so make sure nothing selects it.
     boot_config(&[&format!("default={cur}"), &format!("good={cur}"), "trial=", "tries=0"])?;
@@ -294,7 +294,7 @@ fn install(path: &Path, sums: &[String], p: &mut Progress) -> Result<Value> {
                 std::fs::write("/proc/sys/vm/drop_caches", "1").ok();
                 let (n, sum) = util::copy_hash(File::open(&dev)?.take(m.root.size), std::io::sink(), |_| {})?;
                 if n != m.root.size || sum != m.root.sha256 {
-                    bail!("the card did not store the update correctly; it may be failing");
+                    bail!("the drive did not store the update correctly; it may be failing");
                 }
                 seen += 1;
             }

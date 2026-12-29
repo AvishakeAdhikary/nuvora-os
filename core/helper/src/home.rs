@@ -69,7 +69,7 @@ pub fn onboard(p: &mut Progress) -> Result<()> {
             }
         }
         if Instant::now() > end {
-            bail!("Home Assistant is still not ready. Look at its log, and at the free space on the card");
+            bail!("Home Assistant is still not ready. Look at its log, and at the free space");
         }
         p.say("Home Assistant is downloading its parts. This takes a while the first time", Some(96));
         std::thread::sleep(Duration::from_secs(3));

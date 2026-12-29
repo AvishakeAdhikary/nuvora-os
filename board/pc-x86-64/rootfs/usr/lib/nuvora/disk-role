@@ -4,11 +4,11 @@
 own=8000
 for w in $(cat "${NUVORA_CMDLINE:-/proc/cmdline}"); do case $w in nuvora.disk=????) own=${w#nuvora.disk=} ;; esac; done
 case $1 in
-  4e55564f-5241-4f53-$own-000000000001) echo nuvora/config ;;
-  4e55564f-5241-4f53-$own-000000000002) echo nuvora/boot ;;
-  4e55564f-5241-4f53-$own-00000000000a) echo nuvora/root-a ;;
-  4e55564f-5241-4f53-$own-00000000000b) echo nuvora/root-b ;;
-  4e55564f-5241-4f53-$own-00000000000d) echo nuvora/data ;;
-  4e55564f-5241-4f53-$own-00000000000e) echo nuvora/efi ;;
+  "4e55564f-5241-4f53-$own-000000000001") echo nuvora/config ;;
+  "4e55564f-5241-4f53-$own-000000000002") echo nuvora/boot ;;
+  "4e55564f-5241-4f53-$own-00000000000a") echo nuvora/root-a ;;
+  "4e55564f-5241-4f53-$own-00000000000b") echo nuvora/root-b ;;
+  "4e55564f-5241-4f53-$own-00000000000d") echo nuvora/data ;;
+  "4e55564f-5241-4f53-$own-00000000000e") echo nuvora/efi ;;
   *) echo "nuvora-other/$2" ;;
 esac

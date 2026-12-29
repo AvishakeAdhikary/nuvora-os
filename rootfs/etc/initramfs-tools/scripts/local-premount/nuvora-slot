@@ -52,7 +52,7 @@ if b=$(part 4e55564f-5241-4f53-$id-000000000002) && mount -t ext4 -o rw "$b" /nv
       umount /nvb; umount /nvc 2>/dev/null; sync; reboot -f
     fi
   fi
-  if [ -n "$trial" ] && [ "$slot" = "$good" ] && [ "$slot" != "$trial" ] && grep -q '^tried=xxxx' /nvb/grub/tried 2>/dev/null; then
+  if [ -n "$trial" ] && [ "$slot" = "$good" ] && [ "$slot" != "$trial" ] && grep -q '^tried=x' /nvb/grub/tried 2>/dev/null; then
     echo "nuvora: the kernel of slot $trial never came this far, staying with slot $good"
     /usr/lib/nuvora/boot-config /nvb "default=$good" trial= tries=0
     [ ! -f /nvc/boot-log.txt ] || printf 'Slot %s did not start; staying with slot %s\r\n' "$trial" "$good" >> /nvc/boot-log.txt

@@ -1,14 +1,14 @@
 # Working on NuvoraOS
 
-NuvoraOS is a Debian-based home-server operating system for one board: the Radxa ZERO 3E (RK3566, ARM64). Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md).
+NuvoraOS is a Debian-based home-server operating system for the Radxa ZERO 3E (RK3566, ARM64) and for ordinary PCs with UEFI (x86-64). Each has a folder in `board/` and an image of its own. Start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/STATUS.md](docs/STATUS.md).
 
 ## Rules
 
 1. Never modify `../radxa-reference/` or `../homedroid/`. Mount the reference image read-only.
 2. Never flash, format, repartition or erase anything without the owner's explicit approval.
-3. Never claim hardware works without a test on the board. Use the labels below.
+3. Never claim hardware works without a test on the board or machine itself. Use the labels below.
 4. Never invent benchmark results, build results or sensor values.
-5. Never add emulation (QEMU, PRoot, Android layers) or x86 dependencies. ARM64 images are built on native ARM64 machines.
+5. Never add emulation (PRoot, Android layers, programs for another processor). Each image is built on a machine with the same processor type and holds only programs for it. Virtual machines are for tests only (`tests/image/vm.py`).
 6. Never make Docker or another container daemon mandatory.
 7. Never commit passwords, tokens or private keys, and never ship a default password.
 8. Never remove a driver, library or firmware file without knowing what uses it.
@@ -25,7 +25,8 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 | Label | Meaning |
 |---|---|
 | VERIFIED | Passed its test on a ZERO 3E. Cite the result file |
-| CI-TESTED | Passed on a native ARM64 CI machine. Says nothing about RK3566 hardware |
+| CI-TESTED | Passed on a CI machine with the same processor type. Says nothing about RK3566 hardware, or about real PCs |
+| VM-TESTED | The PC image passed `tests/image/vm.py` in a virtual machine |
 | PC-TESTED | Passed in the x86-64 test copy (`tests/container/twin.sh`): same units, sandbox and tests, other processor |
 | UNVERIFIED | Built, not tested where it matters |
 | BLOCKED | Cannot work yet. Give the reason and the nearest alternative |
@@ -34,8 +35,9 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 
 | Path | Contents |
 |---|---|
-| `board/radxa-zero-3e/` | Package lock, partition table, boot configuration |
-| `build/` | Image build, run as root on ARM64 Debian or Ubuntu |
+| `board/packages.txt` | Debian packages of every image |
+| `board/radxa-zero-3e/`, `board/pc-x86-64/` | What differs: `board.env` (processor, start method, partitions), more packages, vendor files, boot configuration |
+| `build/` | Image build, run as root on Debian or Ubuntu with the processor type of the board. `BOARD=` chooses it |
 | `rootfs/` | Files copied into the image |
 | `core/` | Rust workspace: `nuvorad`, `nuvora-helper`, `nuvora-diag`, `nuvora-voice`, `nuvora-console` (text screen), `nuvora-panel` (OLED) |
 | `dashboard/` | Vue dashboard |
@@ -49,8 +51,10 @@ NuvoraOS is a Debian-based home-server operating system for one board: the Radxa
 cargo test --manifest-path core/Cargo.toml          # core unit tests, any host
 npm --prefix dashboard ci && npm --prefix dashboard run build
 python3 scripts/render-feature-audit.py --check ../homedroid
-sudo build/build.sh                                 # full image, ARM64 only
-sudo tests/image/verify.sh out/nuvoraos.img         # offline image checks
+sudo build/build.sh                                 # full image of the ZERO 3E, ARM64 only
+sudo BOARD=pc-x86-64 build/build.sh                 # full image for PCs, x86-64 only
+sudo tests/image/vm.py IMAGE UPDATE [--console]     # PC: install, update, forced failure, rollback in a virtual machine
+sudo tests/image/verify.sh                          # offline image checks, also with BOARD=
 sudo tests/image/slots.sh out/bin/nuvora-helper     # update, rollback and rescue on a loop disk
 sudo tests/image/grow.sh                            # growing the data partition on loop disks
 sudo tests/image/drives.sh out/bin/nuvora-helper    # partitions, moving data, disk memory on a virtual drive
