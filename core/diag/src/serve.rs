@@ -16,14 +16,19 @@ enum Engine {
 impl Engine {
     /// The NPU when it can really run the model, otherwise the processor. The vendor library can end the
     /// process when something is wrong, so a child process tries first.
-    fn open(model: Option<&str>) -> Result<Engine> {
-        if npu::present() {
+    /// Returns the reason too when the owner asked for the NPU or would have got it.
+    fn open(model: Option<&str>, want: &str) -> Result<(Engine, Option<&'static str>)> {
+        let mut why = None;
+        if want != "cpu" && !npu::present() {
+            why = Some("This machine has no NPU that is ready for use.");
+        } else if want != "cpu" {
             if std::process::Command::new(std::env::current_exe()?).arg("npu").stdout(std::process::Stdio::null()).status()?.success() {
-                return Ok(Engine::Npu(Npu::open(MODEL)?));
+                return Ok((Engine::Npu(Npu::open(MODEL)?), None));
             }
+            why = Some("The NPU failed the test.");
             eprintln!("the NPU could not run the model");
         }
-        Ok(Engine::Cpu(Cpu::open(model.context("the NPU is not available and no model for the processor was given")?)?))
+        Ok((Engine::Cpu(Cpu::open(model.context("the NPU is not available and no model for the processor was given")?)?), why))
     }
     fn name(&self) -> &'static str {
         match self {
@@ -33,21 +38,21 @@ impl Engine {
     }
 }
 
-pub fn run(port: u16, model: Option<&str>) -> Result<()> {
-    let mut e = Engine::open(model)?;
+pub fn run(port: u16, model: Option<&str>, want: &str) -> Result<()> {
+    let (mut e, why) = Engine::open(model, want)?;
     let l = TcpListener::bind(("127.0.0.1", port))?;
     println!("Object detection runs on the {}", e.name());
     // The engine does one picture at a time, so requests are answered one after another.
     for s in l.incoming().flatten() {
-        let _ = answer(s, &mut e);
+        let _ = answer(s, &mut e, why);
     }
     Ok(())
 }
-fn answer(s: TcpStream, engine: &mut Engine) -> Result<()> {
+fn answer(s: TcpStream, engine: &mut Engine, why: Option<&str>) -> Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(10)))?;
     s.set_write_timeout(Some(Duration::from_secs(10)))?;
     let mut out = s.try_clone()?;
-    let (code, v) = match request(&mut BufReader::new(s), engine) {
+    let (code, v) = match request(&mut BufReader::new(s), engine, why) {
         Ok(v) => ("200 OK", v),
         Err(e) => ("400 Bad Request", json!({ "error": format!("{e:#}") })),
     };
@@ -55,11 +60,11 @@ fn answer(s: TcpStream, engine: &mut Engine) -> Result<()> {
     out.write_all(format!("HTTP/1.1 {code}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{b}", b.len()).as_bytes())?;
     Ok(())
 }
-fn request(r: &mut BufReader<TcpStream>, engine: &mut Engine) -> Result<Value> {
+fn request(r: &mut BufReader<TcpStream>, engine: &mut Engine, why: Option<&str>) -> Result<Value> {
     let (first, len) = head(r)?;
     if first.starts_with("GET /health ") {
         let v = if let Engine::Npu(n) = engine { json!({ "runtime": n.versions.0, "driver": n.versions.1 }) } else { Value::Null };
-        return Ok(json!({ "ok": true, "engine": engine.name(), "versions": v }));
+        return Ok(json!({ "ok": true, "engine": engine.name(), "on": if matches!(engine, Engine::Npu(_)) { "npu" } else { "cpu" }, "why": why, "versions": v }));
     }
     if !first.starts_with("POST /detect ") {
         bail!("use POST /detect with a JPEG, PNG or WebP picture");

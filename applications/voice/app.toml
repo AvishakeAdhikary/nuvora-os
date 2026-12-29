@@ -3,15 +3,15 @@ name = "Voice assistant"
 category = "Home"
 summary = "Turns this machine into a smart speaker for Home Assistant. Your speech never leaves the house."
 method = "archive"
-licence = "Apache-2.0 and GPL-3.0; SenseVoice model under the FunASR model licence; Hindi and Bengali models MIT; Hindi voices CC BY-NC-SA 4.0 (not for commercial use); Bengali voices CC BY-SA 4.0; RKNN runtime proprietary"
+licence = "Apache-2.0 and GPL-3.0; SenseVoice model under the FunASR model licence; Hindi and Bengali models MIT; Hindi voices CC BY-NC-SA 4.0 (not for commercial use); Bengali voice CC BY-SA 4.0; wake word model Apache-2.0; RKNN runtime proprietary"
 website = "https://github.com/OHF-Voice/linux-voice-assistant"
-version = "3"
+version = "4"
 uid = 2156
 port = 10300
 local = true
 groups = ["nuvora-audio", "video", "render"]
-ram_mb = [700, 1300]
-disk_mb = 2400
+ram_mb = [700, 1400]
+disk_mb = 3100
 wait = 300
 notice = "Needs Home Assistant, which understands the commands, plus a USB microphone and a speaker. Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and Cantonese; it answers in English, Hindi, Bengali or Chinese. For Hindi or Bengali, also give your devices names in that language in Home Assistant. Without a microphone the speaker still works for music and announcements."
 [[setting]]
@@ -25,15 +25,58 @@ label = "Voice"
 default = "kristin"
 choices = ["kristin", "ryan", "cori", "alan", "priyamvada", "pratham", "bangla_1", "bangla_2", "xiao_ya"]
 [[setting]]
+key = "speed"
+label = "Speaking speed"
+default = "1.0"
+choices = ["0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.35", "1.5"]
+advanced = true
+[[setting]]
 key = "wake"
-label = "Wake word"
+label = "Built-in wake word"
 default = "okay_nabu"
-choices = ["okay_nabu", "hey_jarvis", "hey_home_assistant", "okay_computer", "hey_mycroft", "alexa"]
+choices = ["okay_nabu", "hey_jarvis", "hey_home_assistant", "okay_computer", "hey_mycroft", "alexa", "none"]
+[[setting]]
+key = "wake_words"
+label = "Your own wake words"
+note = "Up to eight, with commas between them, in English, Hindi or Bengali. Two or three words work best, such as: Hey Nuvora, Shuno Bondhu."
+[[setting]]
+key = "wake_level"
+label = "How easily your own wake words are heard"
+default = "normal"
+choices = ["strict", "normal", "easy"]
 [[setting]]
 key = "engine"
-label = "Speech recognition runs on"
+label = "Speech recognition: English, Chinese, Japanese, Korean, Cantonese"
 default = "auto"
 choices = ["auto", "npu", "cpu"]
+device = true
+[setting.blocked]
+gpu = "Speech programs for this GPU do not exist."
+[[setting]]
+key = "engine_indic"
+label = "Speech recognition: Hindi and Bengali"
+default = "auto"
+choices = ["auto", "npu", "cpu"]
+device = true
+[setting.blocked]
+gpu = "Speech programs for this GPU do not exist."
+[[setting]]
+key = "engine_voice"
+label = "Voices"
+default = "auto"
+choices = ["auto", "npu", "cpu"]
+device = true
+note = "On the NPU, the processor still turns the text into sounds. That is the small part of the work."
+[setting.blocked]
+gpu = "Speech programs for this GPU do not exist."
+[[setting]]
+key = "engine_wake"
+label = "Your own wake words"
+default = "auto"
+choices = ["auto", "npu", "cpu"]
+device = true
+[setting.blocked]
+gpu = "Speech programs for this GPU do not exist."
 [[archive]]
 url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-v1.13.8-rknn-linux-aarch64-shared.tar.bz2"
 sha256 = "6fa85c2615feb5d3e501cbeee00f6f321720164ea50239683e7c37a3baea8353"
@@ -105,16 +148,32 @@ url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-p
 sha256 = "20f568c56207c13b9a0d9478aec8b7d1449122e618aeebc7211f6abc942b58b7"
 dest = "voices"
 [[archive]]
-url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-mimic3-bn-multi_low.tar.bz2"
-sha256 = "a921a622e9dac5e0ad4bfe9f4a02b6d15fe6797532213718305e06312b7a0ae3"
+url = "https://github.com/AvishakeAdhikary/nuvora-os/releases/download/build-files/vits-piper-bn_BD-google-medium-int8.tar.xz"
+sha256 = "e0a8cba94975fbf9a5cfdd06649b71b02bdb1aae5383de126b0e7c10bb325cb2"
 dest = "voices"
+# Your own wake words, on the processor
+[[archive]]
+url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2"
+sha256 = "68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6"
+dest = "wake"
+strip = 1
+# The same voices, Hindi and Bengali recognition and wake word model, converted for the NPU by scripts/npu
+[[archive]]
+url = "https://github.com/AvishakeAdhikary/nuvora-os/releases/download/build-files/voice-npu-rk3566-1.tar.xz"
+sha256 = "1313077a03db16507eb45b9f4d65bbc11adc8f235925a11558dc524bde771f6e"
+dest = "converted"
+[[archive]]
+url = "https://github.com/AvishakeAdhikary/nuvora-os/releases/download/build-files/indic-npu-rk3566-1.tar.xz"
+sha256 = "1ef99aa455f7ee32a96e5a6c0b153a392d12fbcd69c4adae5d243f1113da4b18"
+dest = "converted/indic"
 [[image]]
 name = "satellite"
 reference = "ghcr.io/ohf-voice/linux-voice-assistant:2.2.1"
 digest = "sha256:122c6ebf06f7329211c17c19a79d610167e46b75335be60906277368362aa4b9"
 [[service]]
 name = "speech"
-command = ["/usr/lib/nuvora/nuvora-voice", "serve", "--lib", "{{release}}/sherpa/lib/libsherpa-onnx-c-api.so", "--npu-model", "{{release}}/npu/model.rknn", "--cpu-model", "{{release}}/cpu/model.int8.onnx", "--indic", "{{release}}/indic", "--voices", "{{release}}/voices", "--voice", "{{set.voice}}", "--language", "{{set.language}}", "--engine", "{{set.engine}}"]
+command = ["/usr/lib/nuvora/nuvora-voice", "serve", "--lib", "{{release}}/sherpa/lib/libsherpa-onnx-c-api.so", "--npu-model", "{{release}}/npu/model.rknn", "--cpu-model", "{{release}}/cpu/model.int8.onnx", "--indic", "{{release}}/indic", "--voices", "{{release}}/voices", "--voice", "{{set.voice}}", "--language", "{{set.language}}", "--speed", "{{set.speed}}", "--npu", "{{release}}/converted", "--wake", "{{release}}/wake", "--wake-words", "{{set.wake_words}}", "--wake-level", "{{set.wake_level}}", "--data", "{{data}}", "--engine", "{{set.engine}}", "--engine-indic", "{{set.engine_indic}}", "--engine-voice", "{{set.engine_voice}}", "--engine-wake", "{{set.engine_wake}}"]
+env = { PULSE_SERVER = "unix:/run/nuvora-audio/pulse/native", PULSE_COOKIE = "DISABLED" }
 memory_mb = 1600
 devices = ["char-drm", "char-dma_heap"]
 [[service]]
@@ -123,8 +182,15 @@ image = "satellite"
 after = ["speech"]
 workdir = "/app"
 # Without a microphone it starts as a speaker only. NuvoraOS starts it again when one is plugged in.
-command = ["/bin/sh", "-c", "if pactl list short sources | grep -v '[.]monitor' | grep -q .; then export ENABLE_OUTPUT_ONLY=0; else export ENABLE_OUTPUT_ONLY=1; fi; exec /app/docker-entrypoint.sh"]
+command = ["/bin/sh", "-c", "if [ \"$WAKE_MODEL\" = none ]; then export WAKE_MODEL=nuvora_off; fi; if pactl list short sources | grep -v '[.]monitor' | grep -q .; then export ENABLE_OUTPUT_ONLY=0; else export ENABLE_OUTPUT_ONLY=1; fi; exec /app/docker-entrypoint.sh"]
 memory_mb = 500
+# The speaker only listens to a button or program while it has a wake word. "none" gives it one that never fires.
+prepare = '''
+d=/app/wakewords/downloaded/microwakeword
+mkdir -p "$d"
+cp /app/wakewords/internal/microwakeword/okay_nabu.tflite "$d/nuvora_off.tflite"
+sed -e 's/"wake_word": *"[^"]*"/"wake_word": "Off"/' -e 's/"probability_cutoff": *[0-9.]*/"probability_cutoff": 1.0/' -e 's/okay_nabu\.tflite/nuvora_off.tflite/' /app/wakewords/internal/microwakeword/okay_nabu.json > "$d/nuvora_off.json"
+'''
 binds = [["@audio", "/run/audio"], ["configuration", "/app/configuration"], ["wakewords", "/app/wakewords/downloaded"]]
 [service.env]
 LVA_COMPOSE_VERSION = "2"
@@ -134,5 +200,6 @@ PULSE_SERVER = "unix:/run/audio/native"
 PULSE_COOKIE = "DISABLED"
 XDG_RUNTIME_DIR = "/tmp"
 WAKE_MODEL = "{{set.wake}}"
-DISABLE_PERIPHERAL_API = "1"
+# Your own wake words reach the speaker through this. It listens on this machine only.
+PERIPHERAL_HOST = "127.0.0.1"
 ENABLE_ZEROCONF = "0"

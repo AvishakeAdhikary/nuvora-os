@@ -61,6 +61,8 @@ pub struct Cpu {
     pub max_mhz: Option<u32>,
     pub governor: Option<String>,
     pub governors: Vec<String>,
+    /// The speeds the processor can run at, in MHz.
+    pub speeds: Vec<u32>,
     pub load: Option<[f32; 3]>,
 }
 pub fn cpu() -> Cpu {
@@ -89,6 +91,7 @@ pub fn cpu() -> Cpu {
         min_mhz: khz(format!("{f}/scaling_min_freq")),
         max_mhz: khz(format!("{f}/scaling_max_freq")),
         governor: read(&format!("{f}/scaling_governor")),
+        speeds: words(&format!("{f}/scaling_available_frequencies")).iter().filter_map(|k| Some(k.parse::<u32>().ok()? / 1000)).collect(),
         governors: read(&format!("{f}/scaling_available_governors"))
             .map(|s| s.split_whitespace().map(str::to_owned).collect())
             .unwrap_or_default(),
@@ -201,8 +204,14 @@ pub struct Engine {
     pub max_mhz: Option<u32>,
     pub load: Option<u8>,
     pub governor: Option<String>,
+    pub governors: Vec<String>,
+    pub speeds: Vec<u32>,
 }
-fn devfreq(marker: &str) -> Option<String> {
+/// The words in a file, such as a list of governors.
+pub fn words(path: &str) -> Vec<String> {
+    read(path).map(|s| s.split_whitespace().map(str::to_owned).collect()).unwrap_or_default()
+}
+pub fn devfreq(marker: &str) -> Option<String> {
     list("/sys/class/devfreq").into_iter().find(|d| d.contains(marker)).map(|d| format!("/sys/class/devfreq/{d}"))
 }
 fn engine(marker: &str, platform: &str) -> Engine {
@@ -220,6 +229,8 @@ fn engine(marker: &str, platform: &str) -> Engine {
         // Rockchip's devfreq reports "load@frequency", for example "12@200000000Hz".
         load: df.as_ref().and_then(|d| read(&format!("{d}/load"))).and_then(|l| l.split('@').next()?.parse().ok()),
         governor: df.as_ref().and_then(|d| read(&format!("{d}/governor"))),
+        governors: df.as_ref().map(|d| words(&format!("{d}/available_governors"))).unwrap_or_default(),
+        speeds: df.as_ref().map(|d| words(&format!("{d}/available_frequencies")).iter().filter_map(|h| Some((h.parse::<u64>().ok()? / 1_000_000) as u32)).collect()).unwrap_or_default(),
     }
 }
 pub fn gpu() -> Engine {

@@ -7,6 +7,7 @@ mod npu;
 mod report;
 mod rga;
 mod serve;
+mod splash;
 mod video;
 
 use anyhow::{Result, bail};
@@ -83,7 +84,14 @@ fn main() {
     match what {
         "report" => print!("{}", report::text()),
         "serve" => {
-            if let Err(e) = serve::run(arg("--port").and_then(|p| p.parse().ok()).unwrap_or(8990), arg("--cpu-model").as_deref()) {
+            if let Err(e) = serve::run(arg("--port").and_then(|p| p.parse().ok()).unwrap_or(8990), arg("--cpu-model").as_deref(), arg("--engine").as_deref().unwrap_or("auto")) {
+                eprintln!("{e:#}");
+                std::process::exit(1);
+            }
+        }
+        "splash" => {
+            let r = if args.iter().any(|a| a == "--text") { splash::console(false) } else { splash::run() };
+            if let Err(e) = r {
                 eprintln!("{e:#}");
                 std::process::exit(1);
             }

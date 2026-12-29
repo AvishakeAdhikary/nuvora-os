@@ -2,6 +2,7 @@
 mod apps;
 mod audio;
 mod backup;
+mod config;
 mod deploy;
 mod home;
 mod mail;
@@ -34,7 +35,7 @@ fn subject(r: &Request) -> String {
     use Request::*;
     match r {
         AppInstall { id, .. } | AppRemove { id, .. } | AppUpdate { id } | AppRollback { id } | AppAction { id, .. } | AppEnable { id, .. }
-        | AppSettings { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
+        | AppSettings { id, .. } | AppTweak { id, .. } | AppFileWrite { id, .. } | BackupRun { id, .. } | BackupRestore { id, .. } | BackupImport { id, .. } => format!("app {id}"),
         DeploySet { deployment: common::proto::Deployment { name, .. }, .. } | DeployRemove { name } | DeployAction { name, .. } => format!("deployment {name}"),
         MediaLink => "media".into(),
         Mail { .. } => "app stalwart".into(),
@@ -144,6 +145,9 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         Probe => return Ok(system::probe()),
         Smart { disk } => return storage::smart(disk),
         AppLogin { id } => return apps::login(id),
+        AppFiles { id } => return config::list(id),
+        AppFileRead { id, path } => return config::read(id, path),
+        Engines => return Ok(config::engines()),
         AppDatabases { id } => return sqlite::list(id),
         AppDatabaseQuery { id, path, sql } => return sqlite::query(id, path, sql),
         BackupList { dest } => return backup::list(dest),
@@ -193,6 +197,8 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         AppAction { id, action } => done(apps::action(&id, action)),
         AppEnable { id, enabled } => done(apps::enable(&id, enabled)),
         AppSettings { id, settings, auto_update } => done(apps::settings(&id, settings, auto_update)),
+        AppTweak { id, service, tweak } => done(apps::tweak(&id, &service, tweak)),
+        AppFileWrite { id, path, text, mark } => done(config::write(&id, &path, &text, &mark)),
         MediaLink => media::link(p),
         VaultRecover { key } => done(vault::recover(&key)),
         Audio { action } => audio::act(action, p),

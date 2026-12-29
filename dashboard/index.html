@@ -6,11 +6,17 @@
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#0a0707" />
     <title>NuvoraOS</title>
+    <script src="/boot.js"></script>
+    <link rel="stylesheet" href="/boot.css" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   </head>
   <body>
     <div id="app"></div>
-    <noscript>This dashboard needs JavaScript.</noscript>
+    <div id="boot">
+      <svg viewBox="0 0 64 64" role="img" aria-label="NuvoraOS"><path class="stem" pathLength="1" d="M14 53V13L50 53V32" /><circle class="ring" cx="50" cy="12" r="9" /><path class="star" d="M50 1C51 8.6 53.4 11 61 12C53.4 13 51 15.4 50 23C49 15.4 46.6 13 39 12C46.6 11 49 8.6 50 1Z" /></svg>
+      <p role="status"></p>
+      <noscript>This dashboard needs JavaScript.</noscript>
+    </div>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

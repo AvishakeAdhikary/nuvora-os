@@ -10,6 +10,11 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+/// An installed app with the manifest of its version.
+pub fn current(id: &str) -> Result<(Manifest, Installed)> {
+    let i = installed(id).ok_or_else(|| anyhow::anyhow!("This app is not installed."))?;
+    Ok((Manifest::load_installed(id, &i)?, i))
+}
 fn catalogue() -> Result<Vec<Manifest>> {
     Manifest::load_all(&common::share_dir().join("applications"))
 }

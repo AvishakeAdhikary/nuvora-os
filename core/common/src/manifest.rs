@@ -109,7 +109,21 @@ pub struct Setting {
     pub required: bool,
     #[serde(default)]
     pub choices: Vec<String>,
+    /// Shown below the field.
+    #[serde(default)]
+    pub note: String,
+    /// Kept apart from the settings that most people need.
+    #[serde(default)]
+    pub advanced: bool,
+    /// Chooses the part of the chip that does this job. The choices are `auto`, `cpu`, `gpu`, `npu` and `video`.
+    #[serde(default)]
+    pub device: bool,
+    /// Why a part of the chip cannot do this job.
+    #[serde(default)]
+    pub blocked: BTreeMap<String, String>,
 }
+/// Parts of the chip that a job can run on.
+pub const DEVICES: [&str; 5] = ["auto", "npu", "gpu", "video", "cpu"];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -281,6 +295,16 @@ impl App {
                 }
             }
         }
+        for s in self.setting.iter().filter(|s| s.device) {
+            let known = |d: &String| DEVICES.contains(&d.as_str());
+            if !s.choices.iter().chain(s.blocked.keys()).all(known) || s.blocked.keys().any(|b| s.choices.contains(b)) {
+                bail!("setting {}: a device is either a choice or blocked", s.key);
+            }
+            // The owner is told why a device is missing.
+            if let Some(d) = ["npu", "gpu", "cpu"].iter().find(|d| !s.choices.iter().any(|c| c == *d) && !s.blocked.contains_key(**d)) {
+                bail!("setting {}: say why it cannot run on the {d}", s.key);
+            }
+        }
         if let Some(l) = &self.login {
             if !self.secrets.contains(&l.secret) {
                 bail!("login uses an unknown secret");
@@ -320,6 +344,26 @@ pub struct Installed {
     pub settings: BTreeMap<String, String>,
     #[serde(default)]
     pub auto_update: bool,
+    /// The owner's limits, by service name.
+    #[serde(default)]
+    pub tweaks: BTreeMap<String, Tweak>,
+}
+/// Changes to how a service runs. Empty and zero mean: as the app comes.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tweak {
+    pub memory_mb: u32,
+    /// 100 is one full core.
+    pub cpu_percent: u32,
+    /// Share of the processor when it is busy. Normal is 100.
+    pub cpu_weight: u32,
+    /// Share of the drive when it is busy. Normal is 100.
+    pub io_weight: u32,
+    pub nice: i32,
+    /// Such as `0-1` or `3`.
+    pub cores: String,
+    /// Extra environment for the program.
+    pub env: BTreeMap<String, String>,
 }
 
 #[cfg(test)]

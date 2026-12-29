@@ -1,0 +1,55 @@
+id = "searxng"
+name = "Private web search"
+category = "AI"
+summary = "Your own search engine. It asks the big ones without telling them who you are, and lets the agent search the web without a key."
+method = "oci"
+licence = "AGPL-3.0"
+website = "https://github.com/searxng/searxng"
+version = "2026.12.29"
+uid = 2160
+port = 8888
+local = true
+health = "/healthz"
+ram_mb = [150, 350]
+disk_mb = 330
+secrets = ["key"]
+[[setting]]
+key = "safe"
+label = "Hide adult results"
+default = "1"
+choices = ["0", "1", "2"]
+note = "0 shows everything, 1 is moderate, 2 is strict."
+[[setting]]
+key = "language"
+label = "Language of the results"
+default = "auto"
+choices = ["auto", "en", "hi", "bn", "zh"]
+[[image]]
+name = "server"
+reference = "docker.io/searxng/searxng:2026.12.29-520f91eae"
+digest = "sha256:3acf92d20ca26cbeb1763c996aab1d231721b33bd7b2ff46320609b880edc9f6"
+[[service]]
+name = "server"
+image = "server"
+workdir = "/usr/local/searxng"
+command = ["/usr/local/searxng/.venv/bin/granian", "searx.webapp:app"]
+env = { SEARXNG_SETTINGS_PATH = "/etc/searxng/settings.yml", SEARXNG_SECRET = "{{secret.key}}", GRANIAN_HOST = "127.0.0.1", GRANIAN_PORT = "8888", GRANIAN_BLOCKING_THREADS = "2", GRANIAN_WORKERS = "1", XDG_CACHE_HOME = "/var/cache/searxng" }
+binds = [["config", "/etc/searxng"], ["cache", "/var/cache/searxng"]]
+memory_mb = 512
+prepare = '''
+umask 077
+[ -e /etc/searxng/settings.yml ] || cat > /etc/searxng/settings.yml <<'Y'
+# Yours to change. NuvoraOS only sets the two lines below again from the app's settings page.
+use_default_settings: true
+general:
+  instance_name: NuvoraOS
+search:
+  safe_search: 1
+  default_lang: "auto"
+  formats: [html, json]
+server:
+  limiter: false
+  image_proxy: true
+Y
+sed -i -e 's/^  safe_search:.*/  safe_search: {{set.safe}}/' -e 's/^  default_lang:.*/  default_lang: "{{set.language}}"/' /etc/searxng/settings.yml
+'''

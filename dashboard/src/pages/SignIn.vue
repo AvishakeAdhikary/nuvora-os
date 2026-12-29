@@ -17,7 +17,7 @@ async function send() {
 <template>
   <main>
     <form class="panel stack" @submit.prevent="send">
-      <div class="stack tight"><h1><b>~/</b>{{ state.me.hostname || "nuvora" }}</h1>
+      <div class="stack tight"><Mark class="mark" /><h1>{{ state.me.hostname || "nuvora" }}</h1>
         <p class="dim">{{ state.me.setup ? "Create the owner account for this server." : "Sign in to this server." }}</p></div>
       <label v-if="state.me.setup" class="field"><span>Setup code</span><input v-model="f.code" class="mono" required autocomplete="one-time-code" spellcheck="false" />
         <small>It is in setup-code.txt on the card's NUVORA drive. Over SSH: sudo cat /data/nuvora/state/setup-code</small></label>
@@ -30,4 +30,4 @@ async function send() {
     </form>
   </main>
 </template>
-<style scoped>main { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; } form { width: min(24rem, 100%); } h1 b { color: var(--signal); } .pill { white-space: normal; line-height: 1.4; }</style>
+<style scoped>main { min-height: 100dvh; display: grid; place-items: center; padding: 1rem; } form { width: min(24rem, 100%); } .mark { width: 3.6rem; margin-bottom: 0.4rem; } .pill { white-space: normal; line-height: 1.4; }</style>

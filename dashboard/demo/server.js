@@ -1,0 +1,198 @@
+// The preview: answers the dashboard's requests with sample data, so that it can be tried without a server.
+// `npm run demo` in this folder, or preview.cmd in the folder above. Nothing here is part of NuvoraOS itself.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const now = () => Math.floor(Date.now() / 1000), MB = 1 << 20, GB = 1024 ** 3;
+
+/** The parts of an app.toml that the dashboard shows. Enough TOML for our own files, not for others. */
+function manifest(id) {
+  const app = { id, path: "", tcp: [], udp: [], notice: "", accept: "", settings: [], services: [], disk_mb: 0, local: false };
+  let at = app, block = false;
+  for (const line of fs.readFileSync(path.join(root, "applications", id, "app.toml"), "utf8").split(/\r?\n/)) {
+    if (block) { block = !line.includes("'''"); continue; }
+    const head = line.match(/^\[+([a-z.]+)\]+$/)?.[1];
+    if (head) {
+      if (head === "setting") app.settings.push((at = { default: "", choices: [], secret: false, required: false, note: "", advanced: false, device: false, blocked: {} }));
+      else if (head === "setting.blocked") at = app.settings.at(-1).blocked;
+      else if (head === "service") app.services.push((at = {}));
+      else at = {};
+      continue;
+    }
+    const m = line.match(/^([a-z_0-9]+) = (.*)$/);
+    if (!m) continue;
+    if ((m[2].match(/'''/g) || []).length === 1) { block = true; continue; }
+    if (m[1] === "login") { app.has_login = true; continue; }
+    try { at[m[1]] = JSON.parse(m[2]); } catch { /* a table or literal string, which the pages do not need */ }
+  }
+  return app;
+}
+const list = fs.readdirSync(path.join(root, "applications")).filter((d) => fs.existsSync(path.join(root, "applications", d, "app.toml"))).map(manifest);
+const here = { caddy: 34, samba: 41, jellyfin: 412, homeassistant: 690, voice: 910, llama: 780, "npu-vision": 88, searxng: 168, adguard: 96, n8n: 310, vaultwarden: 58, syncthing: 74 };
+const version = JSON.parse(fs.readFileSync(path.join(root, "dashboard/package.json"), "utf8")).version;
+const inst = Object.fromEntries(Object.keys(here).map((id) => [id, { version: list.find((a) => a.id === id)?.version, enabled: true, previous: null, auto_update: false, outdated: false, settings: {} }]));
+inst.voice.settings = { language: "en", voice: "kristin", wake_words: "Hey Nuvora, Shuno Bondhu" };
+const off = new Set(["n8n"]);
+const unit = (a, s) => ({ unit: `nuvora-app-${a.id}-${s.name}.service`, description: `${a.name} (${s.name})`, state: off.has(a.id) ? "inactive" : "active", detail: off.has(a.id) ? "dead" : "running", memory: off.has(a.id) ? null : Math.round((here[a.id] || 60) * MB / (a.services.length || 1)), restarts: 0, result: "success", since: 93000, boot: "static", cpu_seconds: 41 });
+const app = (a) => {
+  const i = inst[a.id], services = i ? a.services.filter((s) => s.name).map((s) => unit(a, s)) : [];
+  return { ...a, has_login: !!a.has_login, has_data: a.method !== "system", services, installed: i || null, state: !i ? "available" : off.has(a.id) ? "stopped" : "running", memory: services.reduce((n, s) => n + (s.memory || 0), 0) };
+};
+
+const wave = (t, base, swing, step = 60) => Math.max(0, base + Math.sin(t / step) * swing + Math.sin(t / (step / 7.3)) * swing * 0.4);
+const point = (t) => ({ time: t, cpu: wave(t, 17, 9), memory: wave(t, 46, 1.5, 300), npu: Math.max(0, wave(t, 6, 14, 25) - 6), rx: wave(t, 260e3, 210e3, 40), tx: wave(t, 90e3, 80e3, 50), read: wave(t, 700e3, 900e3, 35), write: wave(t, 240e3, 200e3, 30), temperature: wave(t, 52, 3, 200) });
+const chip = (name, driver, mhz, max, governors, speeds, load) => ({ driver, present: true, mhz, max_mhz: max, load, governor: governors[0], governors, speeds });
+const gpu = () => chip("gpu", "panfrost", 200, 800, ["simple_ondemand", "performance", "powersave", "userspace"], [200, 300, 400, 600, 700, 800], Math.round(wave(now(), 3, 4)));
+const npu = () => chip("npu", "RKNPU", 600, 900, ["rknpu_ondemand", "performance", "powersave", "userspace"], [200, 297, 400, 600, 700, 800, 900], null);
+function live() {
+  const t = now(), p = point(t), total = 7.71 * GB, used = total * p.memory / 100;
+  const core = [0, 1, 2, 3].map((i) => Math.min(100, wave(t + i * 17, p.cpu, 8, 20)));
+  return {
+    point: p, cores: core, hostname: "nuvora", version, board: "Radxa ZERO 3E", kernel: "6.1.84-10-rk2410-nocsf", slot: "a", uptime: 372840 + (t % 86400), reboot_needed: false,
+    cpu: { model: "Cortex-A55", cores: 4, governor: state.tuning.governor || "schedutil", governors: ["conservative", "ondemand", "userspace", "powersave", "performance", "schedutil"], min_mhz: 408, max_mhz: 1608, speeds: [408, 600, 816, 1104, 1416, 1608], mhz: core.map((c) => (c > 25 ? 1608 : c > 16 ? 1104 : 816)), load: [0.82, 0.74, 0.69] },
+    memory: { total, available: total - used, free: total * 0.2, cached: total * 0.31, buffers: 40 * MB, pressure: 0.1, swap_total: 3.85 * GB, swap_free: 3.62 * GB, cma_total: 256 * MB, cma_free: 201 * MB, zram: { disk: 3.85 * GB, stored: 235 * MB, compressed: 71 * MB, algorithm: "zstd" } },
+    space: { data: { total: 113 * GB, available: 71 * GB, files_total: 7e6, files_free: 6.6e6 }, system: { total: 3.9 * GB, available: 2.1 * GB, files_total: 262144, files_free: 190000 } },
+    temperatures: [{ name: "Processor", celsius: p.temperature, trips: [["passive", 85], ["critical", 115]] }, { name: "GPU", celsius: p.temperature - 1.8, trips: [["critical", 115]] }], throttling: [],
+    pressure: { cpu: 0.8, io: 0.4 }, gpu: gpu(), npu: { load: Math.round(p.npu), engine: npu() }, disks: [{ name: "mmcblk1", busy: 3, read: p.read, write: p.write }], network: [{ name: "end0", up: true, speed_mbps: 1000, rx: p.rx, tx: p.tx }],
+  };
+}
+
+const state = {
+  tuning: { governor: "", reboot_at: "", reboot_days: "", log_in_memory: false, cpu_min_mhz: 0, cpu_max_mhz: 0, gpu_governor: "", gpu_max_mhz: 0, npu_governor: "", npu_max_mhz: 0, kernel: {} },
+  ui: { theme: "dark", nav: "full", lang: "", widgets: ["alerts", "gauges", "graphs", "apps", "server"] },
+  agent: { on: true, provider: "Claude", prompt: "", steps: 8, max_tokens: 1000, seconds: 90, temperature: null, turns: 10, home: true, home_all: false, web: true, search: { kind: "", url: "", key: "", key_set: false }, server: true, server_act: false, notes: true, servers: [],
+    commands: [{ phrases: ["good night", "শুভ রাত্রি"], kind: "service", text: "scene.turn_on", data: { entity_id: "scene.night" }, reply: "Sleep well." }, { phrases: ["restart {app}"], kind: "app", text: "restart {app}", data: null, reply: "" }] },
+  notes: ["The bedroom lamp is called Moon."],
+  providers: [{ name: "Claude", url: "https://api.anthropic.com/v1", model: "claude-sonnet-5-6", api: "anthropic", key_set: true }],
+  own: { "Hey Nuvora": true }, tweaks: {}, jobs: [],
+  files: { "config/caddy/extra.conf": "# Extra lines for the web server\nlog_level = info\napi_token = ‹hidden 1›\nworkers = 2\n" },
+};
+const kernel = [["vm.swappiness", 0, 200, 100], ["vm.page-cluster", 0, 5, 0], ["vm.vfs_cache_pressure", 1, 1000, 100], ["vm.dirty_ratio", 1, 90, 20], ["vm.dirty_background_ratio", 1, 80, 10], ["vm.dirty_expire_centisecs", 100, 60000, 3000], ["vm.dirty_writeback_centisecs", 100, 60000, 500], ["vm.min_free_kbytes", 4096, 262144, 22528], ["net.core.somaxconn", 128, 65535, 4096], ["net.core.rmem_max", 65536, 67108864, 212992], ["net.core.wmem_max", 65536, 67108864, 212992], ["net.ipv4.tcp_fastopen", 0, 3, 1], ["net.ipv4.tcp_keepalive_time", 60, 86400, 7200], ["fs.inotify.max_user_watches", 8192, 4194304, 262144]];
+const last = { engine: [2.6, 0.61], engine_indic: [2.9, 0.88], engine_voice: [3.1, 0.92], engine_wake: null, video: null };
+function devices() {
+  return {
+    chip: [{ id: "npu", present: true, load: live().npu.load }, { id: "gpu", present: true, load: gpu().load }, { id: "video", present: true, load: null }, { id: "cpu", present: true, load: Math.round(live().point.cpu) }],
+    jobs: list.flatMap((a) => a.settings.filter((s) => s.device).map((s) => {
+      const choice = inst[a.id]?.settings[s.key] || s.default, best = a.id === "llama" ? "cpu" : s.choices.includes("npu") ? "npu" : "video";
+      return { app: a.id, app_name: a.name, running: !!inst[a.id] && !off.has(a.id), installed: !!inst[a.id], key: s.key, label: s.label, note: s.note, choices: s.choices, blocked: s.blocked, choice, on: inst[a.id] ? (choice === "auto" ? best : choice) : null, why: null, last: last[s.key] ? { sound_s: last[s.key][0], took_s: last[s.key][1] } : null };
+    })),
+  };
+}
+let id = 0;
+const events = new Set();
+const tell = (kind, v) => { for (const r of events) r.write(`event: ${kind}\ndata: ${JSON.stringify(v)}\n\n`); };
+/** Work that takes a moment, with progress like the real thing. */
+function job(title, subject, done) {
+  const j = { id: ++id, title, subject, state: "running", message: "Preview: nothing really happens", percent: 0, started: now(), result: null };
+  state.jobs.unshift(j); tell("job", j);
+  const t = setInterval(() => { j.percent += 20; if (j.percent >= 100) { clearInterval(t); Object.assign(j, { percent: 100, state: "done", message: "" }); done?.(); } tell("job", j); }, 500);
+  return { job: j.id };
+}
+const user = { user: "owner", role: "admin", setup: false, hostname: "nuvora", locale: null };
+const logs = (n) => Array.from({ length: n }, (_, i) => ({ time: Date.now() - (n - i) * 41000, level: i % 13 === 4 ? 4 : 6, from: ["nuvorad.service", "nuvora-app-jellyfin-server.service", "nuvora-app-voice-speech.service", "nuvora-helper.service"][i % 4], text: ["Dashboard is ready", "Playback started: direct play, H.264 1080p", "recognised 2.6 s of speech in 0.61 s", "audio: 1 microphone, 2 outputs"][i % 4] }));
+const smart = { attributes: null, hours: 2140, kind: "disk", message: null, model: "Sample SSD 1 TB", passed: true, serial: null, temperature: 34 };
+const drive = (name, over) => ({ name, path: "/dev/" + name, type: "disk", size: 0, model: null, label: null, fstype: null, mountpoints: [null], partlabel: null, partuuid: null, rm: false, ro: false, space: null, system: false, tran: null, children: null, ...over });
+
+const GET = {
+  me: () => user, ui: () => state.ui, vault: () => ({ bound: true, locked: false }), overview: live, jobs: () => state.jobs,
+  alerts: () => [{ level: "info", page: "backups", title: "No backup schedule is set." }],
+  history: (q) => { const t = now(), [n, s] = q.get("range") === "day" ? [288, 300] : [300, 2]; return Array.from({ length: n }, (_, i) => point(t - (n - i) * s)); },
+  hardware: () => ({ ...live(), interfaces: [], gpu: { engine: gpu(), nodes: ["card0", "card1", "renderD128"] }, npu: { driver: "RKNPU driver: v0.9.8", engine: npu(), load: live().npu.load, runtime: true }, tests: null,
+    video: { mpp: true, rga: true, rga_load: null, sessions: null, blocks: ["Video decoder (RKVDEC2)", "Video encoder (RKVENC2)", "Video decoder (VDPU)", "JPEG and VP8 encoder (VEPU2)", "JPEG decoder", "2D graphics (RGA2)", "Deinterlacer (IEP2)"].map((b) => [b, true]) } }),
+  services: () => [...list.filter((a) => inst[a.id]).flatMap((a) => app(a).services), ...["nuvorad", "nuvora-helper", "ssh", "nftables", "systemd-networkd", "systemd-resolved", "systemd-timesyncd"].map((u, i) => ({ unit: u + ".service", description: u, state: "active", detail: "running", memory: (9 + i * 4) * MB, restarts: 0, result: "success", since: 93000, boot: "enabled", cpu_seconds: 12 }))],
+  storage: () => ({ samba: true, nfs: false, shares: [{ name: "Media", path: "/data/media", writable: true, smb: true, nfs: "" }], drives: [
+    drive("mmcblk1", { size: 128 * GB, model: "microSD card", system: true, tran: "mmc", children: [drive("mmcblk1p5", { type: "part", size: 118 * GB, fstype: "ext4", label: "data", mountpoints: ["/data"], space: live().space.data, system: true })] }),
+    drive("sda", { size: 931 * GB, model: smart.model, tran: "usb", rm: true, children: [drive("sda1", { type: "part", size: 931 * GB, fstype: "ext4", label: "films", mountpoints: ["/media/films"], space: { total: 916 * GB, available: 402 * GB } })] })] }),
+  "storage/smart/sda": () => smart,
+  settings: () => ({ hostname: "nuvora", timezone: "Asia/Dhaka", timezones: Intl.supportedValuesOf("timeZone"), locale: null, governor: "schedutil", governors: live().cpu.governors, notify: { kind: "", url_set: false }, ssh_keys: [], tuning: state.tuning,
+    tunable: { cpu: live().cpu, gpu: gpu(), npu: npu(), kernel: kernel.map(([name, min, max, n]) => ({ name, min, max, now: state.tuning.kernel[name] ?? n })) } }),
+  updates: () => ({ version, commit: "preview", repo: "AvishakeAdhikary/nuvora-os", slot: "a", slots: { good: "a" }, failed_slot: null, other_available: true, token: false, waiting: null }),
+  apps: () => list.map(app),
+  backups: () => ({ dest: "", error: null, schedule: null, autoupdate: null, last: null, files: [{ app: "vaultwarden", file: "vaultwarden.tar.zst", size: 2.4 * MB, time: now() - 86400 }, { app: "homeassistant", file: "homeassistant.tar.zst", size: 96 * MB, time: now() - 90000 }] }),
+  cameras: () => ({ installed: false, cameras: [] }), "camera-watch": () => ({ events: [], ready: true, watch: {} }),
+  homeassistant: () => ({ homeassistant: true, voice: true, error: null, status: { healthy: true, supervisor: "2026.12.4", unhealthy: [], apps: [{ name: "File editor", slug: "editor", version: "5.8.0", state: "started" }] } }),
+  ai: () => ({ npu: { installed: true, ready: true }, providers: state.providers, local: { installed: true, ready: true, model: "qwen2.5-0.5b-instruct-q4_k_m.gguf", models: [{ file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", size: 491400032 }], suggested: [{ file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", mb: 490, name: "Qwen2.5 0.5B Instruct", note: "Fastest. Good for short summaries.", url: "" }, { file: "qwen2.5-1.5b-instruct-q4_k_m.gguf", mb: 1120, name: "Qwen2.5 1.5B Instruct", note: "Better answers at about a third of the speed.", url: "" }] } }),
+  agent: () => ({ settings: state.agent, notes: state.notes, search_ready: true, homeassistant: true, search_app: true }),
+  "agent/tools": () => ({ problems: [], tools: [["home_status", "The state of lights, sensors and everything else in Home Assistant"], ["web_search", "Search the web"], ["web_read", "Read a page"], ["server_status", "Readings and app states of this server"], ["note_save", "Remember something for later"]].map(([name, description]) => ({ name, description })) }),
+  "agent/runs": () => [{ time: now() - 640, text: "Will it rain tomorrow in Kolkata?", answer: "No rain is expected tomorrow. It will be 24 degrees and sunny.", voice: true, model: "claude-sonnet-5-6", seconds: 4.1, steps: [{ tool: "web_search", input: { query: "weather Kolkata tomorrow" }, ok: true }] }],
+  devices, "voice/wake": () => ({ installed: true, running: true, words: (inst.voice?.settings.wake_words || "").split(",").map((w) => w.trim()).filter(Boolean).map((word) => ({ word, own: !!state.own[word] })), settings: { wake: "okay_nabu", wake_words: "", wake_level: "normal", ...inst.voice?.settings }, listening: true, last: { word: "Hey Nuvora", at: now() - 512, accepted: true }, error: null }),
+  accounts: () => ({ users: [{ id: 1, name: "owner", role: "admin" }], tokens: [], sessions: [{ id: "a", user: "owner", address: "192.168.1.20", agent: "Sample browser", created: now() - 9000, seen: now(), current: true }] }),
+  audit: () => [{ action: "POST /login", address: "192.168.1.20", status: 200, time: now() - 9000, who: "owner" }],
+  audio: () => ({ on: true, wanted: true, users: ["voice", "homeassistant"], adapters: [{ name: "hci0", mac: "00:00:5E:00:53:01", label: "USB Bluetooth" }], speakers: [{ mac: "00:00:5E:00:53:10", name: "Kitchen speaker", paired: true, connected: true, battery: 78, signal: null, adapter: "hci0" }],
+    outputs: [{ name: "kitchen", label: "Kitchen speaker", bluetooth: true, default: true, muted: false, volume: 62, state: "idle" }, { name: "usb", label: "USB speaker", bluetooth: false, default: false, muted: false, volume: 80, state: "idle" }], inputs: [{ name: "mic", label: "USB microphone", bluetooth: false, default: true, muted: false, volume: 90, state: "running" }] }),
+  cluster: () => [], ddns: () => ({ name: "", provider: "", status: null, token_set: false, zone: "" }), wol: () => [], deployments: () => ({ deployments: [], runtimes: ["static", "node", "python", "go", "php", "bun", "deno"] }), documents: () => [], routines: () => [], "sites/requests": () => [],
+  sites: () => ({ caddy: true, email: "", sites: [] }), mail: () => ({ installed: false }), "mail/dns": () => ({ address: [], port25: true, records: [], reverse: "", reverse_ok: true }), "mail-account": () => ({ host: "", port: 0, user: "", password_set: false }),
+  files: (q) => (q.get("path") ? { path: q.get("path"), space: live().space.data, entries: [["Movies", 1], ["Music", 1], ["Photos", 1], ["Shared", 1], ["Shopping list.txt", 0]].map(([name, dir]) => ({ name, dir: !!dir, link: false, size: dir ? 4096 : 312, time: now() - 50000 })) } : { roots: [{ name: "library", label: "Media library", space: live().space.data }] }),
+  inbox: () => [{ id: 2, kind: "routine", title: "Morning briefing", body: "Processor 14%, memory 46%, 51 °C. No alerts.", read: true, time: now() - 22000 }, { id: 1, kind: "test", title: "NuvoraOS test", body: "Notifications work.", read: true, time: now() - 90000 }],
+  logs: () => logs(80), terminal: () => ({ enabled: false }),
+  network: () => ({ addresses: [{ ifname: "end0", address: "00:00:5e:00:53:20", operstate: "UP", mtu: 1500, flags: ["UP"], addr_info: [{ family: "inet", local: "192.168.1.50", prefixlen: 24, scope: "global", dynamic: true }] }], interfaces: [{ name: "end0", mac: "00:00:5e:00:53:20", up: true, speed_mbps: 1000, rx_bytes: 9.1 * GB, tx_bytes: 21.4 * GB, rx_errors: 0, tx_errors: 0, wireless: false }], dns: ["192.168.1.1"], routes: [{ dst: "default", gateway: "192.168.1.1", dev: "end0", flags: [], protocol: "dhcp", metric: 1024 }], neighbours: [], listening: [{ address: "0.0.0.0", port: 22, proto: "tcp" }, { address: "0.0.0.0", port: 80, proto: "tcp" }], firewall: { rules: [], forwards: [] }, pending: false, saved: { address: null, gateway: null, dns: [] } }),
+};
+function change(method, p, b, q) {
+  const [a, x, y] = p.split("/");
+  if (p === "ui") return Object.assign(state.ui, b), {};
+  if (p === "logout") return (user.user = null), {};
+  if (p === "login") return (user.user = b.name || "owner"), {};
+  if (p === "agent") return Object.assign(state.agent, b), {};
+  if (p === "agent/notes") return (state.notes = b), {};
+  if (p === "agent/try") { const c = state.agent.commands.find((c) => c.phrases.some((f) => f.split(" ")[0].toLowerCase() === (b.text || "").split(" ")[0].toLowerCase())); return c ? { kind: c.kind, text: c.text, slots: {} } : { kind: "model" }; }
+  if (p === "ai/providers") return (state.providers = b.map((v) => ({ ...v, key: "", key_set: !!v.key || !!state.providers.find((o) => o.name === v.name)?.key_set }))), {};
+  if (p === "ai/providers/models") return ["claude-haiku-5-5", "claude-opus-5-6", "claude-sonnet-5-6"];
+  if (p === "devices") return ((inst[b.app] ||= { settings: {} }).settings[b.key] = b.value), {};
+  if (p === "voice/wake/teach") return (state.own[b.word] = true), { heard: true };
+  if (p === "voice/wake/forget") return delete state.own[b.word], {};
+  if (p === "settings") { if (b.tuning) state.tuning = b.tuning; return {}; }
+  if (p === "hardware/test") return job("Test the hardware", "hardware");
+  if (a === "apps" && y === "advanced") return (state.tweaks[`${x}/${b.service}`] = b.tweak), {};
+  if (a === "apps" && y === "file") return (state.files[b.path] = b.text), {};
+  if (a === "apps" && y === "settings") { const i = inst[x]; if (i) { Object.assign(i.settings, b.settings); i.auto_update = b.auto_update ?? i.auto_update; } return {}; }
+  if (a === "apps" && y === "login") return { username: "admin", password: "sample-password" };
+  if (a === "apps" && y) {
+    const m = list.find((v) => v.id === x), title = `${y[0].toUpperCase()}${y.slice(1)} ${m?.name}`;
+    return job(title, x, () => { if (y === "install") inst[x] = { version: m.version, enabled: true, previous: null, auto_update: false, outdated: false, settings: b.settings || {} }; if (y === "remove") delete inst[x]; if (y === "stop" || y === "disable") off.add(x); if (y === "start" || y === "enable" || y === "restart") off.delete(x); });
+  }
+  if (a === "power") return { error: 1 };
+  return {};
+}
+async function chat(res, b) {
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  const say = (v) => res.write(`data: ${JSON.stringify(v)}\n\n`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  if (b.tools) { say({ tool: { name: "web_search", input: { query: "sample" } } }); await wait(900); say({ tool: { name: "web_search", ok: true, output: "3 results" } }); }
+  for (const w of "This is a sample answer. The preview has no language model, so it says the same thing every time.".split(/(?<= )/)) { say({ choices: [{ delta: { content: w } }] }); await wait(45); }
+  res.end("data: [DONE]\n\n");
+}
+const RIBBON = `<div style="position:fixed;z-index:99;inset-inline-start:50%;translate:-50% 0;bottom:.6rem;padding:.35rem .8rem;border-radius:99px;font:600 .72rem system-ui;background:#f5c542;color:#1a1400;pointer-events:none;white-space:nowrap" translate="no">Preview with sample data. No server behind it.</div>`;
+
+export default function demo() {
+  return {
+    name: "nuvora-demo",
+    transformIndexHtml: (h) => h.replace("</body>", RIBBON + "</body>"),
+    configureServer(s) {
+      setInterval(() => tell("live", live()), 2000).unref();
+      s.middlewares.use(async (req, res, next) => {
+        if (!req.url.startsWith("/api/")) return next();
+        const u = new URL(req.url, "http://x"), p = decodeURIComponent(u.pathname.slice(5));
+        const send = (code, v) => { res.writeHead(code, { "content-type": "application/json" }); res.end(JSON.stringify(v)); };
+        if (p === "events") {
+          res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+          res.write(`event: live\ndata: ${JSON.stringify(live())}\n\n`);
+          events.add(res); req.on("close", () => events.delete(res));
+          return;
+        }
+        const parts = []; for await (const c of req) parts.push(c);
+        let b = {}; try { b = JSON.parse(Buffer.concat(parts).toString() || "{}"); } catch { /* a file */ }
+        if (req.method === "GET") {
+          const [a, x, y] = p.split("/"), m = a === "apps" && list.find((v) => v.id === x);
+          if (m && y === "advanced") return send(200, { services: m.services.filter((v) => v.name).map((v) => ({ name: v.name, memory_mb: v.memory_mb || 0, tweak: { memory_mb: 0, cpu_percent: 0, cpu_weight: 0, io_weight: 0, nice: 0, cores: "", env: {}, ...state.tweaks[`${x}/${v.name}`] } })) });
+          if (m && y === "files") return send(200, Object.keys(state.files));
+          if (m && y === "file") return send(200, { text: state.files[u.searchParams.get("path")] || "", hidden: 1, mark: "x" });
+          if (m && y === "databases") return send(200, []);
+          return GET[p] ? send(200, GET[p](u.searchParams)) : send(404, { error: "The preview has no sample data for this." });
+        }
+        if (p === "ai/chat") return chat(res, b);
+        if (p.startsWith("power/")) return send(400, { error: "This is only the preview. There is nothing to switch off." });
+        send(200, change(req.method, p, b, u.searchParams));
+      });
+    },
+  };
+}

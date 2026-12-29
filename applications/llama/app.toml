@@ -5,16 +5,16 @@ summary = "Runs language models on this server with llama.cpp. Pick a model and 
 method = "oci"
 licence = "MIT"
 website = "https://github.com/ggml-org/llama.cpp"
-version = "2026.12"
+version = "2026.12-2"
 uid = 2140
 port = 8085
 local = true
 health = "/health"
-wait = 300
-groups = ["media"]
+wait = 600
+groups = ["media", "video", "render"]
 ram_mb = [600, 2500]
-disk_mb = 300
-notice = "Models run on the four processor cores. The NPU runtime for this chip does not run language models. Download a model on the AI page first."
+disk_mb = 1100
+notice = "Models run on the four processor cores, or as an experiment on the GPU. Rockchip's language model software does not support the NPU of this chip. Download a model on the AI page first."
 [[setting]]
 key = "model"
 label = "Model file"
@@ -23,16 +23,85 @@ default = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
 key = "context"
 label = "Context length"
 default = "4096"
-choices = ["2048", "4096", "8192"]
+choices = ["1024", "2048", "4096", "8192", "16384", "32768"]
+[[setting]]
+key = "engine"
+label = "Language model"
+default = "auto"
+choices = ["auto", "gpu", "cpu"]
+device = true
+note = "Automatic uses the processor. The GPU driver is experimental: the model has to pass a short test on it at every new start, otherwise the processor takes over."
+[setting.blocked]
+npu = "Rockchip's language model software supports the RK3588, RK3576 and RK3562, but not the RK3566 in this board."
+[[setting]]
+key = "threads"
+label = "Processor cores for the model"
+default = "4"
+choices = ["1", "2", "3", "4"]
+advanced = true
+[[setting]]
+key = "parallel"
+label = "Conversations at the same time"
+default = "1"
+choices = ["1", "2", "3", "4"]
+advanced = true
+note = "They share the context length."
+[[setting]]
+key = "cache"
+label = "Precision of the conversation memory"
+default = "f16"
+choices = ["f16", "q8_0", "q4_0"]
+advanced = true
+note = "q8_0 needs half the memory of f16."
+[[setting]]
+key = "batch"
+label = "Words read in one step"
+default = "512"
+choices = ["64", "128", "256", "512", "1024"]
+advanced = true
+[[setting]]
+key = "extra"
+label = "More options for llama-server"
+advanced = true
+note = "Added to the command as they are, for example: --mlock --top-k 20"
 [[image]]
 name = "server"
-reference = "ghcr.io/ggml-org/llama.cpp:server"
-digest = "sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170"
+reference = "ghcr.io/ggml-org/llama.cpp:server-vulkan-b13741"
+digest = "sha256:980b9747963bf9cfbd58845e547f09974cd201a19369505d880b33144d2877be"
 [[service]]
 name = "server"
 image = "server"
 workdir = "/app"
-command = ["/app/llama-server", "--model", "/models/{{set.model}}", "--host", "127.0.0.1", "--port", "8085", "--ctx-size", "{{set.context}}", "--threads", "4", "--parallel", "1", "--no-webui"]
-binds = [["@media/Models", "/models"]]
+command = ["/bin/sh", "-c", '''
+set -f
+on=cpu why=null
+args="--host 127.0.0.1 --ctx-size $CONTEXT --threads $THREADS --parallel $PARALLEL --batch-size $BATCH --cache-type-k $CACHE --cache-type-v $CACHE --flash-attn on --no-webui"
+if [ "$ENGINE" = gpu ]; then
+  # Mesa keeps its driver for this GPU generation behind this switch.
+  export PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+  gpu=$(/app/llama-server --list-devices 2>/dev/null | grep -i 'vulkan[0-9]*:' | grep -vi 'llvmpipe\|lavapipe\|swiftshader' | head -n 1 | sed 's/^ *//; s/:.*//')
+  if [ -z "$gpu" ]; then why='"No driver for the GPU was found."'
+  elif [ "$(cat /nuvora/gpu-passed 2>/dev/null)" = "$TESTED" ]; then on=gpu
+  else
+    /app/llama-server --model "/models/$MODEL" $args --port 8086 --device "$gpu" --n-gpu-layers 99 & p=$!
+    why='"The model failed its test on the GPU."' n=0
+    while [ $n -lt 150 ] && kill -0 $p 2>/dev/null; do
+      if curl -sf -m 5 http://127.0.0.1:8086/health >/dev/null; then
+        curl -sf -m 120 http://127.0.0.1:8086/completion -d '{"prompt":"1 2 3 4 5 6 7 8 9","n_predict":8,"temperature":0}' | grep -q '"content":"[^"]*10' && on=gpu why=null
+        break
+      fi
+      sleep 2; n=$((n + 1))
+    done
+    kill $p 2>/dev/null; wait $p 2>/dev/null
+    if [ $on = gpu ]; then echo "$TESTED" > /nuvora/gpu-passed; fi
+  fi
+fi
+printf '{"engine":{"want":"%s","on":"%s","why":%s}}' "$ENGINE" "$on" "$why" > /nuvora/engine.json
+if [ $on = gpu ]; then place="--device $gpu --n-gpu-layers 99"; else place="--device none"; fi
+exec /app/llama-server --model "/models/$MODEL" $args --port 8085 $place $EXTRA
+''']
+env = { MODEL = "{{set.model}}", CONTEXT = "{{set.context}}", ENGINE = "{{set.engine}}", THREADS = "{{set.threads}}", PARALLEL = "{{set.parallel}}", CACHE = "{{set.cache}}", BATCH = "{{set.batch}}", EXTRA = "{{set.extra}}", TESTED = "{{set.model}} 2026.12-2" }
+binds = [["@media/Models", "/models"], ["nuvora", "/nuvora"]]
 memory_mb = 4096
+devices = ["char-drm"]
 prepare = '[ -s "/models/{{set.model}}" ] || { echo "The model {{set.model}} is not downloaded yet. Get it on the AI page."; exit 1; }'

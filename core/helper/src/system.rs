@@ -2,7 +2,8 @@
 use crate::util;
 use anyhow::{Result, bail};
 use common::hw;
-use common::proto::{Action, Tuning};
+use common::proto::{Action, KERNEL, Tuning};
+use std::collections::BTreeMap;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -97,6 +98,22 @@ fn check_tuning(t: &Tuning) -> Result<()> {
     if !t.governor.is_empty() && !hw::cpu().governors.contains(&t.governor) {
         bail!("this kernel has no {} governor", t.governor);
     }
+    let mhz = |v: u32| v == 0 || (50..=5000).contains(&v);
+    if ![t.cpu_min_mhz, t.cpu_max_mhz, t.gpu_max_mhz, t.npu_max_mhz].into_iter().all(mhz) || t.cpu_max_mhz > 0 && t.cpu_min_mhz > t.cpu_max_mhz {
+        bail!("The lowest speed must be below the highest one.");
+    }
+    for (g, e) in [(&t.gpu_governor, "gpu"), (&t.npu_governor, "npu")] {
+        if !g.is_empty() && !hw::devfreq(e).is_some_and(|d| hw::words(&format!("{d}/available_governors")).contains(g)) {
+            bail!("this kernel has no {g} governor");
+        }
+    }
+    for (k, v) in &t.kernel {
+        match KERNEL.iter().find(|x| x.0 == k) {
+            Some((_, lo, hi)) if (lo..=hi).contains(&v) => {}
+            Some((_, lo, hi)) => bail!("{k} can be {lo} to {hi}"),
+            None => bail!("{k} cannot be changed here"),
+        }
+    }
     if !t.reboot_at.is_empty() {
         let ok = t.reboot_at.split_once(':').is_some_and(|(h, m)| {
             h.len() == 2 && m.len() == 2 && h.parse::<u8>().is_ok_and(|h| h < 24) && m.parse::<u8>().is_ok_and(|m| m < 60)
@@ -108,16 +125,51 @@ fn check_tuning(t: &Tuning) -> Result<()> {
     }
     Ok(())
 }
-pub fn apply_tuning() -> Result<()> {
-    let t: Tuning = util::load("tuning.json");
-    if !t.governor.is_empty() {
-        for p in hw::list("/sys/devices/system/cpu/cpufreq") {
-            let f = format!("/sys/devices/system/cpu/cpufreq/{p}/scaling_governor");
-            if Path::new(&f).exists() {
-                std::fs::write(f, &t.governor)?;
+/// Every value that was changed here, as it was after the start. Clearing a field brings it back.
+const BEFORE: &str = "/run/nuvora/before-tuning.json";
+fn speeds(t: &Tuning) {
+    let mut want: Vec<(String, String)> = vec![];
+    let khz = |v: u32| if v == 0 { String::new() } else { (v as u64 * 1000).to_string() };
+    let hz = |v: u32| if v == 0 { String::new() } else { (v as u64 * 1_000_000).to_string() };
+    for p in hw::list("/sys/devices/system/cpu/cpufreq").iter().filter(|p| p.starts_with("policy")) {
+        for (f, v) in [("scaling_governor", t.governor.clone()), ("scaling_min_freq", khz(t.cpu_min_mhz)), ("scaling_max_freq", khz(t.cpu_max_mhz))] {
+            want.push((format!("/sys/devices/system/cpu/cpufreq/{p}/{f}"), v));
+        }
+    }
+    for (e, g, m) in [("gpu", &t.gpu_governor, t.gpu_max_mhz), ("npu", &t.npu_governor, t.npu_max_mhz)] {
+        if let Some(d) = hw::devfreq(e) {
+            want.push((format!("{d}/governor"), g.clone()));
+            want.push((format!("{d}/max_freq"), hz(m)));
+        }
+    }
+    for (k, ..) in KERNEL {
+        // A dot separates folders, and none of these names has one of its own.
+        want.push((format!("/proc/sys/{}", k.replace('.', "/")), t.kernel.get(k).map(|v| v.to_string()).unwrap_or_default()));
+    }
+    let mut before: BTreeMap<String, String> = std::fs::read(BEFORE).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    for (f, v) in want {
+        let Some(now) = hw::read(&f) else { continue };
+        let v = if v.is_empty() {
+            let Some(b) = before.remove(&f) else { continue };
+            b
+        } else {
+            before.entry(f.clone()).or_insert_with(|| now.clone());
+            v
+        };
+        // One value that the kernel refuses must not keep the others from being set.
+        if v != now {
+            if let Err(e) = std::fs::write(&f, &v) {
+                eprintln!("{f}: {v}: {e}");
             }
         }
     }
+    if let Err(e) = util::write(Path::new(BEFORE), serde_json::to_vec(&before).unwrap_or_default(), 0o600) {
+        eprintln!("{BEFORE}: {e:#}");
+    }
+}
+pub fn apply_tuning() -> Result<()> {
+    let t: Tuning = util::load("tuning.json");
+    speeds(&t);
     let journal = Path::new("/run/systemd/journald.conf.d/zz-nuvora-memory.conf");
     if t.log_in_memory != journal.exists() {
         if t.log_in_memory {

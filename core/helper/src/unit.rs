@@ -1,6 +1,6 @@
 //! Turns an app manifest into sandboxed systemd units.
 use anyhow::{Context, Result};
-use common::manifest::{App, Installed, Method, Service};
+use common::manifest::{App, Installed, Method, Service, Tweak};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ pub fn template(text: &str, vars: &BTreeMap<String, String>) -> Result<String> {
 }
 
 /// Quote one word for an Exec line.
-fn word(s: &str) -> String {
+pub fn word(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {
@@ -68,6 +68,28 @@ pub fn source(place: &Place, from: &str) -> PathBuf {
         join(&place.run, r)
     } else {
         join(&place.data, from)
+    }
+}
+
+/// The owner's limits. Later lines win over those of the app.
+pub fn limits(o: &mut String, t: &Tweak) {
+    if t.memory_mb > 0 {
+        let _ = writeln!(o, "MemoryHigh={}M\nMemoryMax={}M", t.memory_mb * 9 / 10, t.memory_mb);
+    }
+    if t.cpu_percent > 0 {
+        let _ = writeln!(o, "CPUQuota={}%", t.cpu_percent);
+    }
+    if t.cpu_weight > 0 {
+        let _ = writeln!(o, "CPUWeight={}", t.cpu_weight);
+    }
+    if t.io_weight > 0 {
+        let _ = writeln!(o, "IOWeight={}", t.io_weight);
+    }
+    if t.nice != 0 {
+        let _ = writeln!(o, "Nice={}", t.nice);
+    }
+    if !t.cores.is_empty() {
+        let _ = writeln!(o, "CPUAffinity={}", t.cores.replace(',', " "));
     }
 }
 
@@ -125,6 +147,7 @@ pub fn render(
     place: &Place,
     vars: &BTreeMap<String, String>,
     image_env: &BTreeMap<String, String>,
+    tweak: Option<&Tweak>,
 ) -> Result<Rendered> {
     let rooted = !svc.image.is_empty();
     let mut o = String::new();
@@ -148,7 +171,7 @@ pub fn render(
         o.push_str("After=nuvora-audio.target\nWants=nuvora-audio.target\n");
     }
     if svc.root {
-        return root_unit(o, svc, place, vars);
+        return root_unit(o, svc, place, vars, tweak);
     }
     o.push_str("\n[Service]\nType=exec\nRestart=always\nRestartSec=5\nTimeoutStopSec=60\nTimeoutStartSec=600\n");
     let mut caps = vec![];
@@ -165,6 +188,9 @@ pub fn render(
         &mut o,
         &Sandbox { user: &app.user(), groups: &app.groups, memory_mb: svc.memory_mb, devices: &svc.devices, caps },
     );
+    if let Some(t) = tweak {
+        limits(&mut o, t);
+    }
     let mut env = BTreeMap::new();
     env.insert("HOME".into(), if rooted { "/tmp".into() } else { place.data.display().to_string() });
     env.insert("TZ".into(), vars.get("tz").cloned().unwrap_or_else(|| "UTC".into()));
@@ -172,6 +198,7 @@ pub fn render(
     for (k, v) in &svc.env {
         env.insert(k.clone(), template(v, vars).with_context(|| format!("{}: {k}", app.id))?);
     }
+    env.extend(tweak.map(|t| t.env.clone()).unwrap_or_default());
     let _ = writeln!(o, "EnvironmentFile={}", place.run.join(format!("{}.env", svc.name)).display());
     if rooted {
         let _ = writeln!(
@@ -205,7 +232,7 @@ pub fn render(
 
 /// A service that manages containers itself. It has its own slice, so that its limits do not count
 /// against the other apps, and gets its cgroup delegated.
-fn root_unit(mut o: String, svc: &Service, place: &Place, vars: &BTreeMap<String, String>) -> Result<Rendered> {
+fn root_unit(mut o: String, svc: &Service, place: &Place, vars: &BTreeMap<String, String>, tweak: Option<&Tweak>) -> Result<Rendered> {
     let line = |c: &[String]| -> Result<String> { Ok(c.iter().map(|c| template(c, vars).map(|c| word(&c))).collect::<Result<Vec<_>>>()?.join(" ")) };
     let _ = write!(
         o,
@@ -218,10 +245,14 @@ fn root_unit(mut o: String, svc: &Service, place: &Place, vars: &BTreeMap<String
     if svc.memory_mb > 0 {
         let _ = writeln!(o, "MemoryMax={}M", svc.memory_mb);
     }
+    if let Some(t) = tweak {
+        limits(&mut o, t);
+    }
     if !svc.stop.is_empty() {
         let _ = writeln!(o, "ExecStop={}", line(&svc.stop)?);
     }
-    let env = svc.env.iter().map(|(k, v)| Ok((k.clone(), template(v, vars)?))).collect::<Result<BTreeMap<_, _>>>()?;
+    let mut env = svc.env.iter().map(|(k, v)| Ok((k.clone(), template(v, vars)?))).collect::<Result<BTreeMap<_, _>>>()?;
+    env.extend(tweak.map(|t| t.env.clone()).unwrap_or_default());
     Ok(Rendered { unit: o, env: env_file(&env), prepare: None })
 }
 
@@ -278,12 +309,21 @@ mod tests {
                 v.insert(format!("bcrypt.{s}"), "s3cret".into());
             }
             for s in &app.service {
-                let r = render(&app, s, &place(), &v, &BTreeMap::new()).unwrap_or_else(|e| panic!("{}: {e:#}", app.id));
+                let r = render(&app, s, &place(), &v, &BTreeMap::new(), None).unwrap_or_else(|e| panic!("{}: {e:#}", app.id));
                 assert_eq!(r.unit.contains("NoNewPrivileges=yes"), !s.root);
                 assert!(!s.root || app.id == "homeassistant", "{} may not run as root", app.id);
                 assert!(!r.unit.contains("s3cret"), "{}: a secret would be readable in the unit file", app.id);
             }
         }
+    }
+    #[test]
+    fn the_owners_limits_come_after_those_of_the_app() {
+        let app = App::load_all(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../applications")).unwrap().into_iter().find(|a| a.id == "llama").unwrap();
+        let t = Tweak { memory_mb: 1000, cpu_percent: 150, cores: "0,2".into(), env: [("MODEL".to_owned(), "mine".to_owned())].into(), ..Default::default() };
+        let v = vars(&app, &Installed::default(), &place(), &BTreeMap::new());
+        let r = render(&app, &app.service[0], &place(), &v, &BTreeMap::new(), Some(&t)).unwrap();
+        assert!(r.unit.rfind("MemoryMax=1000M") > r.unit.find("MemoryMax=4096M"));
+        assert!(r.unit.contains("CPUQuota=150%\n") && r.unit.contains("CPUAffinity=0 2\n") && r.env.contains("MODEL=\"mine\""));
     }
     #[test]
     fn values_cannot_add_directives() {

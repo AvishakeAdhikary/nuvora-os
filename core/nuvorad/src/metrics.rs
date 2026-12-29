@@ -35,6 +35,9 @@ impl Default for Metrics {
     }
 }
 impl Metrics {
+    pub fn latest_cpu(&self) -> Option<f32> {
+        self.recent.lock().unwrap().back().map(|p| p.cpu)
+    }
     pub fn history(&self, day: bool) -> Vec<Point> {
         (if day { &self.day } else { &self.recent }).lock().unwrap().iter().copied().collect()
     }

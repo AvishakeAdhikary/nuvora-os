@@ -6,15 +6,17 @@ import { get, post, act } from "./lib/api.js";
 import { state, admin, connect, disconnect, refresh } from "./lib/store.js";
 import { pages } from "./router.js";
 import { loadUi } from "./lib/ui.js";
+import { bootDone, bootSay } from "./lib/boot.js";
 import SignIn from "./pages/SignIn.vue";
 import Ask from "./ui/Ask.vue";
 const route = useRoute(), router = useRouter();
-const failed = ref(""), menu = ref(false), palette = ref(), q = ref(""), pick = ref(0), jobsOpen = ref(false);
+const menu = ref(false), palette = ref(), q = ref(""), pick = ref(0), jobsOpen = ref(false);
 
 async function start() {
-  try { state.me = await get("me"); failed.value = ""; } catch (e) { failed.value = e.message; setTimeout(start, 3000); }
+  try { state.me = await get("me"); bootDone(); } catch (e) { bootSay(e.message); setTimeout(start, 3000); }
 }
 onMounted(start);
+setTimeout(() => state.me || bootSay("Connecting…"), 2500);
 watch(() => state.me?.user, (u) => { if (u) { connect(); refresh(); loadUi(); } else disconnect(); });
 const nav = computed(() => pages.filter((p) => admin.value || p.view));
 watch(route, () => { menu.value = false; nextTick(() => document.querySelector("h1")?.focus?.()); });
@@ -39,14 +41,14 @@ const running = computed(() => state.jobs.filter((j) => j.state === "running"));
 async function leave() { await act(() => post("logout")); state.me = { ...state.me, user: null }; }
 </script>
 <template>
-  <p v-if="!state.me" class="wait" role="status">{{ failed || "Connecting…" }}</p>
+  <span v-if="!state.me" hidden />
   <RouterView v-else-if="route.meta.open" />
   <SignIn v-else-if="!state.me.user" @done="start" />
   <template v-else>
     <a class="skip" href="#main">Skip to content</a>
     <header class="bar">
       <button class="btn ghost icon menu" :aria-expanded="menu" aria-label="Menu" @click="menu = !menu"><X v-if="menu" /><Menu v-else /></button>
-      <RouterLink to="/" class="logo"><b>~/</b>{{ state.me.hostname || "nuvora" }}<i aria-hidden="true" /></RouterLink>
+      <RouterLink to="/" class="logo"><Mark />{{ state.me.hostname || "nuvora" }}<i aria-hidden="true" /></RouterLink>
       <span v-if="!state.online" class="pill warn" role="status">Reconnecting</span>
       <button v-if="running.length" class="btn ghost end" :aria-expanded="jobsOpen" @click="jobsOpen = !jobsOpen"><Loader class="spin" /><span class="hide-s">{{ running.length === 1 ? running[0].title : `${running.length} jobs` }}</span></button>
       <button class="btn ghost" :class="{ end: !running.length }" aria-label="Find a page" @click="open"><Search /><kbd class="hide-s dim">Ctrl K</kbd></button>
@@ -76,10 +78,9 @@ async function leave() { await act(() => post("logout")); state.me = { ...state.
   <div class="toasts" role="status" aria-live="polite"><div v-for="t in state.toasts" :key="t.id" class="panel" :class="t.kind"><span class="pill" :class="t.kind">{{ t.kind === "bad" ? "Problem" : "Done" }}</span> <span class="break clamp">{{ t.text }}</span></div></div>
 </template>
 <style scoped>
-.wait { display: grid; place-items: center; min-height: 100dvh; padding: 2rem; color: var(--muted-foreground); text-align: center; }
 .skip { position: fixed; inset-inline-start: 1rem; top: -4rem; z-index: 50; background: var(--popover); padding: 0.7rem 1rem; border-radius: 9px; } .skip:focus { top: 0.6rem; }
 .bar { position: fixed; inset: 0 0 auto; z-index: 20; height: 3.5rem; display: flex; align-items: center; gap: 0.35rem; padding: 0 0.9rem; background: color-mix(in oklch, var(--background), transparent 18%); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
-.logo { font: 600 0.98rem/1 var(--mono); text-decoration: none; padding: 0.8rem 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .logo b { color: var(--signal); }
+.logo svg { height: 1.5rem; vertical-align: -0.42rem; margin-inline-end: 0.5rem; } .logo { font: 600 0.98rem/1 var(--mono); text-decoration: none; padding: 0.8rem 0.4rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; } .logo b { color: var(--signal); }
 .logo i { display: inline-block; width: 0.5em; height: 1.05em; margin-inline-start: 0.2em; vertical-align: -0.17em; background: var(--signal); animation: caret 1.06s steps(1) infinite; } @keyframes caret { 50% { opacity: 0; } }
 .spin { animation: spin 1.4s linear infinite; } @keyframes spin { to { transform: rotate(1turn); } }
 .jobs { position: fixed; inset-inline-end: 0.9rem; top: 4rem; z-index: 20; width: min(24rem, calc(100vw - 1.8rem)); display: grid; gap: 1rem; background: var(--popover); }

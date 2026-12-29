@@ -1,6 +1,6 @@
 //! Requests the API service may send to the root helper. This list is the whole interface:
 //! the helper has no way to run a command supplied by a client.
-use crate::manifest::Installed;
+use crate::manifest::{Installed, Tweak};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -126,7 +126,40 @@ pub struct Tuning {
     /// Keep the log in memory only: less writing to the card, and nothing left after a restart.
     #[serde(default)]
     pub log_in_memory: bool,
+    /// Limits in MHz. 0 leaves the value of the kernel.
+    #[serde(default)]
+    pub cpu_min_mhz: u32,
+    #[serde(default)]
+    pub cpu_max_mhz: u32,
+    #[serde(default)]
+    pub gpu_governor: String,
+    #[serde(default)]
+    pub gpu_max_mhz: u32,
+    #[serde(default)]
+    pub npu_governor: String,
+    #[serde(default)]
+    pub npu_max_mhz: u32,
+    /// Kernel values, by the names in `KERNEL`.
+    #[serde(default)]
+    pub kernel: BTreeMap<String, i64>,
 }
+/// Kernel values the owner can change: name, smallest and largest value.
+pub const KERNEL: [(&str, i64, i64); 14] = [
+    ("vm.swappiness", 0, 200),
+    ("vm.page-cluster", 0, 5),
+    ("vm.vfs_cache_pressure", 1, 1000),
+    ("vm.dirty_ratio", 1, 90),
+    ("vm.dirty_background_ratio", 1, 80),
+    ("vm.dirty_expire_centisecs", 100, 60_000),
+    ("vm.dirty_writeback_centisecs", 100, 60_000),
+    ("vm.min_free_kbytes", 4096, 262_144),
+    ("net.core.somaxconn", 128, 65_535),
+    ("net.core.rmem_max", 65_536, 67_108_864),
+    ("net.core.wmem_max", 65_536, 67_108_864),
+    ("net.ipv4.tcp_fastopen", 0, 3),
+    ("net.ipv4.tcp_keepalive_time", 60, 86_400),
+    ("fs.inotify.max_user_watches", 8192, 4_194_304),
+];
 
 /// What the owner can do with sound. Outputs and microphones are named as in `AudioStatus`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -197,7 +230,16 @@ pub enum Request {
     AppAction { id: String, action: Action },
     AppEnable { id: String, enabled: bool },
     AppSettings { id: String, settings: BTreeMap<String, String>, auto_update: Option<bool> },
+    /// Limits and extra environment of one service of an app.
+    AppTweak { id: String, service: String, tweak: Tweak },
     AppLogin { id: String },
+    /// Configuration files of an app. Confidential values are replaced by placeholders.
+    AppFiles { id: String },
+    AppFileRead { id: String, path: String },
+    /// `mark` comes from the read, so that a change by the app in between is noticed.
+    AppFileWrite { id: String, path: String, text: String, mark: String },
+    /// Which part of the chip each app says it uses.
+    Engines,
     /// Read-only copy of an app's SQLite database for the browser in the dashboard.
     AppDatabases { id: String },
     AppDatabaseQuery { id: String, path: String, sql: String },

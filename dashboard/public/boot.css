@@ -1,0 +1,16 @@
+/* The start animation: the logo draws itself while the dashboard loads. Shown before any script runs. */
+#boot { --ink: #f4f0f0; --red: #fb2c36; position: fixed; inset: 0; z-index: 90; display: grid; place-content: center; justify-items: center; gap: 1.6rem; padding: 2rem; background: #0a0707; color: #a89f9f; font: 400 0.95rem/1.5 system-ui, sans-serif; text-align: center; transition: opacity 0.35s ease, visibility 0.35s; }
+[data-theme="light"] #boot { --ink: #1c1414; --red: #d4131f; background: #faf8f8; color: #5f5555; }
+[data-theme="phosphor"] #boot { --ink: #d9ffe4; --red: #4be37c; background: #050b07; color: #8fb39b; }
+#boot.gone { opacity: 0; visibility: hidden; }
+#boot svg { width: clamp(6rem, 22vmin, 9.5rem); overflow: visible; }
+#boot .stem { fill: none; stroke: var(--ink); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1 1.2; animation: boot-draw 0.75s cubic-bezier(0.6, 0, 0.2, 1) both; }
+#boot .star { fill: var(--red); transform-origin: 50px 12px; animation: boot-star 0.5s cubic-bezier(0.2, 1.7, 0.4, 1) 0.62s both, boot-glow 2.2s ease-in-out 1.4s infinite; }
+#boot .ring { fill: none; stroke: var(--red); stroke-width: 1.5; transform-origin: 50px 12px; animation: boot-ring 0.8s ease-out 0.7s both; }
+#boot p { min-height: 1.5em; margin: 0; max-width: 30rem; }
+#boot noscript { display: block; }
+@keyframes boot-draw { from { stroke-dashoffset: 1.1; } to { stroke-dashoffset: 0; } }
+@keyframes boot-star { from { transform: scale(0) rotate(-120deg); } to { transform: none; } }
+@keyframes boot-glow { 50% { transform: scale(0.8); opacity: 0.75; } }
+@keyframes boot-ring { from { transform: scale(0.2); opacity: 0; } 12% { opacity: 0.9; } to { transform: scale(2.4); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #boot, #boot * { animation: none !important; transition: none; } #boot .ring { opacity: 0; } }

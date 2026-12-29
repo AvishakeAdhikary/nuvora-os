@@ -6,6 +6,7 @@ mod apps;
 mod auth;
 mod cluster;
 mod db;
+mod devices;
 mod files;
 mod jobs;
 mod llm;
@@ -119,6 +120,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(platform::routes())
         .merge(ai::routes())
         .merge(agent::routes())
+        .merge(devices::routes())
         .merge(routines::routes())
         .merge(share::routes())
         .merge(sound::routes())

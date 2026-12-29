@@ -3,3 +3,4 @@
 *.woff2 binary
 *.dtbo binary
 *.rknn binary
+*.cmd text eol=crlf

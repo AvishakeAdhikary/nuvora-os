@@ -213,6 +213,8 @@ async fn settings(State(app): S) -> R {
         "hostname": hw::read("/etc/hostname"),
         "timezone": std::fs::read_to_string(common::state_dir().join("system/timezone")).unwrap_or_else(|_| "UTC".into()).trim(),
         "timezones": zones, "tuning": t, "governors": hw::cpu().governors, "governor": hw::cpu().governor,
+        "tunable": { "cpu": hw::cpu(), "gpu": hw::gpu(), "npu": hw::npu(),
+            "kernel": common::proto::KERNEL.iter().map(|(n, lo, hi)| json!({ "name": n, "min": lo, "max": hi, "now": hw::read(&format!("/proc/sys/{}", n.replace('.', "/"))).and_then(|v| v.parse::<i64>().ok()) })).collect::<Vec<_>>() },
         "ssh_keys": helper(Request::SshKeys { keys: None }).await.unwrap_or(Value::Null),
         "notify": { "kind": notify["kind"], "url_set": notify["url"].as_str().is_some_and(|u| !u.is_empty()) },
         "locale": app.db.get::<Option<String>>("locale"),

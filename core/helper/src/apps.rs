@@ -87,7 +87,7 @@ fn secrets(app: &App) -> Result<BTreeMap<String, String>> {
 /// Write the units, environment files and prepare scripts for an installed app.
 pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     if app.method == Method::System {
-        return Ok(());
+        return write_dropins(app, inst);
     }
     let p = place(app, &inst.version);
     let uid = app.uid.context("no uid")?;
@@ -96,7 +96,7 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
     util::chmod(&p.run, 0o750)?;
     let secrets = secrets(app)?;
     let mut open = inst.clone();
-    for v in open.settings.values_mut() {
+    for v in open.settings.values_mut().chain(open.tweaks.values_mut().flat_map(|t| t.env.values_mut())) {
         *v = common::seal::open(v)?;
     }
     let mut vars = unit::vars(app, &open, &p, &secrets);
@@ -123,7 +123,7 @@ pub fn write_units(app: &App, inst: &Installed) -> Result<()> {
             }
         }
         let image_env = if s.image.is_empty() { BTreeMap::new() } else { image_env(&p.release.join(&s.image)) };
-        let r = unit::render(app, s, &p, &vars, &image_env)?;
+        let r = unit::render(app, s, &p, &vars, &image_env, open.tweaks.get(&s.name))?;
         util::write(&p.run.join(format!("{}.env", s.name)), r.env, 0o600)?;
         if let Some(text) = r.prepare {
             let f = p.run.join(format!("{}.prepare", s.name));
@@ -711,6 +711,67 @@ pub fn settings(id: &str, s: BTreeMap<String, String>, auto: Option<bool>) -> Re
             if id == "voice" {
                 crate::home::link_later();
             }
+        }
+    }
+    Ok(())
+}
+/// Check the owner's limits against what this board and systemd accept.
+fn check_tweak(t: &common::manifest::Tweak) -> Result<()> {
+    let within = |v: u32, lo: u32, hi: u32| v == 0 || (lo..=hi).contains(&v);
+    if !within(t.memory_mb, 32, 32_768) || !within(t.cpu_percent, 5, 1600) || !within(t.cpu_weight, 1, 10_000) || !within(t.io_weight, 1, 10_000) || !(-10..=19).contains(&t.nice) {
+        bail!("A number is outside its limits.");
+    }
+    let count = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let core = |c: &str| c.parse::<usize>().is_ok_and(|c| c < count);
+    if !t.cores.is_empty() && !t.cores.split(',').all(|p| p.split_once('-').map_or_else(|| core(p), |(a, b)| core(a) && core(b))) {
+        bail!("Give processor cores as 0-1 or 0,2. This board has the cores 0 to {}.", count - 1);
+    }
+    for (k, v) in &t.env {
+        let name = !k.is_empty() && !k.starts_with(|c: char| c.is_ascii_digit()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        // These would load foreign code into programs that run as another user.
+        if !name || k.starts_with("LD_") || v.contains(['\n', '\r', '\0']) || v.len() > 4096 {
+            bail!("{k} cannot be used as a variable.");
+        }
+    }
+    Ok(())
+}
+pub fn tweak(id: &str, service: &str, mut t: common::manifest::Tweak) -> Result<()> {
+    let (app, mut inst) = get(id)?;
+    let known = if app.method == Method::System { app.units.iter().any(|u| u == service) } else { app.service.iter().any(|s| s.name == service) };
+    if !known {
+        bail!("{} has no service {service}", app.name);
+    }
+    check_tweak(&t)?;
+    let old = inst.tweaks.get(service).cloned().unwrap_or_default();
+    for (k, v) in t.env.iter_mut().filter(|(k, _)| crate::config::confidential(k)) {
+        // The dashboard never got the stored value, so an empty one means: keep it.
+        *v = if v.is_empty() { old.env.get(k).cloned().unwrap_or_default() } else { common::seal::seal(v)? };
+    }
+    if t == Default::default() { inst.tweaks.remove(service) } else { inst.tweaks.insert(service.into(), t) };
+    save(id, &inst)?;
+    write_units(&app, &inst)?;
+    util::run("systemctl", &["daemon-reload"])?;
+    if is_active(&app) {
+        stop(&app)?;
+        start(&app)?;
+    }
+    Ok(())
+}
+/// Apps from Debian packages bring their own units. Limits are added to them.
+fn write_dropins(app: &App, inst: &Installed) -> Result<()> {
+    for u in &app.units {
+        let f = Path::new(UNITS).join(format!("{u}.d/nuvora-limits.conf"));
+        match inst.tweaks.get(u) {
+            Some(t) => {
+                let mut o = "[Service]\n".to_owned();
+                unit::limits(&mut o, t);
+                for (k, v) in &t.env {
+                    o += &format!("Environment={}\n", unit::word(&format!("{k}={}", common::seal::open(v)?)));
+                }
+                util::write(&f, o, 0o600)?;
+            }
+            None if f.exists() => std::fs::remove_file(f)?,
+            None => {}
         }
     }
     Ok(())
