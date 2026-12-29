@@ -66,7 +66,7 @@ def archive(url):
 
 
 def to_amd64(url):
-    if "filez.com" in url:
+    if "filez.com" in url or "rknn-toolkit2" in url:  # no x86-64 form; never loaded there
         return url
     if "huggingface.co/" in url:
         return url

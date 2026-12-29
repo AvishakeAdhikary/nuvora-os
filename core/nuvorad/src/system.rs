@@ -58,7 +58,7 @@ async fn hardware(State(app): S) -> R {
     Ok(Json(json!({
         "board": hw::board(), "kernel": hw::kernel(), "cpu": hw::cpu(), "memory": hw::memory(),
         "gpu": { "engine": hw::gpu(), "nodes": hw::list("/dev/dri") },
-        "npu": { "engine": hw::npu(), "driver": probe["npu_driver"], "load": probe["npu_load"], "runtime": lib("/usr/lib/librknnrt.so") },
+        "npu": { "engine": hw::npu(), "driver": probe["npu_driver"], "load": probe["npu_load"], "runtime": hw::npu_runtime().is_some() },
         "video": { "blocks": hw::video_blocks(), "mpp": lib("/dev/mpp_service"), "rga": lib("/dev/rga"), "sessions": probe["video_sessions"], "rga_load": probe["rga_load"] },
         "temperatures": hw::temperatures(), "interfaces": hw::interfaces(),
         // Results of `nuvora-diag`, written by the owner's last test run. Absent until a test has run.

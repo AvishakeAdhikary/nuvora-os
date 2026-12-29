@@ -33,7 +33,7 @@ NuvoraOS starts with Panfrost, as the vendor image does. A headless server has l
 
 The driver is compiled in, but the device tree node, its memory unit and its bus node are all `disabled`. `rk3568-npu-enable.dtbo` turns on all three and reserves 128 MB. Its metadata lists `radxa,zero3` as supported. The runtime in the stock image is `librknnrt` 2.3.0; upstream is at 2.5.0. A model must be converted with a toolkit version that the runtime accepts, so the two are pinned together.
 
-The RKNN runtime is proprietary (RKNN SDK License). Check its terms before publishing an image.
+The RKNN runtime is proprietary (RKNN SDK License). Its terms do not clearly allow passing the file on, so it is not in the image: the apps that use it download it from Rockchip.
 
 Marketing figure: about 1 TOPS INT8. What counts is the measured speed of a real model, which M3 reports next to the CPU.
 

@@ -228,6 +228,16 @@ pub fn gpu() -> Engine {
 pub fn npu() -> Engine {
     engine("npu", "fde40000.npu")
 }
+/// Rockchip's NPU library. It is not part of the image: the apps that use the NPU bring it along.
+pub fn npu_runtime() -> Option<String> {
+    for (app, inside) in [("npu-vision", "librknnrt.so"), ("voice", "sherpa/lib/librknnrt.so")] {
+        let versions = fs::read_dir(crate::apps_dir().join(app).join("releases")).into_iter().flatten().flatten();
+        if let Some(f) = versions.map(|v| v.path().join(inside)).filter(|f| f.is_file()).max() {
+            return Some(f.to_string_lossy().into_owned());
+        }
+    }
+    None
+}
 /// Rockchip video blocks and whether a driver is bound to each.
 pub fn video_blocks() -> Vec<(String, bool)> {
     let known = [

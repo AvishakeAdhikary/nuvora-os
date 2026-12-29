@@ -5,18 +5,23 @@ summary = "Finds people, animals, vehicles and 76 other kinds of object in pictu
 method = "archive"
 licence = "GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary"
 website = "https://github.com/airockchip/rknn_model_zoo"
-version = "2"
+version = "3"
 uid = 2141
 port = 8990
 local = true
 health = "/health"
 groups = ["video", "render"]
 ram_mb = [90, 300]
-disk_mb = 13
+disk_mb = 21
 [[archive]]
 url = "https://ftrg.zbox.filez.com/v2/delivery/data/95f00b0fc900458ba134f8b180b3f7a1/examples/yolov8/yolov8n.onnx"
 sha256 = "0c8716701f471067932b797eeb67c8e5db47c693c2557c881d7679ec12e21bc5"
 file = "yolov8n.onnx"
+# Rockchip's NPU runtime. Its licence does not clearly allow passing it on, so every server fetches it from Rockchip itself.
+[[archive]]
+url = "https://raw.githubusercontent.com/airockchip/rknn-toolkit2/v2.3.0/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so"
+sha256 = "73993ed4b440460825f21611731564503cc1d5a0c123746477da6cd574f34885"
+file = "librknnrt.so"
 [[service]]
 name = "server"
 command = ["/usr/bin/nuvora-diag", "serve", "--port", "8990", "--cpu-model", "{{release}}/yolov8n.onnx"]

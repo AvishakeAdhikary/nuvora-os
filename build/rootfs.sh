@@ -28,7 +28,7 @@ mmdebstrap --mode=root --variant=minbase --architectures=arm64 --include="$inclu
 
 log "installing vendor packages"
 mkdir "$R/tmp/v"
-for p in linux-image librga2 librockchip-mpp1 librockchip-vpu0 rockchip-mpp-demos rockchip-udev radxa-udev rknpu2; do
+for p in linux-image librga2 librockchip-mpp1 librockchip-vpu0 rockchip-mpp-demos rockchip-udev radxa-udev; do
   cp "$CACHE/vendor/$p.deb" "$R/tmp/v/"
 done
 # Only the compiled detection model is wanted, not the demo programs the package depends on.
@@ -68,8 +68,6 @@ systemd-sysusers
 # Accounts have no password at all. SSH accepts keys only.
 usermod -aG video,render,systemd-journal admin
 passwd -l root >/dev/null
-# rknn_server is a debugging bridge for a PC; on-device inference does not use it.
-systemctl disable rknpu2.service >/dev/null 2>&1 || true
 systemctl preset-all >/dev/null 2>&1
 # Ping works without rights (sysctl ping_group_range). With a file capability it could not start in a sandbox.
 setcap -r /bin/ping

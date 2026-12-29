@@ -69,10 +69,11 @@ for d, _, names in os.walk(sys.argv[1]):
 PY
 )
 if [ -z "$foreign" ]; then ok "every ELF file is AArch64"; else bad "non-AArch64 ELF files: $foreign"; fi
-for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/lib/nuvora/nuvora-voice usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/librknnrt.so usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
+for f in usr/sbin/nuvora-rescue usr/lib/nuvora/nuvorad usr/lib/nuvora/nuvora-helper usr/lib/nuvora/nuvora-voice usr/bin/nuvora-diag usr/share/nuvora/dashboard/index.html usr/lib/aarch64-linux-gnu/librockchip_mpp.so.1; do check "has /$f" test -e "$R/$f"; done
+check "Rockchip's closed NPU runtime is not in the image" bash -c "! find '$R' -xdev -iname '*rknn*.so*' -o -xdev -name 'rknn_server*' | grep -q ."
 w=$R/etc/systemd/system
 for u in basic.target.wants/nuvora-boot-setup.service multi-user.target.wants/nuvora-helper.service sockets.target.wants/nuvorad.socket multi-user.target.wants/nuvora-boot-ok.service multi-user.target.wants/ssh.service; do check "enabled: ${u#*/}" test -L "$w/$u"; done
-for u in smbd nmbd nfs-server mosquitto rknpu2; do check "$u is off by default" bash -c "! find '$w' -path '*wants/$u.service' | grep -q ."; done
+for u in smbd nmbd nfs-server mosquitto; do check "$u is off by default" bash -c "! find '$w' -path '*wants/$u.service' | grep -q ."; done
 mdir -i "$T/config" -b :: > "$T/fat"; check "FAT partition has the settings files" bash -c "grep -qi nuvora.txt '$T/fat' && grep -qi authorized_keys.txt '$T/fat'"
 used=$(dumpe2fs -h "$T/root" 2>/dev/null | awk -F: '/^Block count/{b=$2}/^Free blocks/{f=$2}/^Block size/{s=$2}END{printf "%d", (b-f)*s/1048576}')
 echo "INFO  root slot uses $used of $ROOT_MIB MiB"

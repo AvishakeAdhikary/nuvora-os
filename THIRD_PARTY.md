@@ -8,13 +8,13 @@ These parts are **not open source**. This repository contains none of them, only
 
 | Part | Where | Terms |
 |---|---|---|
-| RKNN runtime (`librknnrt.so`) | In the image | Rockchip RKNN SDK licence |
-| First bootloader stage and trusted firmware | In the image | Rockchip binaries, shipped by Radxa in every image for this board |
+| RKNN runtime (`librknnrt.so`) | Not in the image. The apps Object detection and Voice assistant download it from Rockchip | [RKNN SDK licence](https://github.com/airockchip/rknn-toolkit2/blob/master/LICENSE). It does not clearly allow passing the file on, so do not add it to an image |
+| First bootloader stage and trusted firmware | In the image | Rockchip binaries. [Their licence](https://github.com/rockchip-linux/rkbin/blob/master/LICENSE) allows copying and distributing them |
 | YOLOv8 model weights | In the image | AGPL-3.0, from Ultralytics through Rockchip's model zoo |
 
 ## In the image from Radxa and Rockchip
 
-Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`.
+Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`. Radxa deletes older packages from its server, so the ones under open licences are kept in the release [build-files](https://github.com/AvishakeAdhikary/nuvora-os/releases/tag/build-files) of this repository.
 
 | Package | Version | Licence |
 |---|---|---|
@@ -28,7 +28,6 @@ Pinned by SHA-256 in `board/radxa-zero-3e/vendor.lock`.
 | rockchip-mpp-demos | 1.5.0-1 | Apache-2.0 |
 | rockchip-udev | 0.4.2-5 | GPL-2.0 |
 | radxa-udev | 0.1.4 | GPL-3.0 |
-| rknpu2 | 2.3.0-1 | RKNN-SDK-proprietary |
 | rknn-model-zoo | 1.6.0-1 | GPL-3.0+AGPL-3.0-weights |
 
 All other system packages are Debian 12. Their licences are in `/usr/share/doc/*/copyright` on the server, and `packages.txt` beside each image lists the exact versions.
@@ -69,7 +68,7 @@ Nothing here is in the image, except apps marked "in the image".
 | n8n | 3.4.5 | Sustainable Use License (not open source) | n8n.io |
 | NFS server | debian12 | GPL-2.0 | linux-nfs.org (in the image) |
 | Node-RED | 5.0.10 | Apache-2.0 | nodered.org |
-| Object detection | 2 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
+| Object detection | 3 | GPL-3.0; YOLOv8 model AGPL-3.0; RKNN runtime proprietary | github.com/airockchip/rknn_model_zoo (in the image) |
 | opencode | 2.6.7 | MIT | opencode.ai |
 | OpenTubeX Sync | 2026.12 | AGPL-3.0 | github.com/opentubex/sync-server |
 | Prowlarr | 3.2.1.5871 | GPL-3.0 | prowlarr.com |
@@ -83,5 +82,5 @@ Nothing here is in the image, except apps marked "in the image".
 | Syncthing | debian12 | MPL-2.0 | syncthing.net (in the image) |
 | Tailscale | 1.106.6 | BSD-3-Clause | tailscale.com |
 | Vaultwarden | 1.38.0 | AGPL-3.0 | github.com/dani-garcia/vaultwarden |
-| Voice assistant | 2 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); SenseVoice model: FunASR model licence, not open source; Hindi and Bengali recognition: AI4Bharat IndicConformer, MIT; Hindi voices CC BY-NC-SA 4.0, not for commercial use; Bengali voices CC BY-SA 4.0; RKNN runtime proprietary | huggingface.co/ai4bharat, github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
+| Voice assistant | 3 | Apache-2.0 and GPL-3.0 (Piper voices, sherpa-onnx); SenseVoice model: FunASR model licence, not open source; Hindi and Bengali recognition: AI4Bharat IndicConformer, MIT; Hindi voices CC BY-NC-SA 4.0, not for commercial use; Bengali voices CC BY-SA 4.0; RKNN runtime proprietary | huggingface.co/ai4bharat, github.com/k2-fsa/sherpa-onnx, github.com/OHF-Voice/linux-voice-assistant |
 | YTPTube | 2026.12 | MIT | github.com/arabcoders/ytptube |

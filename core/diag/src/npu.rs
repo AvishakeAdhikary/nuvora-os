@@ -77,7 +77,8 @@ fn text(b: &[u8]) -> String {
 }
 impl Npu {
     pub fn open(model: &str) -> Result<Npu> {
-        let lib = Lib::open(&["librknnrt.so", "/usr/lib/librknnrt.so"]).context("the NPU runtime is not installed")?;
+        let lib = common::hw::npu_runtime().context("the NPU runtime comes with the apps Object detection and Voice assistant: install one of them first")?;
+        let lib = Lib::open(&[&lib]).context("cannot load the NPU runtime")?;
         let mut data = std::fs::read(model).with_context(|| format!("cannot read {model}"))?;
         unsafe {
             let init: InitFn = lib.get("rknn_init")?;

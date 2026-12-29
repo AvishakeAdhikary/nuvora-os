@@ -1,0 +1,30 @@
+# Keeps our own copy of the board packages that Radxa serves only for a while. Start it by hand after
+# adding such a package to vendor.lock. It takes the files from the build cache or from their address,
+# checks every SHA-256, and adds them to the release `build-files`, which no server takes for an update.
+name: vendor
+on: workflow_dispatch
+permissions: { contents: write }
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            cache
+            .cargo-cache
+            core/target
+          key: build-none
+          restore-keys: build-
+      - run: bash build/fetch.sh
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir up
+          awk '$5 ~ /radxa-repo|download\/build-files/ { n = split($5, p, "/"); print $1, p[n] }' board/radxa-zero-3e/vendor.lock |
+            while read -r name file; do cp "cache/vendor/$name.deb" "up/$file"; done
+          ls -l up
+          gh release view build-files >/dev/null 2>&1 || gh release create build-files --prerelease --title "Build files" \
+            --notes "Radxa and Rockchip packages under open licences that the image is built from. Not a NuvoraOS version."
+          gh release upload build-files up/* --clobber

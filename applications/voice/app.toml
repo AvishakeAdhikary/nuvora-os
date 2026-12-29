@@ -5,7 +5,7 @@ summary = "Turns this machine into a smart speaker for Home Assistant. Your spee
 method = "archive"
 licence = "Apache-2.0 and GPL-3.0; SenseVoice model under the FunASR model licence; Hindi and Bengali models MIT; Hindi voices CC BY-NC-SA 4.0 (not for commercial use); Bengali voices CC BY-SA 4.0; RKNN runtime proprietary"
 website = "https://github.com/OHF-Voice/linux-voice-assistant"
-version = "2"
+version = "3"
 uid = 2156
 port = 10300
 local = true
@@ -39,6 +39,12 @@ url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-on
 sha256 = "6fa85c2615feb5d3e501cbeee00f6f321720164ea50239683e7c37a3baea8353"
 dest = "sherpa"
 strip = 1
+# Rockchip's NPU runtime. Its licence does not clearly allow passing it on, so every server fetches it from Rockchip itself.
+[[archive]]
+url = "https://raw.githubusercontent.com/airockchip/rknn-toolkit2/v2.3.0/rknpu2/runtime/Linux/librknn_api/aarch64/librknnrt.so"
+sha256 = "73993ed4b440460825f21611731564503cc1d5a0c123746477da6cd574f34885"
+dest = "sherpa/lib"
+file = "librknnrt.so"
 [[archive]]
 url = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models-rknn/sherpa-onnx-rk3566-10-seconds-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
 sha256 = "9cc439d46e63cce9a3d495f120df7f9baf3d5b54a22c726b21809e435e59fdc8"

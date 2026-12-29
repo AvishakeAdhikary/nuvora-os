@@ -36,7 +36,7 @@ sudo tests/image/verify.sh
 ## Why two builds match
 
 - Debian packages come from `snapshot.debian.org` at the date in `board/radxa-zero-3e/board.env`.
-- Radxa and Rockchip files are pinned by SHA-256 in `vendor.lock`. Apps and languages are pinned by digest in `applications/`.
+- Radxa and Rockchip files are pinned by SHA-256 in `vendor.lock`. Radxa deletes older packages, so copies are kept in the release `build-files`. After adding a package from Radxa's server to `vendor.lock`, start the workflow **vendor**, then change its address to that release. Apps and languages are pinned by digest in `applications/`.
 - File times, partition ids and file system ids are fixed.
 
 Run the workflow with **twice** to prove it: it builds two images from nothing and compares them.
