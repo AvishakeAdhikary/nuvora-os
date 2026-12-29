@@ -13,4 +13,6 @@ host=$(rustc -vV | sed -n 's/^host: //p')
 # The database is C and has to be watched as well.
 export CC=clang CFLAGS="-fsanitize=thread -g" RUSTFLAGS="-Zsanitizer=thread" CARGO_PROFILE_DEV_DEBUG=line-tables-only
 export TSAN_OPTIONS="halt_on_error=0 second_deadlock_stack=1 suppressions=$PWD/../tests/threads.supp"
-cargo "+$NIGHTLY" test -q -Zbuild-std --target "$host" -p common -p nuvora-helper -p nuvorad -p nuvora-voice -p nuvora-panel --bins --lib --no-fail-fast -- --test-threads=4
+# ThreadSanitizer keeps its notes at fixed addresses. On new ARM64 kernels programs are spread so widely over the
+# address space that they collide and crash at the start, so this runs without that spreading.
+setarch "$(uname -m)" -R cargo "+$NIGHTLY" test -q -Zbuild-std --target "$host" -p common -p nuvora-helper -p nuvorad -p nuvora-voice -p nuvora-panel --bins --lib --no-fail-fast -- --test-threads=4
