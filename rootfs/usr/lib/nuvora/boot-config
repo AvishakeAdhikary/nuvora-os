@@ -38,8 +38,9 @@ if [ -d "$D/grub" ]; then conf=$D/grub/grub.cfg; else conf=$D/extlinux/extlinux.
     # The initramfs counts the trial starts. A kernel that stops before that is counted here, by one x for each start.
     printf 'set timeout=1\nset default=%s\n' "$first"
     # When the kernel or its initramfs cannot be loaded, GRUB goes on with the other slot. Without this it waits at its menu.
+    # Here GRUB knows entries by number or title only, not by --id. The other slot is always the second entry.
     if [ "$first" = a ]; then other=b; else other=a; fi
-    [ ! -f "$D/$other/vmlinuz" ] || printf 'set fallback=%s\n' "$other"
+    [ ! -f "$D/$other/vmlinuz" ] || printf 'set fallback=1\n'
     [ -z "$trial" ] || printf 'load_env -f /grub/tried tried\nif [ "$tried" = xxxx ]; then set default=%s; else set tried="x$tried"; save_env -f /grub/tried tried; fi\n' "$good"
   else
     printf 'default %s\nmenu title NuvoraOS\nprompt 0\ntimeout 10\n' "$first"
