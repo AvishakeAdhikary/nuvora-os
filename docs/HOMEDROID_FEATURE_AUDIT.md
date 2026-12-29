@@ -114,13 +114,13 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 | YTPTube | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
 | opencode | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
 | BrightBean Studio | B | M6 | CI-TESTED | `all-apps.sh`: install, answer, backup, off and on, restart, remove |
-| Tokens for scripts | B | 0.4 | PC-TESTED | Rust tests: scopes, end date, never more than the owner, no access to accounts and tokens |
-| Protection against slow connections | B | 0.4 | PC-TESTED | `api.py slow`, Rust tests |
+| Tokens for scripts | B | 0.4 | CI-TESTED | Rust tests: scopes, end date, never more than the owner, no access to accounts and tokens |
+| Protection against slow connections | B | 0.4 | CI-TESTED | `api.py slow`, Rust tests |
 | Your own containers | C | 0.6 | Not started | Planned for 0.6 |
 | Dashboard sign-in in front of app pages | C | 0.5 | PC-TESTED | `api.py gate`: permission for each app, WebSocket connections, no session or made-up name reaches the app, closed without the dashboard |
 | Log of root steps | D | N/A | Not applicable |  |
-| Navidrome | B | 0.4 | PC-TESTED | `all-apps.sh`: install, sign in, backup, off and on |
-| HolyArrs | B | 0.4 | PC-TESTED | `all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off |
+| Navidrome | B | 0.4 | CI-TESTED | `all-apps.sh`: install, sign in, backup, off and on |
+| HolyArrs | B | 0.4 | CI-TESTED | `all-apps.sh`: install, sign in, backup, off and on, no contact with its maker when switched off |
 
 ## Details
 
@@ -1452,7 +1452,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** PC-TESTED
+- **NuvoraOS status:** CI-TESTED
 
 ### Protection against slow connections
 
@@ -1466,7 +1466,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** nuvorad
 - **Hardware needs:** None
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** PC-TESTED
+- **NuvoraOS status:** CI-TESTED
 
 ### Your own containers
 
@@ -1522,7 +1522,7 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 50-200 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** PC-TESTED
+- **NuvoraOS status:** CI-TESTED
 
 ### HolyArrs
 
@@ -1536,4 +1536,4 @@ Resource figures are HomeDroid's own estimates, not measurements on the ZERO 3E.
 - **Dependencies:** archive
 - **Hardware needs:** 95-300 MB RAM
 - **Class:** B (Reusable with modifications)
-- **NuvoraOS status:** PC-TESTED
+- **NuvoraOS status:** CI-TESTED
