@@ -22,6 +22,7 @@
 **Fixed**
 
 - **Network folders could not be opened.** In 0.3.0, Samba started, but a part it needs was missing, so every connection failed.
+- Sound comes back by itself after a crash of the sound server. Before, the machine stayed silent until a restart.
 - Going back to this version from a newer one no longer trips over apps that the newer one installed.
 
 **Good to know**

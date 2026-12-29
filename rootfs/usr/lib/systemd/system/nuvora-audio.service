@@ -1,6 +1,8 @@
 [Unit]
 Description=Sound server (PipeWire)
 PartOf=nuvora-audio.target
+# After a crash this one starts again by itself. The two that depend on it have to follow.
+Upholds=nuvora-audio-session.service nuvora-audio-pulse.service
 RequiresMountsFor=/data
 StartLimitIntervalSec=0
 
