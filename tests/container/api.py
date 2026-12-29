@@ -1380,10 +1380,10 @@ def hass_apps():
                 return round(time.time() - t0, 1) or 0.1
             time.sleep(1)
     ok("home assistant: sound goes through NuvoraOS", heard(), ha("audio info --raw-json")[:600])
-    for unit in ("nuvora-audio-pulse", "nuvora-audio"):
-        sh(f"systemctl restart {unit}; sleep 4")
+    for unit, how in (("nuvora-audio-pulse", "restart"), ("nuvora-audio", "restart"), ("nuvora-audio", "kill -s KILL")):
+        sh(f"systemctl {how} {unit}; sleep 4")
         t = heard()
-        ok(f"home assistant: sound comes back after a restart of {unit}", t, ha("audio info --raw-json")[:600])
+        ok(f"home assistant: sound comes back after a {'crash' if 'KILL' in how else how} of {unit}", t, ha("audio info --raw-json")[:600])
         print(f"INFO  home assistant: sound back {t} s after the check began")
     ha("apps uninstall core_mosquitto")
 
