@@ -50,7 +50,7 @@ const one = computed(() => marked.value.size === 1 && rows.value.find((e) => mar
 <template>
   <div class="page" @dragover.prevent="over = !!path" @dragleave="over = false" @drop.prevent="over = false; path && send($event.dataTransfer.files)">
     <h1>Files</h1><p v-if="error" class="note">{{ error }}</p>
-    <div v-if="!path" class="grid"><Panel v-for="r in data?.roots" :key="r.name" :title="r.label"><Meter v-if="r.space" label="Used" :value="r.space.total - r.space.available" :max="r.space.total" :text="`${bytes(r.space.available)} free`" /><button class="btn" style="margin-top: 1rem" @click="go(r.name)">Open</button></Panel></div>
+    <div v-if="!path" class="grid"><Panel v-for="r in data?.roots" :key="r.name" :title="r.label" :note="r.private ? 'Only you see these files, apart from the administrator of the server.' : ''"><Meter v-if="r.space" label="Used" :value="r.space.total - r.space.available" :max="r.space.total" :text="`${bytes(r.space.available)} free`" /><button class="btn" style="margin-top: 1rem" @click="go(r.name)">Open</button></Panel></div>
     <Panel v-else :class="{ over }">
       <div class="row bar"><button class="btn icon" aria-label="Up one folder" @click="go(up)"><ArrowUp /></button>
         <nav class="grow mono break" aria-label="Folder"><template v-for="(s, i) in path.split('/')" :key="i"><span v-if="i"> / </span><a href="#" @click.prevent="go(path.split('/').slice(0, i + 1).join('/'))">{{ s }}</a></template></nav>

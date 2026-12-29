@@ -21,6 +21,10 @@ async function save(close) {
   if (await act(() => (u.fresh ? post("accounts", b) : put("accounts/" + u.id, b)), u.fresh ? "Account added" : "Saved")) { close(); load(); }
 }
 async function drop(path, title, text) { if (await ask({ title, text, ok: "Remove" })) { await act(() => del(path), "Removed"); load(); } }
+async function leave(u) {
+  const files = await ask({ title: `Remove ${u.name}?`, text: "The account, its sessions and its tokens are gone at once. What happens to its private files?", choices: { mine: "Move them into my files", delete: "Delete them for good" }, ok: "Remove" });
+  if (files && (await act(() => del(`accounts/${u.id}?files=${files}`), "Removed"))) load();
+}
 function openGroup(g) {
   const r = g?.rights || { areas: {}, apps: {} };
   edit.value = reactive({ id: g?.id, name: g?.name || "", kind: g?.kind || "", second: !!g?.second, areas: Object.fromEntries(data.value.areas.map((a) => [a, r.areas[a] || 0])), apps: { ...r.apps }, add: "" });
@@ -38,7 +42,7 @@ const sum = (r) => (r.owner ? ["everything"] : [...data.value.areas.filter((a) =
     <Panel title="Accounts" note="What an account can do comes from its groups. With several groups, the highest permission counts."><template v-if="change" #actions><button class="btn primary" :disabled="!data" @click="open()">Add an account</button></template>
       <ul class="list"><li v-for="u in data?.users" :key="u.id"><div class="grow"><strong translate="no">{{ u.name }}</strong> <span v-if="u.name === state.me.user" class="small dim">you</span><p class="small dim"><template v-for="(g, i) in u.groups" :key="g">{{ i ? ", " : "" }}<span :translate="group(g)?.kind ? 'yes' : 'no'">{{ group(g)?.name }}</span></template><template v-if="!u.groups.length">no group, so nothing is allowed</template></p></div>
         <span v-if="u.second" class="pill plain">second step</span><span v-if="u.disabled" class="pill bad">switched off</span><span v-else-if="u.must_change" class="pill warn">chooses a new password</span>
-        <template v-if="change && u.yours"><button class="btn" @click="open(u)">Change</button><button v-if="u.name !== state.me.user" class="btn danger" @click="drop('accounts/' + u.id, `Remove ${u.name}?`, 'The account, its sessions and its tokens are gone at once.')">Remove</button></template></li></ul></Panel>
+        <template v-if="change && u.yours"><button class="btn" @click="open(u)">Change</button><button v-if="u.name !== state.me.user" class="btn danger" @click="leave(u)">Remove</button></template></li></ul></Panel>
     <Panel title="Groups" note="Owners can do everything. The other groups can be adjusted, and you can add your own."><template v-if="change" #actions><button class="btn" :disabled="!data" @click="openGroup()">Add a group</button></template>
       <ul class="list"><li v-for="g in data?.groups" :key="g.id"><div class="grow" style="min-width: 60%"><strong :translate="g.kind ? 'yes' : 'no'">{{ g.name }}</strong> <span v-if="g.second" class="pill plain">second step</span><p class="tags"><span v-for="x in sum(g.rights)" :key="x" class="pill plain">{{ x }}</span><span v-if="!sum(g.rights).length" class="small dim">only the overview</span></p></div>
         <template v-if="change && g.yours"><button class="btn" @click="openGroup(g)">Change</button><button v-if="!g.kind" class="btn danger" @click="drop('groups/' + g.id, `Remove ${g.name}?`, 'Its members lose what this group allowed.')">Remove</button></template></li></ul></Panel>

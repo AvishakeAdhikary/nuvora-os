@@ -11,6 +11,7 @@ mod media;
 mod net;
 mod owner;
 mod panel;
+mod people;
 mod remote;
 mod sites;
 mod sqlite;
@@ -49,6 +50,7 @@ fn subject(r: &Request) -> String {
         Audio { action: common::proto::AudioAction::Volume { .. } | common::proto::AudioAction::Delay { .. } } => "sound level".into(),
         Audio { .. } => "sound".into(),
         Diagnose => "hardware".into(),
+        People { .. } | PersonPassword { .. } | PersonFiles { .. } => "people".into(),
         Reboot | PowerOff => "power".into(),
         UpdateInstall { .. } | UpdateFetch | UpdateRollback | UpdateToken { .. } => "update".into(),
         _ => "system".into(),
@@ -88,6 +90,7 @@ fn main() -> Result<()> {
         ("drives", drives::at_start()),
         ("disk memory", swap::apply()),
         ("display", panel::apply().map(drop)),
+        ("people", people::apply().map(drop)),
         ("shares", storage::apply_shares(None)),
         ("apps", apps::apply_all()),
         ("deployments", deploy::apply_all()),
@@ -144,9 +147,24 @@ fn serve(c: UnixStream) -> Result<()> {
     r.read_line(&mut line)?;
     let req: Request = serde_json::from_str(&line)?;
     let mut out = c.try_clone()?;
-    if let Request::Terminal { cols, rows } = req {
-        out.write_all(format!("{}\n", serde_json::to_string(&Reply::Ok(Value::Null))?).as_bytes())?;
-        return term::run(r, out, cols, rows);
+    let mut accept = || out.write_all(format!("{}\n", serde_json::to_string(&Reply::Ok(Value::Null)).unwrap_or_default()).as_bytes());
+    match &req {
+        Request::Terminal { cols, rows, uid } => {
+            let shell = match uid {
+                None => term::admin(),
+                Some(u) => match people::shell(*u) {
+                    Ok(s) => s,
+                    Err(e) => return Ok(out.write_all(format!("{}\n", serde_json::to_string(&Reply::Err(format!("{e:#}")))?).as_bytes())?),
+                },
+            };
+            accept()?;
+            return term::run(shell, r, out, *cols, *rows);
+        }
+        Request::PersonZip { uid, dir, name } => {
+            accept()?;
+            return people::zip(*uid, dir, name, out);
+        }
+        _ => {}
     }
     let reply = match handle(req, &mut Progress(c)) {
         Ok(v) => Reply::Ok(v),
@@ -183,6 +201,9 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         NetworkKeep => return net::keep(),
         RequestLog { lines } => return sites::request_log(*lines),
         SshKeys { keys: None } => return system::ssh_keys(None),
+        SshCheck { keys } => return system::ssh_lines(keys).map(|_| Value::Null),
+        // A long copy holds nothing up.
+        PersonCopy { uid, from, to } => return people::copy(*uid, from, to).map(|()| Value::Null),
         _ => {}
     }
     let lock = CHANGES.lock().unwrap_or_else(|e| e.into_inner()).entry(subject(&req)).or_default().clone();
@@ -217,6 +238,9 @@ fn handle(req: Request, p: &mut Progress) -> Result<Value> {
         FirewallSet { firewall } => done(net::set_firewall(firewall)),
         HostSet { hostname, timezone } => done(system::set_host(hostname, timezone)),
         SshKeys { keys } => system::ssh_keys(keys),
+        People { people } => people::set(people),
+        PersonPassword { uid, password } => people::password(uid, &password),
+        PersonFiles { uid, to } => done(people::files(uid, to)),
         TuningSet { tuning } => done(system::set_tuning(tuning)),
         SitesSet { sites, email } => done(sites::set(sites, &email)),
         DashboardCert { cert, key } => done(sites::certificate(&cert, &key)),

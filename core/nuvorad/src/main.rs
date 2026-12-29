@@ -22,6 +22,7 @@ mod rights;
 mod routines;
 mod second;
 mod serve;
+mod people;
 mod share;
 mod sound;
 mod system;
@@ -52,6 +53,8 @@ pub struct App {
     pub agent: agent::Memory,
     pub tls: tls::Tls,
     pub steps: second::Steps,
+    /// Login names in the system, by number.
+    pub people: people::Logins,
     /// Counts up when anybody's rights change, so that live connections end and start again.
     pub access: tokio::sync::watch::Sender<u64>,
 }
@@ -163,6 +166,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(system::routes())
         .merge(apps::routes())
         .merge(files::routes())
+        .merge(people::routes())
         .merge(logs::routes())
         .merge(network::routes())
         .merge(nettools::routes())
@@ -204,6 +208,7 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
         agent: Default::default(),
         tls: Default::default(),
         steps: Default::default(),
+        people: Default::default(),
         access: Default::default(),
         http: reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(std::time::Duration::from_secs(10)).build()?,
     }))
@@ -241,6 +246,7 @@ async fn run() -> Result<()> {
     tokio::spawn(watch::run(app.clone()));
     tokio::spawn(system::share(app.clone()));
     tokio::spawn(agent::listen(app.clone()));
+    tokio::spawn(people::keep(app.clone()));
     tls::refresh(&app, db::now())?;
     tokio::spawn(tls::keep(app.clone()));
     let [plain, secure] = listeners()?.map(|l| l.set_nonblocking(true).and_then(|_| tokio::net::TcpListener::from_std(l)));

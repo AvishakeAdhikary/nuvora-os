@@ -53,6 +53,9 @@ impl Db {
             // Never add one to `sessions`: versions before 0.5 fill it by position, and could not
             // sign anybody in after a rollback.
             ("groups", "second", "INTEGER NOT NULL DEFAULT 0"),
+            // The number in the system, for private files. Never given to somebody else.
+            ("users", "uid", "INTEGER NOT NULL DEFAULT 0"),
+            ("users", "ssh", "TEXT NOT NULL DEFAULT ''"),
             ("users", "totp", "TEXT NOT NULL DEFAULT ''"),
             ("users", "totp_used", "INTEGER NOT NULL DEFAULT 0"),
             ("users", "backup", "TEXT NOT NULL DEFAULT ''"),

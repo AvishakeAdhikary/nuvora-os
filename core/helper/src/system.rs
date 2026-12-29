@@ -71,6 +71,13 @@ pub fn set_host(hostname: Option<String>, timezone: Option<String>) -> Result<()
 pub fn ssh_keys(keys: Option<Vec<String>>) -> Result<Value> {
     let f = common::state_dir().join("ssh/authorized_keys/admin");
     if let Some(keys) = keys {
+        util::write(&f, ssh_lines(&keys)?, 0o644)?;
+    }
+    let text = std::fs::read_to_string(&f).unwrap_or_default();
+    Ok(json!(text.lines().collect::<Vec<_>>()))
+}
+/// The content of a file with allowed keys.
+pub fn ssh_lines(keys: &[String]) -> Result<String> {
         let mut text = String::new();
         for k in keys.iter().map(|k| k.trim()).filter(|k| !k.is_empty()) {
             // The type has to come first, so a line cannot carry options such as command="…".
@@ -83,10 +90,7 @@ pub fn ssh_keys(keys: Option<Vec<String>>) -> Result<Value> {
             text.push_str(k);
             text.push('\n');
         }
-        util::write(&f, text, 0o644)?;
-    }
-    let text = std::fs::read_to_string(&f).unwrap_or_default();
-    Ok(json!(text.lines().collect::<Vec<_>>()))
+    Ok(text)
 }
 
 pub fn set_tuning(t: Tuning) -> Result<()> {

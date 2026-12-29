@@ -9,9 +9,10 @@
   api.py … deploy RUNTIME…     deploy a small app from a ZIP file, redeploy it by hook, go back after a bad build
   api.py … --shell CMD agent    the agent with stand-in models; advanced: devices, limits, kernel values, files
   api.py … --shell CMD machine  drives, remote drives, disk memory, small display
+  api.py … --shell CMD people   accounts in the system: private files, terminal, SSH, network drives
   api.py … --shell CMD app-update ID   update, failed update and rollback (CMD runs its argument as root there)
 Uses only the standard library, so it also runs against the board from any computer."""
-import argparse, hashlib, io, json, pathlib, shlex, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
+import argparse, hashlib, io, json, pathlib, shlex, socket, ssl, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 p = argparse.ArgumentParser()
 p.add_argument("--base", required=True)
@@ -43,9 +44,9 @@ if a.base.startswith("http://"):
     a.base, TLS = trust(a.base)
 failed = []
 
-def call(method, path, body=None, raw=None, timeout=60, token=None):
+def call(method, path, body=None, raw=None, timeout=60, token=None, session=None):
     data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
-    r = urllib.request.Request(a.base + path, data=data, method=method, headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {"Cookie": cookie})})
+    r = urllib.request.Request(a.base + path, data=data, method=method, headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {"Cookie": session or cookie})})
     try:
         with urllib.request.urlopen(r, timeout=timeout, context=TLS) as f:
             b, code, head = f.read(), f.status, f.headers
@@ -829,6 +830,141 @@ def machine():
         call("POST", "/api/settings", {"ssh_keys": old})
     ok("the text console and display programs are there", sh("ls /usr/lib/nuvora/nuvora-console /usr/lib/nuvora/nuvora-panel").count("nuvora-") == 2)
 
+def terminal(session, line, wait=8):
+    """Types one line into the dashboard terminal of a session and returns what came back. Speaks WebSocket itself."""
+    import base64, os, re, struct
+    code, b, _ = call("POST", "/api/terminal", {}, session=session)
+    if code != 200: return b.get("error", str(b))
+    host, port = urllib.parse.urlsplit(a.base).hostname, urllib.parse.urlsplit(a.base).port
+    c = TLS.wrap_socket(socket.create_connection((host, port), 10), server_hostname=host)
+    c.sendall((f"GET /api/terminal/socket?ticket={b['ticket']}&cols=200&rows=50 HTTP/1.1\r\nHost: {host}:{port}\r\nOrigin: {a.base}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n"
+               f"Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {base64.b64encode(os.urandom(16)).decode()}\r\nCookie: {session}\r\n\r\n").encode())
+    def send(kind, d):
+        mask = os.urandom(4)
+        c.sendall(bytes([0x80 | kind]) + (bytes([0x80 | len(d)]) if len(d) < 126 else bytes([0xfe]) + struct.pack(">H", len(d))) + mask + bytes(x ^ mask[i % 4] for i, x in enumerate(d)))
+    got, end, sent = b"", time.time() + wait, False
+    c.settimeout(1)
+    while time.time() < end:
+        try:
+            d = c.recv(65536)
+            if not d: break
+            got += d
+        except (TimeoutError, ssl.SSLError):
+            if not sent:
+                send(2, line.encode() + b"; echo do''ne\n"); sent = True
+        if b"done" in got: break
+    c.close()
+    return re.sub(rb"\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07", b"", got.split(b"\r\n\r\n", 1)[-1]).decode(errors="replace")
+
+def people():
+    """Accounts of the dashboard in the system: private files, terminal, SSH and network drives. Needs --shell."""
+    from urllib.parse import quote
+    for u in call("GET", "/api/accounts")[1]["users"]:
+        if u["name"] in ("Anna", "ben"): call("DELETE", f"/api/accounts/{u['id']}?files=delete")
+    groups = {g["name"]: g["id"] for g in call("GET", "/api/accounts")[1]["groups"]}
+    if "Shell" not in groups:
+        groups["Shell"] = call("POST", "/api/groups", {"name": "Shell", "rights": {"areas": {"terminal": 2, "files": 2}}})[1]["id"]
+    ids, who = {}, {}
+    for n, g in {"Anna": "Member", "ben": "Viewer"}.items():
+        ids[n] = call("POST", "/api/accounts", {"name": n, "password": f"password of {n}", "groups": [groups[g]]})[1]["id"]
+        who[n] = call("POST", "/api/login", {"name": n, "password": f"password of {n}"})[2]["Set-Cookie"].split(";")[0]
+    anna, ben = who["Anna"], who["ben"]
+    get = lambda p, s=None: call("GET", "/api/files" + p, session=s)
+    end = time.time() + 20
+    while time.time() < end and not call("GET", "/api/mine", session=anna)[1]["access"]["login"]: time.sleep(0.5)
+    m = call("GET", "/api/mine", session=anna)[1]["access"]
+    ok("people: an account in the system", m["login"] == "anna" and m["shell"] is False, m)
+    n = sh("id -u anna").strip(); own = f"/data/people/{n}/files"
+    ok("people: without a password or more rights", 3000 <= int(n or 0) <= 3999 and sh("getent shadow anna").split(":")[1][0] == "!" and "admin" not in sh("id anna") and "nologin" in sh("getent passwd anna"), sh("id anna; getent passwd anna"))
+    ok("private files: upload", call("PUT", "/api/files/content?path=mine/diary.txt", raw=b"dear diary", session=anna)[0] == 200)
+    ok("private files: read", get("/content?path=mine/diary.txt", anna)[1] == b"dear diary")
+    ok("private files: the owner of the server has others", get("/content?path=mine/diary.txt")[0] == 400 and "mine" in [r["name"] for r in get("")[1]["roots"]])
+    for bad in (f"mine/../../{n}/files/diary.txt", f"library/../people/{n}/files/diary.txt", f"drives/../../data/people/{n}/files/diary.txt"):
+        ok(f"private files: not by {bad.split('/')[0]}/..", get("/content?path=" + quote(bad))[0] == 400)
+    ok("private files: not without the permission", get("?path=mine", ben)[0] == 403)
+    ok("private files: nobody else in the system can look", sh(f"runuser -u ben -- cat {own}/diary.txt; runuser -u nuvora-audio -- ls {own}") == "")
+    ok("private files: their person can", sh(f"runuser -u anna -- sh -c 'cat {own}/diary.txt; echo and more >> {own}/diary.txt'") == "dear diary" and b"and more" in get("/content?path=mine/diary.txt", anna)[1])
+    # Links that point at files which only the service may read.
+    sh(f"runuser -u anna -- ln -s /data/nuvora/state/nuvora.db {own}/db; runuser -u anna -- ln -s /data/nuvora/state {own}/state")
+    ok("private files: a link does not open the database", all(get(p, anna)[0] >= 400 for p in ("/content?path=mine/db", "?path=mine/state", "/content?path=mine/state/nuvora.db")))
+    l = {e["name"]: e for e in get("?path=mine", anna)[1]["entries"]}
+    ok("private files: nor tell its size", l["db"]["size"] < 100 and l["state"]["dir"] is False, l)
+    change = lambda s=anna, **b: call("POST", "/api/files", b, session=s)
+    ok("private files: writing through a link is refused", call("PUT", "/api/files/content?path=mine/state/x", raw=b"x", session=anna)[0] == 400)
+    z = get("/zip?path=mine", anna)
+    ok("private files: ZIP holds the files and not what links point at", z[0] == 200 and sorted(i.filename for i in zipfile.ZipFile(io.BytesIO(z[1])).infolist() if i.filename.endswith(("diary.txt", ".db"))) == ["files/diary.txt"] and len(z[1]) < 5000, z[0])
+    ok("private files: a link can be deleted", change(op="delete", path="mine/state")[0] == 200 and change(op="delete", path="mine/db")[0] == 200 and "nuvora.db" in sh("ls /data/nuvora/state"))
+    ok("private files: copy to the library", change(op="copy", path="mine/diary.txt", to="library/from-anna.txt")[0] == 200)
+    ok("private files: there it is like any other", sh("runuser -u ben -- cat /data/media/from-anna.txt").startswith("dear diary") and sh("stat -c %G /data/media/from-anna.txt").strip() == "media", sh("ls -l /data/media; stat /data/media/from-anna.txt"))
+    ok("private files: and move back", change(op="move", path="library/from-anna.txt", to="mine/again.txt")[0] == 200 and sh("ls /data/media/from-anna.txt") == "" and sh(f"runuser -u ben -- cat {own}/again.txt") == "" and get("/content?path=mine/again.txt", anna)[1].startswith(b"dear"))
+    ok("private files: a folder made in the browser belongs to its person", change(op="mkdir", path="mine/trip")[0] == 200 and sh(f"runuser -u anna -- sh -c 'echo x > {own}/trip/a && echo fine'").strip() == "fine")
+    ok("private files: and what they make is seen in the browser", get("/content?path=mine/trip/a", anna)[1] == b"x\n" and change(op="delete", path="mine/trip", confirm="delete")[0] == 200)
+
+    # SSH: only the own files, then a command line, then nothing
+    sh("rm -f /run/anna /run/anna.pub; ssh-keygen -q -t ed25519 -N '' -f /run/anna; systemctl start ssh; mkdir -p /run/batch; echo 'ls' > /run/batch/ls; echo 'get ../../nuvora/ssh/ssh_host_ed25519_key.pub /run/stolen' > /run/batch/up")
+    ssh = "-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -i /run/anna"
+    key = sh("cat /run/anna.pub").strip()
+    put = lambda **b: call("PUT", "/api/mine/access", b, session=anna)
+    ok("ssh: a line with a command in it is refused", put(keys=[f'command="id" {key}'])[0] == 400)
+    ok("ssh: add a key", put(keys=[key])[0] == 200)
+    ok("ssh: reaches the own files", "diary.txt" in sh(f"sftp {ssh} -b /run/batch/ls anna@127.0.0.1"), sh(f"sftp {ssh} -b /run/batch/ls anna@127.0.0.1 2>&1; journalctl -u ssh -n 20 --no-pager"))
+    ok("ssh: and nothing above them", sh(f"sftp {ssh} -b /run/batch/up anna@127.0.0.1; ls /run/stolen").strip().count("stolen") <= 1 and sh("ls /run/stolen") == "")
+    ok("ssh: no command line without the permission", "uid=" not in sh(f"ssh {ssh} anna@127.0.0.1 id"))
+    ok("ssh: not as the administrator", "uid=" not in sh(f"ssh {ssh} admin@127.0.0.1 id"))
+    ok("ssh: nobody without a key of their own", "uid=" not in sh(f"ssh {ssh} ben@127.0.0.1 id"))
+
+    ok("terminal: not without the permission", "not allowed" in terminal(anna, "id"))
+    call("POST", "/api/terminal", {"enable": True})
+    ok("terminal: a new permission", call("PUT", f"/api/accounts/{ids['Anna']}", {"groups": [groups["Shell"]]})[0] == 200)
+    end = time.time() + 20
+    while time.time() < end and "/bin/bash" not in sh("getent passwd anna"): time.sleep(0.5)
+    t = terminal(anna, "id; pwd; cat diary.txt")
+    ok("terminal: in the own account and folder", "uid=" + n in t and own in t and "dear diary" in t, t)
+    t = terminal(anna, "sudo -n id; su -c id; cat /data/nuvora/state/nuvora.db /etc/shadow | wc -c; ls /data/apps /data/nuvora /run/nuvora; ls -l /proc/1/environ; grep NoNewPrivs /proc/self/status")
+    ok("terminal: no way to more rights", "uid=0" not in t and "\n0\r" in t and "NoNewPrivs:\t1" in t.replace("       ", "\t") and "nuvora.db" not in t.split("done")[-1], t)
+    t = terminal(anna, "touch /etc/x /usr/x /data/x /var/tmp/x && echo written; echo hi > /data/media/hi && echo library")
+    ok("terminal: writes to the library and nowhere else", "written" not in t.split("library\r")[-1].replace("echo written", "") and sh("cat /data/media/hi") == "hi\n", t); sh("rm -f /data/media/hi")
+    if "output" in sh("nft list table inet nuvora"):
+        sh("systemd-run --quiet --unit=t-inside --collect python3 -m http.server 9911 --bind 127.0.0.1 --directory /etc/ssh; sleep 1.5")
+        ok("terminal: services inside this machine are out of reach", "sshd_config" in sh("curl -s -m 3 http://127.0.0.1:9911/") and "sshd_config" not in terminal(anna, "curl -s -m 3 http://127.0.0.1:9911/ ; curl -s -m 3 http://$(hostname -I | cut -d' ' -f1):9911/"))
+        ok("terminal: but the dashboard is not", "ok" in terminal(anna, "curl -s -m 3 http://127.0.0.1/api/health | cut -c1-60"))
+        sh("systemctl stop t-inside")
+    else:
+        print("INFO  terminal: no firewall in this system, so its rule is not tested")
+    ok("terminal: what was left running ends with the window", (terminal(anna, "nohup sleep 4321 >/dev/null 2>&1 & disown"), time.sleep(5), sh("pgrep -f 'sleep 4321'").strip())[2] == "", sh("ps -eo user,args | grep sleep"))
+    ok("ssh: with a command line now", "uid=" + n in sh(f"ssh {ssh} anna@127.0.0.1 id"), sh(f"ssh {ssh} anna@127.0.0.1 id 2>&1"))
+    ok("ssh: and no administrator there either", "uid=0" not in sh(f"ssh {ssh} anna@127.0.0.1 'sudo -n id; cat /data/nuvora/state/nuvora.db | wc -c'"))
+    ok("terminal: an owner is the administrator", "uid=1000" in terminal(cookie, "id"))
+    held = subprocess.Popen(shlex.split(a.shell) + [f"ssh {ssh} anna@127.0.0.1 sleep 600"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(3)
+    ok("people: disabling an account", "sleep 600" in sh("ps -U anna -o args") and call("PUT", f"/api/accounts/{ids['Anna']}", {"disabled": True})[0] == 200)
+    end = time.time() + 20
+    while time.time() < end and sh("id -u anna"): time.sleep(0.5)
+    ok("people: ends what runs and closes every way in", sh("id -u anna") == "" and "sleep 600" not in sh("ps -eo args | grep -v grep") and "uid=" not in sh(f"ssh {ssh} anna@127.0.0.1 id") and call("GET", "/api/mine", session=anna)[0] == 401); held.kill()
+    call("PUT", f"/api/accounts/{ids['Anna']}", {"disabled": False})
+    end = time.time() + 20
+    while time.time() < end and not sh("id -u anna"): time.sleep(0.5)
+    ok("people: the same number afterwards", sh("id -u anna").strip() == n and "diary" in sh(f"ls {own}"))
+    anna = call("POST", "/api/login", {"name": "Anna", "password": "password of Anna"})[2]["Set-Cookie"].split(";")[0]
+    if (app("samba")["installed"] or {}).get("enabled"):
+        ok("network drive: a short password is refused", call("PUT", "/api/mine/access", {"drive": "short"}, session=anna)[0] == 400)
+        r = call("PUT", "/api/mine/access", {"drive": "drive password"}, session=anna)
+        ok("network drive: a password", r[0] == 200 and call("GET", "/api/mine", session=anna)[1]["access"]["drive"] is True, r[1])
+        mount = lambda share, user, pw: sh(f"mkdir -p /run/m; mount -t cifs //127.0.0.1/{share} /run/m -o 'username={user},password={pw},vers=3.0' 2>&1 && ls /run/m; umount /run/m 2>/dev/null")
+        ok("network drive: the private files", "diary.txt" in mount("anna", "anna", "drive password"), mount("anna", "anna", "drive password"))
+        ok("network drive: not with a wrong password", "diary.txt" not in mount("anna", "anna", "other password"))
+        ok("network drive: off", call("PUT", "/api/mine/access", {"drive": ""}, session=anna)[0] == 200 and "diary.txt" not in mount("anna", "anna", "drive password"))
+    else:
+        print("INFO  network drive: not tested, the app for network folders is not installed")
+    call("POST", "/api/terminal", {"enable": False})
+    r = call("DELETE", f"/api/accounts/{ids['Anna']}?files=mine"); ok("people: remove an account and keep its files", r[0] == 200, r[1])
+    ok("people: the files are with the owner now", get("/content?path=" + quote("mine/From anna/diary.txt"))[1].startswith(b"dear diary") and sh(f"ls {own}; id -u anna") == "", sh("ls -lR /data/people"))
+    ok("people: a new account does not get an old number", (call("DELETE", f"/api/accounts/{ids['ben']}?files=delete"), call("POST", "/api/accounts", {"name": "Anna", "password": "password of Anna", "groups": [groups["Member"]]}), time.sleep(4), sh("id -u anna").strip())[3] not in ("", n))
+    for u in call("GET", "/api/accounts")[1]["users"]:
+        if u["name"] == "Anna": call("DELETE", f"/api/accounts/{u['id']}?files=delete")
+    call("POST", "/api/files", {"op": "delete", "path": "mine/From anna", "confirm": "delete"}); call("DELETE", f"/api/groups/{groups['Shell']}")
+    ok("people: nothing is left", sh("getent passwd | awk -F: '$3>=3000 && $3<4000' | wc -l").strip() == "1" and len(sh("ls /data/people").split()) == 1, sh("ls /data/people; getent passwd | tail -4"))
+    sh("systemctl stop ssh; rm -f /run/anna*")
+
 def advanced():
     """What runs where, limits, kernel values and configuration files, on whichever apps are installed."""
     d = lambda: call("GET", "/api/devices")[1]
@@ -1129,8 +1265,8 @@ elif a.what == "hass-apps":
     hass_apps()
 elif a.what == "smart-speaker":
     smart_speaker()
-elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in"):
-    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in}[a.what]()
+elif a.what in ("slow", "machine", "agent", "advanced", "wake-words", "chinese", "npu-stand-in", "people"):
+    {"slow": slow, "machine": machine, "agent": agent, "advanced": advanced, "wake-words": wake_words, "chinese": chinese, "npu-stand-in": npu_stand_in, "people": people}[a.what]()
 elif a.what == "schedules":
     schedules()
 else:

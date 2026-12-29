@@ -47,7 +47,7 @@ pub const TABLE: &[(&[Method], &str, Need)] = &[
     (R, "/mine", Person), (W, "/second/start", Person), (W, "/second", Person), (W, "/second/codes", Person),
     (W, "/passkeys/start", Person), (W, "/passkeys", Person), (W, "/passkeys/{id}", Person),
     (ANY, "/confirm", Person), (W, "/confirm/start", Person), (W, "/confirm/passkey", Person),
-    (W, "/sessions/{id}", Person), (W, "/tokens", Person), (W, "/tokens/{id}", Person),
+    (W, "/sessions/{id}", Person), (W, "/tokens", Person), (W, "/tokens/{id}", Person), (W, "/mine/access", Person),
     (R, "/vault", Do("system")), (W, "/vault/key", Owner), (W, "/vault/recover", Owner),
     // Overview
     (R, "/overview", Signed), (R, "/history", Signed), (R, "/hardware", Signed), (R, "/alerts", Signed), (R, "/events", Signed), (R, "/jobs", Signed),
@@ -103,7 +103,7 @@ pub fn need(method: &Method, address: &str) -> Option<Need> {
 /// or a stolen session is not enough for them.
 #[rustfmt::skip]
 const CAREFUL: &[(&[Method], &str)] = &[
-    (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"),
+    (W, "/accounts"), (W, "/accounts/{id}"), (W, "/groups"), (W, "/groups/{id}"), (W, "/tokens"), (W, "/mine/access"),
     (W, "/second/start"), (W, "/second"), (W, "/second/codes"), (W, "/passkeys/start"), (W, "/passkeys"), (W, "/passkeys/{id}"), (R, "/confirm"),
     (W, "/vault/key"), (W, "/vault/recover"),
     (W, "/storage/drive"), (W, "/storage/memory"),

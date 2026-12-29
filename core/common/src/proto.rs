@@ -392,8 +392,39 @@ pub enum Request {
     UpdateStatus,
     UpdateRollback,
 
-    /// After the reply, the connection carries raw terminal bytes.
-    Terminal { cols: u16, rows: u16 },
+    /// Everybody who has an account in the dashboard, as unprivileged accounts of the system. Whoever
+    /// is not in the list loses theirs; the files stay. Answers with the login name of each.
+    People { people: Vec<Person> },
+    /// Fails with the reason when a line is not an SSH key.
+    SshCheck { keys: Vec<String> },
+    /// Password for network drives. Empty: no access that way.
+    PersonPassword { uid: u32, password: String },
+    /// After the account is gone: its private files go to somebody else, or away.
+    PersonFiles { uid: u32, to: Option<u32> },
+    /// Copies with the rights of that person, so that a link cannot reach further than they can.
+    PersonCopy { uid: u32, from: String, to: String },
+    /// After the reply, the connection carries a ZIP archive, made with the rights of that person.
+    PersonZip { uid: u32, dir: String, name: String },
+    /// After the reply, the connection carries raw terminal bytes. Without a person it is the administrator's.
+    Terminal { cols: u16, rows: u16, #[serde(default)] uid: Option<u32> },
+}
+
+/// Numbers for people. Apps and deployments have others.
+pub const PEOPLE: std::ops::RangeInclusive<u32> = 3000..=3999;
+/// Private files are in `<this>/<number>/files`.
+pub fn people_dir() -> std::path::PathBuf {
+    std::env::var_os("NUVORA_PEOPLE").map(Into::into).unwrap_or_else(|| "/data/people".into())
+}
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Person {
+    pub uid: u32,
+    pub name: String,
+    /// May use a command line. Without it, SSH only reaches the private files.
+    pub shell: bool,
+    /// Media library and drives: 0 nothing, 1 see, 2 change.
+    pub files: u8,
+    pub keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

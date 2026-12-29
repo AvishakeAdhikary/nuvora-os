@@ -5,7 +5,7 @@ use crate::{App, E, R, S, ok};
 use anyhow::{Result, bail};
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng, rand_core::RngCore};
 use argon2::{Algorithm, Argon2, Params, Version};
-use axum::extract::{ConnectInfo, MatchedPath, Path, Request, State};
+use axum::extract::{ConnectInfo, MatchedPath, Path, Query, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -51,11 +51,12 @@ pub fn bring_forward(c: &Connection) -> Result<()> {
     c.execute("INSERT INTO members SELECT u.id,g.id FROM users u JOIN groups g ON g.kind=CASE u.role WHEN 'admin' THEN 'owner' ELSE 'viewer' END WHERE u.placed=0 AND u.id NOT IN (SELECT user FROM members)", [])?;
     // Only once for each account: whoever was taken out of every group stays without one.
     c.execute("UPDATE users SET placed=1", [])?;
+    crate::people::number(c)?;
     c.execute("UPDATE tokens SET user=(SELECT min(id) FROM users WHERE role='admin') WHERE user IS NULL", [])?;
     Ok(())
 }
 /// Everything the groups of an account allow together.
-fn rights_of(c: &Connection, user: i64) -> rusqlite::Result<Rights> {
+pub fn rights_of(c: &Connection, user: i64) -> rusqlite::Result<Rights> {
     let mut s = c.prepare_cached("SELECT g.kind,g.rights FROM members m JOIN groups g ON g.id=m.grp WHERE m.user=?1")?;
     let mut all = Rights::default();
     for (kind, r) in s.query_map([user], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?.flatten() {
@@ -453,14 +454,15 @@ fn sessions(c: &Connection, of: Option<i64>, mine: &str) -> Result<Rows> {
     })?;
     Ok(v.flatten().collect())
 }
-fn signed(w: Option<Who>) -> Result<Who, E> {
+pub fn signed(w: Option<Who>) -> Result<Who, E> {
     w.ok_or(E(StatusCode::UNAUTHORIZED, "Sign in first.".into()))
 }
 /// What belongs to the person who asks.
 async fn mine(State(app): S, Extension(w): Me) -> R {
     let w = signed(w)?;
+    let access = crate::people::own(&app, &w)?;
     let c = app.db.lock();
-    Ok(Json(json!({ "tokens": tokens(&c, Some(w.id))?, "sessions": sessions(&c, Some(w.id), &w.session)?, "second": crate::second::own(&c, w.id)? })))
+    Ok(Json(json!({ "access": access, "tokens": tokens(&c, Some(w.id))?, "sessions": sessions(&c, Some(w.id), &w.session)?, "second": crate::second::own(&c, w.id)? })))
 }
 /// All accounts and groups.
 async fn list(State(app): S, Extension(w): Me) -> R {
@@ -501,6 +503,7 @@ fn change<T>(app: &App, f: impl FnOnce(&Connection) -> Result<T, E>) -> Result<T
         let mut c = app.db.lock();
         let t = c.transaction()?;
         let out = f(&t)?;
+        crate::people::number(&t)?;
         t.execute("UPDATE users SET role=CASE WHEN id IN (SELECT m.user FROM members m JOIN groups g ON g.id=m.grp WHERE g.kind='owner') THEN 'admin' ELSE 'viewer' END", [])?;
         if t.query_row("SELECT count(*) FROM users WHERE role='admin' AND disabled=0", [], |r| r.get::<_, i64>(0))? == 0 {
             return Err(E(StatusCode::CONFLICT, "The last owner has to stay.".into()));
@@ -602,13 +605,29 @@ async fn edit_user(State(app): S, Extension(w): Me, Path(id): Path<i64>, Json(b)
     })?;
     ok()
 }
-async fn remove_user(State(app): S, Extension(w): Me, Path(id): Path<i64>) -> R {
+#[derive(Deserialize)]
+struct Leave {
+    /// Private files: `mine` gives them to whoever removes the account, `delete` deletes them.
+    #[serde(default)]
+    files: String,
+}
+async fn remove_user(State(app): S, Extension(w): Me, Path(id): Path<i64>, Query(q): Query<Leave>) -> R {
     let w = signed(w)?;
-    change(&app, |c| {
+    if !["", "mine", "delete"].contains(&q.files.as_str()) || id == w.id && q.files == "mine" {
+        return Err(anyhow::anyhow!("Choose what happens to the files.").into());
+    }
+    let (left, to) = change(&app, |c| {
         below(c, &w, id)?;
+        let uid = |i: i64| c.query_row("SELECT uid FROM users WHERE id=?1", [i], |r| r.get::<_, u32>(0));
+        let both = (uid(id)?, uid(w.id)?);
         c.execute("DELETE FROM users WHERE id=?1", [id])?;
-        Ok(())
+        Ok(both)
     })?;
+    if q.files.is_empty() || left == 0 {
+        return ok();
+    }
+    crate::people::sync(&app).await?;
+    crate::helper(common::proto::Request::PersonFiles { uid: left, to: (q.files == "mine").then_some(to) }).await?;
     ok()
 }
 

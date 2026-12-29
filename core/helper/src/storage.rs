@@ -174,17 +174,20 @@ pub fn smb_conf(shares: &[Share]) -> Result<String> {
         b = base.display()
     );
     for s in shares.iter().filter(|s| s.smb) {
-        if !util::name_ok(&s.name) || s.name == "global" {
+        if !util::name_ok(&s.name) || ["global", "homes", "printers"].contains(&s.name.to_lowercase().as_str()) {
             bail!("{} is not a usable share name", s.name);
         }
         let _ = write!(
             o,
-            "\n[{}]\npath = {}\nread only = {}\nvalid users = admin\nforce group = media\ncreate mask = 0664\ndirectory mask = 2775\n",
+            "\n[{}]\npath = {}\nread only = yes\nvalid users = admin, @nuvora-files\n{}force group = media\ncreate mask = 0664\ndirectory mask = 2775\n",
             s.name,
             share_path(&s.path)?.display(),
-            if s.writable { "no" } else { "yes" }
+            // Members of `media` may change files, the others in `nuvora-files` may only see them.
+            if s.writable { "write list = admin, @media\n" } else { "" }
         );
     }
+    // Everybody's private files, under their login name. Nobody sees that others exist.
+    o.push_str("\n[homes]\ncomment = Private files\nbrowseable = no\nread only = no\nvalid users = %S\ninvalid users = admin, root\ncreate mask = 0660\ndirectory mask = 2770\n");
     Ok(o)
 }
 pub fn exports(shares: &[Share]) -> Result<String> {
@@ -226,6 +229,13 @@ pub fn apply_shares(password: Option<String>) -> Result<()> {
         let _ = util::run("exportfs", &["-ra"]);
     }
     Ok(())
+}
+/// End the use of every network folder, so that everybody comes back with the rights of today.
+pub fn cut_shares() {
+    let shares: Vec<Share> = util::load("shares.json");
+    for n in shares.iter().filter(|s| s.smb).map(|s| s.name.as_str()).chain(["homes", "*"]) {
+        let _ = util::run("smbcontrol", &["smbd", "close-share", n]);
+    }
 }
 
 #[cfg(test)]
