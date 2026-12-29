@@ -22,6 +22,8 @@ pub async fn overview(app: &App) -> Value {
     v["version"] = json!(common::release("NUVORA_VERSION"));
     v["board"] = json!(hw::board());
     v["kernel"] = json!(hw::kernel());
+    // A PC has no pins, no NPU of its own and no memory card.
+    v["pc"] = json!(hw::starts_with_grub());
     v["slot"] = json!(hw::slot());
     v["space"] = json!({ "data": hw::space(&common::apps_dir()), "system": hw::space("/".as_ref()) });
     v["reboot_needed"] = app.metrics.probe.read().unwrap()["reboot_needed"].clone();

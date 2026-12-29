@@ -1,10 +1,11 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
-import { useLoad, busy } from "../lib/store.js";
+import { owner, pc, useLoad, busy } from "../lib/store.js";
 import { act, get, post, put } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { bytes, deg } from "../lib/format.js";
 import Remotes from "../ui/Remotes.vue";
+import Install from "../ui/Install.vue";
 const { data, error, load } = useLoad("storage", 20);
 const flat = (d) => [d, ...(d.children || []).flatMap(flat)];
 const drives = computed(() => (data.value?.drives || []).filter((d) => d.type === "disk" && !d.name.startsWith("zram")));
@@ -37,7 +38,7 @@ async function remove(p) {
 // Apps and the media library can live on another drive.
 const homes = computed(() => drives.value.filter((d) => !d.system).flatMap(parts).filter((p) => p.uuid && at(p)?.startsWith("/media/") && ["ext4", "btrfs", "f2fs"].includes(p.fstype)));
 const moving = ref(null);
-const place = (w) => { const u = data.value?.places?.[w]; if (!u) return "Memory card"; const p = drives.value.flatMap(flat).find((x) => x.uuid === u); return p ? p.label || p.name : "a drive that is not connected"; };
+const place = (w) => { const u = data.value?.places?.[w]; if (!u) return "System drive"; const p = drives.value.flatMap(flat).find((x) => x.uuid === u); return p ? p.label || p.name : "a drive that is not connected"; };
 async function move() {
   const m = moving.value;
   if (await act(() => post("storage/move", { what: m.what, device: m.to }))) moving.value = null;
@@ -47,7 +48,7 @@ const mem = reactive({ place: "", size: 0 });
 const spots = computed(() => [
   ...drives.value.filter((d) => !d.system).flatMap(parts).filter((p) => p.kept && p.memory_max_mb >= data.value.memory.smallest_mb).map((p) => ({ id: `drive:${p.uuid}`, name: `A file on ${p.label || p.name}`, max: p.memory_max_mb })),
   ...drives.value.filter((d) => !d.system).flatMap(parts).filter((p) => isPart(p) && p.partuuid && (p.memory || (!at(p) && !p.kept))).map((p) => ({ id: `partition:${p.partuuid}`, name: `The whole partition ${p.name} (${bytes(p.size)})`, part: p })),
-  ...(data.value?.memory.card_max_mb >= data.value?.memory.smallest_mb ? [{ id: "card", name: "A file on the memory card", max: data.value.memory.card_max_mb }] : []),
+  ...(data.value?.memory.card_max_mb >= data.value?.memory.smallest_mb ? [{ id: "card", name: "A file on the system drive", max: data.value.memory.card_max_mb }] : []),
 ]);
 const spot = computed(() => spots.value.find((s) => s.id === mem.place));
 let filled = false;
@@ -73,6 +74,7 @@ async function save() {
 <template>
   <div class="page">
     <h1>Storage</h1><p v-if="error" class="note">{{ error }}</p>
+    <Install v-if="pc && owner" />
     <Panel v-for="d in drives" :key="d.path" :title="d.model || (d.name.startsWith('mmc') ? 'Memory card' : d.name)" :note="`${d.path} · ${bytes(d.size)}${d.tran ? ' · ' + d.tran : ''}${d.system ? ' · system drive' : ''}`">
       <template #actions><button v-if="d.type === 'disk'" class="btn" @click="health(d)">Health</button><button v-if="!d.system && !d.ro && d.gap && (d.pttype || !d.fstype)" class="btn" @click="partition(d)">New partition</button><button v-if="!d.system && !d.ro" class="btn danger" @click="format = d; f.label = ''">Erase</button></template>
       <ul class="list"><li v-for="p in parts(d)" :key="p.path">
@@ -83,7 +85,7 @@ async function save() {
         <button v-if="!d.system && isPart(p) && !at(p) && !p.memory && !d.ro" class="btn danger" @click="remove(p)">Delete</button>
         <button v-if="!d.system && p.fstype && !at(p) && !p.memory" class="btn" @click="drive({ do: 'mount', device: p.name }, 'Mounted')">Mount</button>
         <button v-if="!d.system && at(p)" class="btn" @click="drive({ do: 'unmount', device: p.name }, 'Safe to unplug')">Eject</button></li></ul>
-      <div v-if="d.system && data.card_unused != null" class="row small" style="margin-top: 0.8rem"><span class="dim grow">{{ data.card_unused > 16777216 ? `${bytes(data.card_unused)} of this card are not used yet.` : "NuvoraOS uses the whole card." }}</span><button v-if="data.card_unused > 16777216" class="btn primary" @click="drive({ do: 'grow' }, 'NuvoraOS uses the whole card now')">Grow now</button></div>
+      <div v-if="d.system && data.card_unused != null" class="row small" style="margin-top: 0.8rem"><span class="dim grow">{{ data.card_unused > 16777216 ? `${bytes(data.card_unused)} of this drive are not used yet.` : "NuvoraOS uses the whole drive." }}</span><button v-if="data.card_unused > 16777216" class="btn primary" @click="drive({ do: 'grow' }, 'NuvoraOS uses the whole drive now')">Grow now</button></div>
     </Panel>
     <p v-if="data && !drives.length" class="empty">No drives found.</p>
     <Remotes />
@@ -96,8 +98,8 @@ async function save() {
         <p v-if="!spots.length" class="empty">There is no room for it. Connect a drive with ext4 and switch on “After every start”, or make a partition for it.</p>
         <template v-else><label class="field"><span>Place</span><select v-model="mem.place"><option value="" disabled>Choose a place</option><option v-for="s in spots" :key="s.id" :value="s.id">{{ s.name }}</option></select></label>
           <Limit v-if="spot && !spot.part" v-model="mem.size" label="Size" unit="MB" :min="data.memory.smallest_mb" :max="spot.max" :step="64" :note="`Up to ${spot.max} MB here.`" />
-          <p v-if="mem.place === 'card'" class="note">Memory cards are slow and wear out from constant writing. A USB drive is the better place. On the card it can have at most 4 GB.</p></template>
-        <p class="small dim">The NPU and GPU of this board work in real memory only. Disk memory helps them by moving other programs out of the way.</p>
+          <p v-if="mem.place === 'card' && !pc" class="note">Memory cards are slow and wear out from constant writing. A USB drive is the better place. On the card it can have at most 4 GB.</p></template>
+        <p v-if="!pc" class="small dim">The NPU and GPU of this board work in real memory only. Disk memory helps them by moving other programs out of the way.</p>
         <div class="row"><button v-if="data.memory.saved.on" class="btn end" @click="setMemory(false)">Switch off</button><button v-if="spots.length" class="btn primary" :class="{ end: !data.memory.saved.on }" :disabled="!spot" @click="setMemory(true)">{{ data.memory.saved.on ? "Save" : "Switch on" }}</button></div></div></Panel>
     <Panel title="Shared folders" note="Folders in the media library or on external drives, for other computers on your network."><template #actions><button class="btn" :disabled="!data" @click="editShares">Edit</button></template>
       <p v-if="data && !data.samba && !data.nfs" class="note">Install <RouterLink to="/apps/samba">Samba</RouterLink> for Windows, macOS and phones, or <RouterLink to="/apps/nfs">NFS</RouterLink> for Linux.</p>
@@ -113,7 +115,7 @@ async function save() {
       <Limit v-model="fresh.size" label="Size" unit="MB" :min="16" :max="mb(fresh.d.gap)" :step="16" :note="`${bytes(fresh.d.gap)} are free.`" />
       <label class="field"><span>File system</span><select v-model="fresh.fs"><option value="ext4">ext4: best for this server</option><option value="exfat">exFAT: also works on Windows and macOS</option><option value="btrfs">btrfs: checksums and snapshots</option></select></label>
       <label class="field"><span>Name</span><input v-model="fresh.label" required maxlength="11" pattern="[A-Za-z0-9_\-]+" /></label><button class="btn primary">Create</button></form></Modal>
-    <Modal v-if="moving" title="Move" @close="moving = null"><form class="stack" @submit.prevent="move"><label class="field"><span>New place</span><select v-model="moving.to"><option v-if="data.places[moving.what]" value="">Memory card</option><option v-for="h in homes.filter((h) => h.uuid !== data.places[moving.what])" :key="h.name" :value="h.name">{{ h.label || h.name }} ({{ bytes(h.space?.available) }} free)</option></select></label>
+    <Modal v-if="moving" title="Move" @close="moving = null"><form class="stack" @submit.prevent="move"><label class="field"><span>New place</span><select v-model="moving.to"><option v-if="data.places[moving.what]" value="">System drive</option><option v-for="h in homes.filter((h) => h.uuid !== data.places[moving.what])" :key="h.name" :value="h.name">{{ h.label || h.name }} ({{ bytes(h.space?.available) }} free)</option></select></label>
       <p class="note">{{ moving.what === "media" ? "Apps that use the library stop until it is done, and the dashboard restarts at the end." : "The app stops until it is done." }} The drive then has to stay connected.</p><button class="btn primary">Move</button></form></Modal>
     <Modal v-if="edit" title="Shared folders" wide @close="edit = null"><form class="stack" @submit.prevent="save">
       <fieldset v-for="(s, i) in edit.shares" :key="i" class="panel stack"><div class="grid" style="--min: 13rem"><label class="field"><span>Name</span><input v-model="s.name" required /></label><label class="field"><span>Folder</span><input v-model="s.path" class="mono" required placeholder="/data/media/Shared" /></label><label class="field"><span>NFS clients, such as 192.168.1.0/24</span><input v-model="s.nfs" class="mono" placeholder="off" /></label></div>

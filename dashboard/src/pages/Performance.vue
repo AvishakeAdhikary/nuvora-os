@@ -1,12 +1,13 @@
 <script setup>
 import { computed, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { useLoad } from "../lib/store.js";
+import { pc, useLoad } from "../lib/store.js";
 import { act, post, put } from "../lib/api.js";
 import { pct } from "../lib/format.js";
 import Oled from "../ui/Oled.vue";
-const route = useRoute(), router = useRouter(), tabs = ["What runs where", "Speeds", "Kernel", "Small display"];
-const tab = computed({ get: () => (tabs.includes(route.query.tab) ? route.query.tab : tabs[0]), set: (t) => router.replace({ query: { tab: t } }) });
+const route = useRoute(), router = useRouter(), all = ["What runs where", "Speeds", "Kernel", "Small display"];
+const tabs = computed(() => all.filter((t) => !pc.value || t !== "Small display"));
+const tab = computed({ get: () => (tabs.value.includes(route.query.tab) ? route.query.tab : all[0]), set: (t) => router.replace({ query: { tab: t } }) });
 const { data: d, load } = useLoad("devices", 6), { data: s, load: loadS } = useLoad("settings");
 const names = { auto: "Automatic", npu: "NPU", gpu: "GPU", video: "Video engine", cpu: "Processor" }, order = ["auto", "npu", "gpu", "video", "cpu"];
 const waiting = ref("");
@@ -38,7 +39,7 @@ const what = {
     </template>
     <form v-if="tab === 'Speeds' && t" class="page" @submit.prevent="save">
       <Panel title="Processor"><div class="grid"><label class="field"><span>Governor</span><select v-model="f.governor" :disabled="!t.cpu.governors.length"><option value="">Leave as it is</option><option v-for="g in t.cpu.governors" :key="g" :value="g" translate="no">{{ g }}</option></select><small>Now: <span translate="no">{{ t.cpu.governor || "?" }}</span></small></label>
-        <label class="field"><span>Lowest speed</span><select v-model.number="f.cpu_min_mhz" :disabled="!t.cpu.speeds.length"><option :value="0">Leave as it is</option><option v-for="x in t.cpu.speeds" :key="x" :value="x">{{ x }} MHz</option></select></label><label class="field"><span>Highest speed</span><select v-model.number="f.cpu_max_mhz" :disabled="!t.cpu.speeds.length"><option :value="0">Leave as it is</option><option v-for="x in t.cpu.speeds" :key="x" :value="x">{{ x }} MHz</option></select><small>A lower limit keeps the board cooler.</small></label></div></Panel>
+        <label class="field"><span>Lowest speed</span><select v-model.number="f.cpu_min_mhz" :disabled="!t.cpu.speeds.length"><option :value="0">Leave as it is</option><option v-for="x in t.cpu.speeds" :key="x" :value="x">{{ x }} MHz</option></select></label><label class="field"><span>Highest speed</span><select v-model.number="f.cpu_max_mhz" :disabled="!t.cpu.speeds.length"><option :value="0">Leave as it is</option><option v-for="x in t.cpu.speeds" :key="x" :value="x">{{ x }} MHz</option></select><small>A lower limit keeps the machine cooler.</small></label></div></Panel>
       <Panel v-for="e in ['gpu', 'npu']" :key="e" :title="names[e]"><p v-if="!t[e].present" class="empty">This machine does not have it, or its driver is not loaded.</p><div v-else class="grid"><label class="field"><span>Governor</span><select v-model="f[e + '_governor']" :disabled="!t[e].governors.length"><option value="">Leave as it is</option><option v-for="g in t[e].governors" :key="g" :value="g" translate="no">{{ g }}</option></select><small>Now: <span translate="no">{{ t[e].governor || "?" }}</span></small></label>
         <label class="field"><span>Highest speed</span><select v-model.number="f[e + '_max_mhz']" :disabled="!t[e].speeds.length"><option :value="0">Leave as it is</option><option v-for="x in t[e].speeds" :key="x" :value="x">{{ x }} MHz</option></select></label></div></Panel>
       <button class="btn primary" style="justify-self: end">Save</button></form>

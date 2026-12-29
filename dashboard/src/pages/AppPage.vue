@@ -36,7 +36,7 @@ async function wipe() {
 const showLogin = async () => (login.value = await act(() => post(`apps/${id}/login`)));
 const showLogs = async () => (logs.value = await act(() => get(`logs?app=${id}&lines=150`)));
 const copy = (t) => act(() => navigator.clipboard.writeText(t), "Copied");
-const how = { builtin: "Debian package in the system image", system: "Debian package in the system image", archive: "The project's own ARM64 release", oci: "The project's container image, unpacked and run by systemd (no Docker)", container: "A container image that you chose, run without Docker" };
+const how = { builtin: "Debian package in the system image", system: "Debian package in the system image", archive: "The project's own release", oci: "The project's container image, unpacked and run by systemd (no Docker)", container: "A container image that you chose, run without Docker" };
 const own = computed(() => a.value.method === "container");
 async function look() { const v = await act(() => post(`own/${id}/check`)); if (v) { toast(v.newer ? "There is a newer image." : "This is the newest image."); load(); } }
 const word = { running: "good", starting: "warn", failed: "bad" };

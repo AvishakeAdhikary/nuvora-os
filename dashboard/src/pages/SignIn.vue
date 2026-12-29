@@ -45,7 +45,7 @@ async function send() {
       <div class="stack tight"><Mark class="mark" /><h1>{{ state.me.hostname || "nuvora" }}</h1>
         <p class="dim">{{ change ? "Somebody else set your password. Choose one that only you know." : state.me.setup ? "Create the owner account for this server." : "Sign in to this server." }}</p></div>
       <label v-if="state.me.setup" class="field"><span>Setup code</span><input v-model="f.code" class="mono" required autocomplete="one-time-code" spellcheck="false" />
-        <small>It is in setup-code.txt on the card's NUVORA drive. Over SSH: sudo cat /data/nuvora/state/setup-code</small></label>
+        <small>It is in setup-code.txt on the NUVORA drive. Over SSH: sudo cat /data/nuvora/state/setup-code</small></label>
       <label v-if="change" class="field"><span>The password you just used</span><input v-model="f.old" type="password" required autocomplete="current-password" /></label>
       <label v-else class="field"><span>User name</span><input v-model="f.name" required autocomplete="username" autocapitalize="off" spellcheck="false" /></label>
       <label class="field"><span>{{ change ? "New password" : "Password" }}</span><input v-model="f.password" type="password" required :minlength="state.me.setup || change ? 10 : 1" :autocomplete="state.me.setup || change ? 'new-password' : 'current-password'" />

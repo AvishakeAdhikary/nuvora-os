@@ -1,6 +1,6 @@
 <script setup>
 import { computed, nextTick, reactive, ref, watch } from "vue";
-import { useLoad, busy } from "../lib/store.js";
+import { pc, useLoad, busy } from "../lib/store.js";
 import { act, api, del, post, put } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { bytes, enc } from "../lib/format.js";
@@ -74,7 +74,7 @@ const ready = computed(() => who.value || data.value?.local.ready);
       <form class="row top" @submit.prevent="send"><textarea v-model="text" class="grow" rows="2" aria-label="Message" placeholder="Ask something. Nothing leaves this server unless you choose another provider." @keydown.enter.exact.prevent="send" /><button v-if="stop" type="button" class="btn" @click="stop.abort()">Stop</button><button v-else class="btn primary" :disabled="!ready">Send</button></form></Panel>
     <Agent v-if="tab === 'Agent'" :providers="data?.providers" :servers="data?.servers" />
     <Places v-if="tab === 'Where it runs'" />
-    <template v-if="tab === 'Models'"><Panel title="On this server" note="Language models run on the four processor cores, or as an experiment on the GPU: choose on the Performance page. Rockchip's software for them does not support this board's NPU. Expect a few words per second from small models.">
+    <template v-if="tab === 'Models'"><Panel title="On this server" :note="pc ? 'Language models run on the processor, or on a graphics card if its driver is installed: choose on the Performance page.' : `Language models run on the four processor cores, or as an experiment on the GPU: choose on the Performance page. Rockchip's software for them does not support this board's NPU. Expect a few words per second from small models.`">
         <Meter v-if="busy('ai-model')" label="Downloading" :value="(busy('ai-model')).percent ?? undefined" :warn="101" :text="(busy('ai-model')).message" />
         <p v-if="data && !data.local.models.length" class="empty">No models yet.</p><ul class="list"><li v-for="m in data?.local.models" :key="m.file"><span class="grow mono break">{{ m.file }}</span><span class="small dim num">{{ bytes(m.size) }}</span><span v-if="inUse === m.file" class="pill good">in use</span><button v-else-if="data.local.installed" class="btn" @click="use(m)">Use</button><button class="btn danger" @click="drop(m)">Delete</button></li></ul></Panel>
       <Panel title="Download"><ul class="list"><li v-for="s in data?.local.suggested" :key="s.file"><div class="grow" style="min-width: 60%"><strong>{{ s.name }}</strong><p class="small dim">{{ s.note }} {{ s.mb }} MB.</p></div><button class="btn" :disabled="data.local.models.some((m) => m.file === s.file)" @click="fetchModel(s.url)">Download</button></li></ul>
