@@ -84,6 +84,17 @@ fn disk_for_change(name: &str, seen: u64) -> Result<(Value, Layout)> {
 fn settle() -> Result<()> {
     util::run("udevadm", &["settle", "-t", "10"]).map(drop)
 }
+/// While the table and the kernel do not agree, udev would take partitions for gone, and systemd would unmount them.
+/// udev leaves a drive alone as long as somebody holds this lock. It has to be let go before `settle`.
+fn hold(disk: &str) -> Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let f = std::fs::File::open(disk)?;
+    // SAFETY: the descriptor belongs to `f`, which lives until after the call.
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } != 0 {
+        bail!("{disk} is busy: {}", std::io::Error::last_os_error());
+    }
+    Ok(f)
+}
 fn sfdisk(args: &[&str], script: &str) -> Result<()> {
     util::run_in("sfdisk", &[&["--no-reread", "--force", "-q"], args].concat(), Some(script)).map(drop)
 }
@@ -108,8 +119,10 @@ pub fn create(disk: &str, size_mb: u64, fs: &str, label: &str, seen: u64) -> Res
     if size > room || size < 16 << 20 {
         bail!("a new partition here can have 16 to {} MB", room >> 20);
     }
+    let held = hold(path)?;
     sfdisk(&["--append", "--wipe-partitions", "always", path], &format!("start={}, size={}\n", start / 512, size / 512))?;
     util::run("partx", &["-u", path])?;
+    drop(held);
     settle()?;
     let new = layout(disk).and_then(|l| l.parts.into_iter().find(|p| p.start == start)).context("the new partition did not appear")?;
     crate::storage::make_fs(fs, label, &format!("/dev/{}", new.name))?;
@@ -133,8 +146,10 @@ pub fn delete(part: &str, confirm: &str, seen: u64) -> Result<()> {
     let n = l.parts.iter().find(|p| p.name == part).context("no such partition")?.number.to_string();
     // Otherwise a new partition in the same place would show the old files again.
     util::run("wipefs", &["-a", "-q", path])?;
+    let held = hold(&disk)?;
     util::run("sfdisk", &["--no-reread", "--force", "-q", "--delete", &disk, &n])?;
     util::run("partx", &["-d", "-n", &n, &disk])?;
+    drop(held);
     forget(d["uuid"].as_str().unwrap_or(""))?;
     settle()
 }
@@ -156,12 +171,14 @@ pub fn enlarge(part: &str, seen: u64) -> Result<()> {
         util::run("e2fsck", &["-f", "-p", &path]).context("the files on this partition have errors, so nothing was changed")?;
     }
     let size = me.size + l.room_behind(me);
+    let held = hold(&disk)?;
     if d["pttype"] == "gpt" {
         // The copy of the table belongs at the end, also when the drive was cloned from a smaller one.
         util::run("sfdisk", &["--no-reread", "--relocate", "gpt-bak-std", &disk])?;
     }
     sfdisk(&["-N", &n, &disk], &format!(", {}\n", size / 512))?;
     util::run("partx", &["-u", "-n", &n, &disk])?;
+    drop(held);
     settle()?;
     if fs != "btrfs" {
         return util::run("resize2fs", &[&path]).map(drop);

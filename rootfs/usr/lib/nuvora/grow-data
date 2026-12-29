@@ -12,9 +12,13 @@ for p in "/sys/class/block/$name/$name"*; do
 done
 # In sectors of 512 bytes. The end of the card holds a copy of the partition table, and a little is always left over.
 if [ $(($(cat "/sys/class/block/$name/size") - $(at))) -gt $((16 * 2048)) ]; then
+  # Between the two steps the table and the kernel do not agree on the size. Seeing that, udev takes the partition for
+  # gone, and systemd unmounts it. udev leaves a drive alone while somebody holds this lock.
+  exec 9< "$disk"; flock 9
   sfdisk --no-reread --relocate gpt-bak-std "$disk" >/dev/null
   echo ', +' | sfdisk --no-reread --force -N "$num" "$disk" >/dev/null
   partx -u -n "$num" "$disk"
+  exec 9<&-
 fi
 # Also after an earlier start was cut off between the two steps.
 resize2fs "$dev" 2>&1 | grep -v '^resize2fs [0-9]' || true
