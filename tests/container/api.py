@@ -932,7 +932,8 @@ def elsewhere():
     put = lambda job, **k: call("PUT", "/api/ai/places", {"job": job, "place": {"kind": "", "to": "", "model": "", "voice": "", "fallback": False, **k}})
     place = lambda job: next(j for j in call("GET", "/api/ai/places")[1]["jobs"] if j["job"] == job)
     runs = lambda: wyoming(10300, "nuvora-status", {})["data"].get("jobs", {})
-    memory = lambda: int(sh("systemctl show -P MemoryCurrent nuvora-app-voice-speech").strip() or 0) >> 20
+    # What the program holds itself, without files that the system merely keeps at hand.
+    memory = lambda: int(sh("sed -n 's/^anon //p' /sys/fs/cgroup$(systemctl show -P ControlGroup nuvora-app-voice-speech)/memory.stat").strip() or 0) >> 20
     ask = lambda lang="en": sh(f"python3 -c {shlex.quote(ASK)} {lang}").strip()
     r = call("PUT", "/api/ai/providers", [{"name": "One", "url": me, "key": fake_model.KEY, "model": "fake-small", "api": "openai"}, {"name": "Two", "url": me, "key": fake_model.KEY, "model": "fake-large", "api": "anthropic"}])
     ok("elsewhere: two providers", r[0] == 200, r[1])

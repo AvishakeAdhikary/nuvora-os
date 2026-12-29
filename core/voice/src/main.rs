@@ -179,7 +179,11 @@ impl Places {
     }
     /// The job is done elsewhere, and its model here is gone.
     pub fn rest(&self, job: &str) {
-        self.runs.lock().unwrap_or_else(|e| e.into_inner()).remove(job);
+        if self.runs.lock().unwrap_or_else(|e| e.into_inner()).remove(job).is_some() {
+            // What a model leaves behind stays with this program otherwise, and nobody else can use it.
+            // SAFETY: takes no pointers and may be called at any time.
+            unsafe { libc::malloc_trim(0) };
+        }
     }
     pub fn note(&self, job: &'static str, k: &str, v: Value) {
         if let Some(r) = self.runs.lock().unwrap_or_else(|e| e.into_inner()).get_mut(job) {
