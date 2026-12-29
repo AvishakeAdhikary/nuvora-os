@@ -258,6 +258,13 @@ call("POST", "power/poweroff", {}); power()
 start("nvme"); up("starts without the stick"); sign_in("signed in")
 sh("echo kept > /data/media/Shared/kept.txt")
 
+# A container of the owner's own. Here nothing lies around the system, as on a real machine.
+r = call("POST", "own/import", {"text": "docker run -d --name vmtest -p 18080:80 nginx:1.29-alpine"}); ok("own container: the form is filled", r[0] == 200, r[1])
+form = r[1]["app"]; form["name"] = "Test page"
+j = job(call("PUT", "own", form)); ok("own container: installs and starts", j["state"] == "done", j)
+page = sh("for _ in $(seq 30); do curl -sf -m 3 http://127.0.0.1:18080/ && break; sleep 1; done"); ok("own container: its page", "Welcome to nginx" in page, page)
+j = job(call("POST", "apps/own-test-page/remove", {"delete_data": True, "confirm": "delete"})); ok("own container: removed again", j["state"] == "done" and not sh("ss -Hltn sport = :18080"), j)
+
 # Real pressure: a program needs more than the free memory. Its data is random, so compressing it does not help.
 r = call("PUT", "storage/memory", {"memory": {"on": True, "place": "card", "size_mb": 1536}}); ok("disk memory: switched on", r[0] == 200, r[1])
 sh("systemd-run -q --unit=pressure bash -c 'n=2900M; head -c $n /dev/urandom | tee >(sha256sum > /run/before) | tail -c $n | sha256sum > /run/after'")
