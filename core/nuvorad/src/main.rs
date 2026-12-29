@@ -1,5 +1,6 @@
 //! NuvoraOS API and dashboard. Runs without privileges; anything that needs root goes to
 //! `nuvora-helper` as one of the requests in `common::proto`.
+mod agent;
 mod ai;
 mod apps;
 mod auth;
@@ -7,6 +8,7 @@ mod cluster;
 mod db;
 mod files;
 mod jobs;
+mod llm;
 mod logs;
 mod mail;
 mod mailserver;
@@ -21,6 +23,7 @@ mod sound;
 mod system;
 mod terminal;
 mod watch;
+mod web;
 
 use anyhow::Result;
 use axum::extract::Request;
@@ -41,6 +44,7 @@ pub struct App {
     pub limits: auth::Limits,
     pub rooms: share::Rooms,
     pub http: reqwest::Client,
+    pub agent: agent::Memory,
 }
 pub type S = axum::extract::State<Arc<App>>;
 
@@ -114,6 +118,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(nettools::routes())
         .merge(platform::routes())
         .merge(ai::routes())
+        .merge(agent::routes())
         .merge(routines::routes())
         .merge(share::routes())
         .merge(sound::routes())
@@ -143,6 +148,7 @@ pub fn build(db: db::Db) -> Result<Arc<App>> {
         jobs: Default::default(),
         limits: Default::default(),
         rooms: Default::default(),
+        agent: Default::default(),
         http: reqwest::Client::builder().user_agent("NuvoraOS").connect_timeout(std::time::Duration::from_secs(10)).build()?,
     }))
 }
@@ -175,6 +181,7 @@ async fn run() -> Result<()> {
     tokio::spawn(metrics::sampler(app.clone()));
     tokio::spawn(jobs::scheduler(app.clone()));
     tokio::spawn(watch::run(app.clone()));
+    tokio::spawn(agent::listen(app.clone()));
     let l = listener()?;
     l.set_nonblocking(true)?;
     let l = tokio::net::TcpListener::from_std(l)?;

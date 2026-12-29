@@ -209,6 +209,15 @@ pub enum Request {
     Announce { text: String },
     /// Version, health and apps of Home Assistant's Supervisor.
     HomeStatus,
+    /// Who answers in Home Assistant: NuvoraOS's agent, or its own built-in assistant.
+    HomeAgent { on: bool },
+    /// `tools/list` or `tools/call` on the tools that Home Assistant offers to assistants.
+    HomeTool { method: String, params: Value },
+    /// The state of every entity.
+    HomeStates,
+    /// Runs one Home Assistant action, such as `light.turn_on`.
+    HomeAction { domain: String, service: String, data: Value },
+    HomeAutomation { id: String, config: Value },
     /// Whether stored passwords can be read on this board.
     VaultStatus,
     /// The key that opens this card on another board.

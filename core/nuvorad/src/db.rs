@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS documents(collection TEXT NOT NULL, key TEXT NOT NULL
 ";
 
 /// Entries that hold passwords or tokens. They are stored encrypted.
-const SECRET: [&str; 5] = ["ai_providers", "cluster", "ddns", "mail_account", "notify"];
+const SECRET: [&str; 6] = ["agent", "ai_providers", "cluster", "ddns", "mail_account", "notify"];
 
 impl Db {
     /// Encrypt entries that are still readable from before.

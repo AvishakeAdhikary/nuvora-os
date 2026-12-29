@@ -10,7 +10,7 @@ use common::proto::Request;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-fn tools(act: bool) -> Value {
+pub fn tools(act: bool) -> Value {
     let id = json!({ "type": "object", "properties": { "id": { "type": "string", "description": "App id, as given by list_apps" } }, "required": ["id"] });
     let none = json!({ "type": "object", "properties": {} });
     let mut v = vec![
@@ -25,7 +25,7 @@ fn tools(act: bool) -> Value {
     }
     json!(v)
 }
-async fn call(app: &Arc<App>, name: &str, args: &Value, act: bool) -> Result<Value> {
+pub async fn call(app: &Arc<App>, name: &str, args: &Value, act: bool) -> Result<Value> {
     let id = args["id"].as_str().unwrap_or("").to_owned();
     Ok(match name {
         "status" => crate::system::overview(app).await,

@@ -1,0 +1,323 @@
+//! Wake words of the owner's choice. A small model listens for them all the time and tells the satellite to listen.
+//! It knows sounds, not spelling. So the voices of this server say a new word, and the sounds they make are what it
+//! listens for, whatever the language. The owner can add the sounds of their own voice. Recordings are not kept.
+use crate::Places;
+use crate::sherpa::{Reader, Spotter, Stream};
+use anyhow::{Context, Result, bail};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const MOST: usize = 8;
+/// Fewer sounds than this are heard everywhere.
+const LEAST: usize = 5;
+/// How many times the owner can say each word for it.
+const OWN: usize = 12;
+
+/// The words of the settings, separated by commas.
+pub fn list(words: &str) -> Vec<String> {
+    let mut v: Vec<String> = vec![];
+    for w in words.split([',', '،', '、', '，']).map(|w| w.split_whitespace().collect::<Vec<_>>().join(" ")) {
+        if !w.is_empty() && !v.iter().any(|x| x.to_lowercase() == w.to_lowercase()) {
+            v.push(w);
+        }
+    }
+    v
+}
+/// What is known about each word: the sounds of the voices and of the owner.
+pub struct Lessons {
+    file: PathBuf,
+    /// Pronunciations of English words.
+    book: PathBuf,
+    all: Mutex<Value>,
+    /// Counts changes, so that the listener starts again with the new sounds.
+    pub changes: AtomicU64,
+}
+fn sounds(v: &Value) -> impl Iterator<Item = &str> {
+    v.as_array().into_iter().flatten().filter_map(Value::as_str)
+}
+impl Lessons {
+    pub fn load(file: PathBuf, wake: &Path) -> Lessons {
+        let all = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).filter(Value::is_object).unwrap_or_else(|| json!({}));
+        Lessons { file, book: wake.join("en.phone"), all: Mutex::new(all), changes: AtomicU64::new(0) }
+    }
+    fn change(&self, word: &str, part: &str, f: impl FnOnce(&mut Vec<Value>)) -> Result<()> {
+        let mut all = self.all.lock().unwrap_or_else(|e| e.into_inner());
+        let v = &mut all[word.to_lowercase()][part];
+        if !v.is_array() {
+            *v = json!([]);
+        }
+        f(v.as_array_mut().unwrap());
+        self.changes.fetch_add(1, Ordering::Relaxed);
+        let new = self.file.with_extension("new");
+        std::fs::write(&new, all.to_string())?;
+        Ok(std::fs::rename(new, &self.file)?)
+    }
+    fn get(&self, word: &str) -> Value {
+        self.all.lock().unwrap_or_else(|e| e.into_inner())[word.to_lowercase()].clone()
+    }
+    /// How often the owner has said each word for us.
+    pub fn taught(&self, words: &str) -> Value {
+        json!(list(words).iter().map(|w| json!({ "word": w, "own": sounds(&self.get(w)["own"]).count() })).collect::<Vec<_>>())
+    }
+    /// Let the voices say a word that is new. `say` returns the sound of every voice that fits its letters.
+    fn learn(&self, word: &str, reader: &Reader, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>) -> Result<()> {
+        if self.get(word)["voices"].is_array() {
+            return Ok(());
+        }
+        let mut set: BTreeSet<String> = spelled(word, &std::fs::read_to_string(&self.book).unwrap_or_default()).into_iter().collect();
+        for (rate, pcm) in say(word) {
+            // Slower and faster, as people speak.
+            set.extend([0.86, 1.0, 1.16].map(|f| reader.sounds((rate as f64 * f) as u32, &pcm)));
+        }
+        set.retain(|s| s.split(' ').count() >= LEAST);
+        if set.is_empty() {
+            bail!("“{word}” is too short to be told apart from other speech. Use two words, or a longer one.");
+        }
+        self.change(word, "voices", |v| *v = set.into_iter().map(Value::from).collect())
+    }
+    /// One line for each way to say a word. The first number pushes the model towards the word, the second is how sure it has to be.
+    fn keywords(&self, words: &[String], level: &str) -> String {
+        let (push, sure) = match level {
+            "strict" => (1.0, 0.35),
+            "easy" => (2.0, 0.15),
+            _ => (1.5, 0.25),
+        };
+        let mut seen = BTreeSet::new();
+        let mut out = String::new();
+        for (n, w) in words.iter().enumerate() {
+            let k = self.get(w);
+            for s in sounds(&k["own"]).chain(sounds(&k["voices"])) {
+                if seen.insert(s.to_owned()) {
+                    out += &format!("{s} :{push} #{sure} @{n}\n");
+                }
+            }
+        }
+        out
+    }
+    pub fn forget(&self, word: &str) -> Result<()> {
+        self.change(word, "own", Vec::clear)
+    }
+}
+/// How the book says a phrase of English words is spoken. Empty when it does not know them all.
+fn spelled(phrase: &str, book: &str) -> Vec<String> {
+    let mut all = vec![String::new()];
+    for w in phrase.to_uppercase().split_whitespace() {
+        let ways: Vec<&str> = book.lines().filter_map(|l| l.split_once(' ')).filter(|(k, _)| k.split('(').next() == Some(w)).map(|(_, p)| p.trim()).collect();
+        all = all.iter().flat_map(|a| ways.iter().map(move |p| format!("{a} {p}").trim().to_owned())).take(6).collect();
+    }
+    all
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+/// Which source is the microphone. Without one, the default would be the sound of our own speaker.
+fn microphone() -> Option<String> {
+    let o = Command::new("pactl").args(["get-default-source"]).output().ok()?;
+    let usual = String::from_utf8_lossy(&o.stdout).trim().to_owned();
+    if o.status.success() && !usual.is_empty() && !usual.ends_with(".monitor") {
+        return Some(usual);
+    }
+    let o = Command::new("pactl").args(["list", "short", "sources"]).output().ok()?;
+    String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.split('\t').nth(1)).find(|n| !n.ends_with(".monitor")).map(str::to_owned)
+}
+/// What the settings say about wake words.
+pub struct Wish {
+    pub words: String,
+    pub level: String,
+}
+/// Runs for as long as the service. `state` tells the dashboard what is going on.
+pub fn run(places: Arc<Places>, wish: &Wish, state: Arc<Mutex<Value>>, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>) {
+    let set = |k: &str, v: Value| state.lock().unwrap_or_else(|e| e.into_inner())[k] = v;
+    let words = list(&wish.words);
+    if words.len() > MOST {
+        return set("error", json!(format!("Use at most {MOST} wake words.")));
+    }
+    let mut wrong = vec![];
+    match Reader::open(&places.lib, &places.wake) {
+        Ok(r) => {
+            for w in &words {
+                if let Err(e) = places.lessons.learn(w, &r, say) {
+                    wrong.push(format!("{e:#}"));
+                }
+            }
+        }
+        Err(e) => wrong.push(format!("{e:#}")),
+    }
+    set("error", if wrong.is_empty() { Value::Null } else { json!(wrong.join(" ")) });
+    loop {
+        let version = places.lessons.changes.load(Ordering::Relaxed);
+        let ears = match places.spotter(&places.lessons.keywords(&words, &wish.level)) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("own wake words: {e:#}");
+                if wrong.is_empty() {
+                    set("error", json!(format!("{e:#}")));
+                }
+                return;
+            }
+        };
+        println!("listening for {} own wake words", words.len());
+        let fresh = || places.lessons.changes.load(Ordering::Relaxed) == version;
+        while fresh() {
+            let Some(mic) = microphone() else {
+                set("listening", json!(false));
+                std::thread::sleep(Duration::from_secs(5));
+                continue;
+            };
+            set("listening", json!(true));
+            let heard = |n: &str| {
+                let accepted = tell(&places.satellite);
+                if let Err(e) = &accepted {
+                    eprintln!("own wake words: {e:#}");
+                }
+                let word = n.parse().ok().and_then(|n: usize| words.get(n)).cloned();
+                set("last", json!({ "word": word, "at": now(), "accepted": accepted.unwrap_or(false) }));
+            };
+            if let Err(e) = ears.stream().and_then(|s| follow(&s, &mic, &fresh, heard)) {
+                eprintln!("own wake words: {e:#}");
+            }
+            set("listening", json!(false));
+            if fresh() {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        }
+    }
+}
+struct Mic(Child);
+impl Mic {
+    fn open(name: &str) -> Result<Mic> {
+        Ok(Mic(Command::new("parec").args(["--raw", "--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=100", "--client-name=Wake words", "-d", name]).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().context("the microphone could not be opened")?))
+    }
+    /// The next tenth of a second; nothing when the microphone is gone.
+    fn next(&mut self) -> Option<Vec<f32>> {
+        let mut b = [0u8; 3200];
+        self.0.stdout.as_mut()?.read_exact(&mut b).ok()?;
+        Some(b.chunks_exact(2).map(|x| i16::from_le_bytes([x[0], x[1]]) as f32 / 32768.0).collect())
+    }
+}
+impl Drop for Mic {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+fn follow(s: &Stream, name: &str, fresh: &dyn Fn() -> bool, heard: impl Fn(&str)) -> Result<()> {
+    let mut mic = Mic::open(name)?;
+    while let Some(pcm) = mic.next().filter(|_| fresh()) {
+        if let Some(w) = s.feed(&pcm) {
+            heard(&w);
+        }
+    }
+    Ok(())
+}
+/// The owner says a word once, into the microphone of this server. Only its sounds are kept.
+pub fn teach(places: &Places, word: &str) -> Result<Value> {
+    let name = microphone().context("There is no microphone. Plug one in, or connect one on the Sound page.")?;
+    let r = Reader::open(&places.lib, &places.wake)?;
+    let mut mic = Mic::open(&name)?;
+    let (mut pcm, start) = (vec![], Instant::now());
+    while pcm.len() < 16000 * 35 / 10 && start.elapsed() < Duration::from_secs(8) {
+        pcm.extend(mic.next().context("The microphone stopped.")?);
+    }
+    drop(mic);
+    let s = r.sounds(16000, &pcm);
+    let n = s.split_whitespace().count();
+    if n < LEAST {
+        bail!("Nothing clear was heard. Speak up right after you press the button.");
+    }
+    if n > 40 {
+        bail!("That was more than the wake word. Say only the word.");
+    }
+    places.lessons.change(word, "own", |v| {
+        v.push(json!(s));
+        v.push(json!(r.sounds(14900, &pcm)));
+        v.push(json!(r.sounds(17200, &pcm)));
+        v.dedup();
+        let extra = v.len().saturating_sub(OWN * 3);
+        v.drain(..extra);
+    })?;
+    Ok(json!({ "sounds": n }))
+}
+/// Ask the satellite to listen, as a button on it would. It says no while it is muted or busy.
+fn tell(address: &str) -> Result<bool> {
+    let to = address.parse().context("bad satellite address")?;
+    let s = std::net::TcpStream::connect_timeout(&to, Duration::from_secs(2)).context("the speaker part does not answer")?;
+    s.set_read_timeout(Some(Duration::from_millis(1500)))?;
+    let (mut ws, _) = tungstenite::client(format!("ws://{address}/v2"), s).map_err(|e| anyhow::anyhow!("{e}"))?;
+    ws.send(json!({ "command": "listening_start" }).to_string().into())?;
+    let mut started = false;
+    // It first reports how things are, then what the command changed.
+    while let Ok(m) = ws.read() {
+        if let tungstenite::Message::Text(t) = m {
+            let v: Value = serde_json::from_str(&t).unwrap_or(Value::Null);
+            if v["event"] == "state" && v["data"]["state"] != "idle" {
+                started = true;
+                break;
+            }
+        }
+    }
+    let _ = ws.close(None);
+    let _ = ws.flush();
+    Ok(started)
+}
+
+/// The model hears a word in the recording that comes with it.
+pub fn check(places: &Places) -> Result<()> {
+    let ears = Spotter::open(&places.lib, &places.wake, Some(&places.npu.join("wake")), "L AY1 T AH1 P :1.5 #0.25 @x\n")?;
+    let (rate, pcm) = crate::wyoming::read_wav(&std::fs::read(places.wake.join("test_wavs/en_0.wav"))?)?;
+    if ears.find(rate, &pcm)?.is_empty() {
+        bail!("the model did not hear the word in its test recording");
+    }
+    Ok(())
+}
+/// For tests: every word in some recordings.
+pub fn spot(places: &Places, words: &str, level: &str, say: &dyn Fn(&str) -> Vec<(u32, Vec<f32>)>, files: &[&String]) -> Result<()> {
+    let (words, r) = (list(words), Reader::open(&places.lib, &places.wake)?);
+    for w in &words {
+        places.lessons.learn(w, &r, say)?;
+    }
+    let ears = places.spotter(&places.lessons.keywords(&words, level))?;
+    for f in files {
+        let (rate, pcm) = crate::wyoming::read_wav(&std::fs::read(f)?)?;
+        let heard: Vec<_> = ears.find(rate, &pcm)?.iter().filter_map(|n| words.get(n.parse::<usize>().ok()?).cloned()).collect();
+        println!("{}", json!({ "file": f, "heard": heard, "runs": places.status() }));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const BOOK: &str = "HEY HH EY1\nA AH0\nA(1) EY1\nCOMPUTER K AH0 M P\n";
+    #[test]
+    fn the_book_gives_every_way_to_say_it() {
+        assert_eq!(spelled("a Computer", BOOK), ["AH0 K AH0 M P", "EY1 K AH0 M P"]);
+        assert!(spelled("Hey Nuvora", BOOK).is_empty());
+        assert!(spelled("नमस्ते", BOOK).is_empty());
+    }
+    #[test]
+    fn words_of_the_settings() {
+        assert_eq!(list(" Hey  Nuvora, hey nuvora ,नमस्ते घर,, 你好，"), ["Hey Nuvora", "नमस्ते घर", "你好"]);
+        assert!(list(" , ").is_empty());
+    }
+    #[test]
+    fn own_sounds_come_first_and_can_be_forgotten() {
+        let f = std::env::temp_dir().join(format!("lessons-{}", std::process::id()));
+        let l = Lessons::load(f.clone(), Path::new("/none"));
+        l.change("Hey", "voices", |v| v.push(json!("A B C D E"))).unwrap();
+        l.change("hey", "own", |v| v.push(json!("F G H I J"))).unwrap();
+        let l = Lessons::load(f.clone(), Path::new("/none"));
+        assert_eq!(l.keywords(&["HEY".into()], ""), "F G H I J :1.5 #0.25 @0\nA B C D E :1.5 #0.25 @0\n");
+        assert_eq!(l.taught("hey")[0]["own"], 1);
+        l.forget("hey").unwrap();
+        assert_eq!(l.keywords(&["hey".into()], "strict"), "A B C D E :1 #0.35 @0\n");
+        std::fs::remove_file(f).unwrap();
+    }
+}

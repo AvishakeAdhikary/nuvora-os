@@ -1,4 +1,6 @@
 //! Local and remote language models, and image recognition on the NPU.
+use crate::agent::Event;
+use crate::llm::{self, Limits, Msg, Provider};
 use crate::{App, E, R, S, not_found, ok};
 use anyhow::{Context, Result};
 use axum::body::{Body, Bytes};
@@ -7,23 +9,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::{Json, Router, routing::*};
 use common::proto::installed;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const LOCAL: &str = "http://127.0.0.1:8085";
+pub const LOCAL: &str = "http://127.0.0.1:8085";
 const NPU: &str = "http://127.0.0.1:8990";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Provider {
-    name: String,
-    /// Base address of an OpenAI-compatible API, ending in `/v1`.
-    url: String,
-    #[serde(default)]
-    key: String,
-    #[serde(default)]
-    model: String,
-}
 fn models_dir() -> std::path::PathBuf {
     common::media_dir().join("Models")
 }
@@ -50,7 +42,7 @@ async fn status(State(app): S) -> R {
     Ok(Json(json!({
         "local": { "installed": installed("llama").is_some(), "ready": fine(llm), "model": installed("llama").and_then(|i| i.settings.get("model").cloned()), "models": models, "suggested": suggested() },
         "npu": { "installed": installed("npu-vision").is_some(), "ready": fine(npu) },
-        "providers": p.iter().map(|p| json!({ "name": p.name, "url": p.url, "model": p.model, "key_set": !p.key.is_empty() })).collect::<Vec<_>>(),
+        "providers": p.iter().map(|p| json!({ "name": p.name, "url": p.url, "model": p.model, "api": if p.anthropic() { "anthropic" } else { "openai" }, "key_set": !p.key.is_empty() })).collect::<Vec<_>>(),
     })))
 }
 #[derive(Deserialize)]
@@ -100,6 +92,9 @@ async fn providers(State(app): S, Json(mut new): Json<Vec<Provider>>) -> R {
         if !p.url.starts_with("https://") && !p.url.starts_with("http://") || p.name.is_empty() || p.name == "local" {
             return Err(anyhow::anyhow!("Each provider needs a name and an http(s) address.").into());
         }
+        if !["", "openai", "anthropic"].contains(&p.api.as_str()) {
+            return Err(anyhow::anyhow!("Choose the OpenAI or the Anthropic protocol.").into());
+        }
         p.url = p.url.trim_end_matches('/').to_owned();
         if p.key.is_empty() {
             // Keep a stored key only while the address stays the same, so it cannot be sent elsewhere.
@@ -109,32 +104,91 @@ async fn providers(State(app): S, Json(mut new): Json<Vec<Provider>>) -> R {
     app.db.set("ai_providers", &new)?;
     ok()
 }
-fn target(app: &App, provider: &str) -> Result<(String, String, String)> {
-    if provider.is_empty() || provider == "local" {
-        return Ok((format!("{LOCAL}/v1"), String::new(), "local".into()));
-    }
-    let p = app.db.get::<Vec<Provider>>("ai_providers").into_iter().find(|p| p.name == provider).context("That provider is not set up.")?;
-    Ok((p.url, p.key, p.model))
-}
 /// One question, one answer. Used by routines.
-pub async fn ask(app: &App, provider: &str, system: &str, text: &str) -> Result<String> {
-    let (url, key, model) = target(app, provider)?;
-    let body = json!({ "model": model, "messages": [{ "role": "system", "content": system }, { "role": "user", "content": text }], "max_tokens": 600 });
-    let r = app.http.post(format!("{url}/chat/completions")).bearer_auth(key).json(&body).timeout(std::time::Duration::from_secs(900)).send().await.map_err(|e| anyhow::anyhow!("{}", e.without_url()))?;
-    let code = r.status();
-    let v: Value = r.json().await.unwrap_or_default();
-    v["choices"][0]["message"]["content"].as_str().map(str::to_owned).with_context(|| format!("the model gave no answer (HTTP {code})"))
+pub async fn ask(app: &App, name: &str, system: &str, text: &str) -> Result<String> {
+    let p = crate::agent::provider(app, name)?;
+    let msgs = [Msg::User(text.into())];
+    let one = llm::turn(&app.http, &p, system, &msgs, &[], Limits { max_tokens: 1500, temperature: None }, |_| true);
+    let t = tokio::time::timeout(std::time::Duration::from_secs(900), one).await.context("the model took too long")??;
+    if t.text.trim().is_empty() { Err(anyhow::anyhow!("the model gave no answer")) } else { Ok(t.text) }
 }
 #[derive(Deserialize)]
 struct Chat {
     #[serde(default)]
     provider: String,
-    messages: Value,
+    #[serde(default)]
+    messages: Vec<Said>,
+    /// Let the model use the assistant's tools and the owner's commands. `talk` names the conversation.
+    #[serde(default)]
+    tools: bool,
+    #[serde(default)]
+    talk: String,
 }
+#[derive(Deserialize)]
+struct Said {
+    role: String,
+    content: String,
+}
+/// Streams the answer the way OpenAI does, whatever the provider speaks. Tool use comes as `{"tool": …}` between.
 async fn chat(State(app): S, Json(b): Json<Chat>) -> Result<Response, E> {
-    let (url, key, model) = target(&app, &b.provider)?;
-    let r = app.http.post(format!("{url}/chat/completions")).bearer_auth(key).json(&json!({ "model": model, "messages": b.messages, "stream": true })).send().await.map_err(|e| anyhow::anyhow!("The model is not reachable: {}", e.without_url()))?;
-    pass(r)
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Event>();
+    let p = crate::agent::provider(&app, &b.provider)?;
+    if b.messages.is_empty() {
+        return Err(anyhow::anyhow!("Write something first.").into());
+    }
+    let work = async move {
+        if b.tools {
+            let mut s: crate::agent::Settings = app.db.get("agent");
+            s.provider = p.name;
+            let text = b.messages.last().map(|m| m.content.clone()).unwrap_or_default();
+            crate::agent::run(&app, &s, crate::agent::Ask { talk: &format!("chat {}", b.talk), text: &text, voice: false, language: "" }, Some(&tx)).await.map(drop)
+        } else {
+            let sys: Vec<&str> = b.messages.iter().filter(|m| m.role == "system").map(|m| m.content.as_str()).collect();
+            let msgs: Vec<Msg> = b.messages.iter().filter(|m| m.role != "system").map(|m| if m.role == "user" { Msg::User(m.content.clone()) } else { Msg::Assistant { text: m.content.clone(), calls: vec![], raw: Value::Null } }).collect();
+            llm::turn(&app.http, &p, &sys.join("\n"), &msgs, &[], Limits { max_tokens: 4000, temperature: None }, |t| tx.send(Event::Text(t.into())).is_ok()).await.map(drop)
+        }
+    };
+    // The work runs inside the answer: when the browser goes away, it ends.
+    let lines = futures_util::stream::unfold((Box::pin(work), rx, false), |(mut work, mut rx, done)| async move {
+        if done {
+            return None;
+        }
+        let line = |v: Value| format!("data: {v}\n\n");
+        let say = |e: Event| match e {
+            Event::Text(t) => line(json!({ "choices": [{ "delta": { "content": t } }] })),
+            Event::Tool(v) => line(json!({ "tool": v })),
+        };
+        tokio::select! {
+            biased;
+            Some(e) = rx.recv() => Some((say(e), (work, rx, false))),
+            r = &mut work => {
+                let mut o: String = std::iter::from_fn(|| rx.try_recv().ok()).map(say).collect();
+                if let Err(e) = r {
+                    o += &line(json!({ "error": { "message": format!("{e:#}") } }));
+                }
+                Some((o + "data: [DONE]\n\n", (work, rx, true)))
+            }
+        }
+    });
+    Ok(Response::builder().header("content-type", "text/event-stream").header("cache-control", "no-store").body(Body::from_stream(futures_util::StreamExt::map(lines, Ok::<_, std::convert::Infallible>)))?)
+}
+/// The models a provider offers. A key that is already stored is used for the same address only.
+async fn offers(State(app): S, Json(mut p): Json<Provider>) -> R {
+    if !p.url.starts_with("https://") && !p.url.starts_with("http://") {
+        return Err(anyhow::anyhow!("Each provider needs a name and an http(s) address.").into());
+    }
+    p.url = p.url.trim_end_matches('/').to_owned();
+    if p.key.is_empty() {
+        p.key = app.db.get::<Vec<Provider>>("ai_providers").into_iter().find(|o| o.name == p.name && o.url == p.url).map(|o| o.key).unwrap_or_default();
+    }
+    let r = p.sign(app.http.get(format!("{}/models", p.url))).timeout(std::time::Duration::from_secs(20)).send().await.map_err(|e| anyhow::anyhow!("The provider does not answer: {}", e.without_url()))?;
+    if !r.status().is_success() {
+        return Err(anyhow::anyhow!("The provider refused (HTTP {}). Check the address and the key.", r.status().as_u16()).into());
+    }
+    let v: Value = r.json().await.unwrap_or_default();
+    let mut m: Vec<&str> = v["data"].as_array().into_iter().flatten().filter_map(|m| m["id"].as_str()).collect();
+    m.sort_unstable();
+    Ok(Json(json!(m)))
 }
 fn pass(r: reqwest::Response) -> Result<Response, E> {
     let kind = r.headers().get("content-type").cloned();
@@ -165,6 +219,7 @@ pub fn routes() -> Router<Arc<App>> {
         .route("/ai/models", post(download))
         .route("/ai/models/{file}", delete(delete_model))
         .route("/ai/providers", put(providers))
+        .route("/ai/providers/models", post(offers))
         .route("/ai/chat", post(chat))
         .route("/ai/vision", post(vision).layer(axum::extract::DefaultBodyLimit::max(20 << 20)))
 }

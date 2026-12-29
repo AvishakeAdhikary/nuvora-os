@@ -1,11 +1,12 @@
 //! The Wyoming protocol: one JSON line per event, followed by optional JSON data and raw sound.
-use crate::Voice;
-use crate::sherpa::{Ears, Kind, Mouth};
+use crate::sherpa::{Hear, Mouth, Sink};
+use crate::{Places, Voice};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 const LIMIT: usize = 4 << 20;
 /// Two minutes at 16 kHz. Longer recordings are cut off.
@@ -51,66 +52,57 @@ pub fn write(w: &mut impl Write, kind: &str, data: Value, sound: &[u8]) -> Resul
     Ok(w.write_all(&b)?)
 }
 
-/// Where the speech models are.
-pub struct Models {
-    pub lib: String,
-    pub general: String,
-    pub npu: bool,
-    /// Holds a folder for each language that needs a model of its own.
-    pub indic: std::path::PathBuf,
-}
-impl Models {
-    /// The language whose model understands `language`; empty for the general one.
-    fn key(&self, language: &str) -> String {
-        crate::own_model(&self.indic, language).map(|_| language.split(['-', '_']).next().unwrap_or("").to_owned()).unwrap_or_default()
-    }
-    fn open(&self, key: &str, language: &str) -> Result<Ears> {
-        let e = match crate::own_model(&self.indic, key) {
-            Some(m) => Ears::open(&self.lib, &m, Kind::NemoCtc, false, "")?,
-            None => Ears::open(&self.lib, &self.general, Kind::SenseVoice, self.npu, language)?,
-        };
-        println!("Speech recognition{} runs on the {}", if key.is_empty() { String::new() } else { format!(" for {key}") }, if e.engine() == "npu" { "NPU" } else { "processor" });
-        Ok(e)
-    }
-}
 pub struct Speech {
-    models: Models,
+    places: Arc<Places>,
     /// For the language of the settings, always loaded.
-    ears: (String, Ears),
+    ears: (String, Box<dyn Hear>),
     /// For one more language, when somebody speaks it.
-    other: Mutex<Option<(String, Ears)>>,
+    other: Mutex<Option<(String, Box<dyn Hear>)>>,
     language: String,
     voices: Vec<Voice>,
     /// The voice for requests that do not name one.
     usual: String,
+    speed: f32,
     loaded: Mutex<Option<(String, Mouth)>>,
+    /// The owner's wake words and what became of them.
+    own: Arc<Mutex<Value>>,
+    pub wish: crate::wake::Wish,
 }
 const RECOGNISED: [&str; 5] = ["en", "zh", "ja", "ko", "yue"];
 impl Speech {
-    pub fn new(models: Models, language: &str, voices: Vec<Voice>, usual: String) -> Result<Speech> {
-        let key = models.key(language);
-        let ears = (key.clone(), models.open(&key, language)?);
-        Ok(Speech { models, ears, other: Mutex::new(None), language: language.to_owned(), voices, usual, loaded: Mutex::new(None) })
+    pub fn new(places: Arc<Places>, language: &str, voices: Vec<Voice>, usual: String, speed: f32, own: Arc<Mutex<Value>>, wish: crate::wake::Wish) -> Result<Speech> {
+        let key = key(&places, language);
+        let ears = (key.clone(), places.ears(&key, language)?);
+        Ok(Speech { places, ears, other: Mutex::new(None), language: language.to_owned(), voices, usual, speed, loaded: Mutex::new(None), own, wish })
     }
     fn hear(&self, rate: u32, pcm: &[f32], language: &str) -> Result<String> {
-        let key = self.models.key(if language.is_empty() { &self.language } else { language });
-        if key == self.ears.0 {
-            return self.ears.1.listen(rate, pcm);
-        }
-        let mut o = self.other.lock().unwrap_or_else(|e| e.into_inner());
-        if o.as_ref().is_none_or(|(k, _)| *k != key) {
-            // Drop the old one first: each needs a few hundred MB.
-            *o = None;
-            *o = Some((key.clone(), self.models.open(&key, "auto")?));
-        }
-        o.as_ref().unwrap().1.listen(rate, pcm)
+        let t = Instant::now();
+        let key = key(&self.places, if language.is_empty() { &self.language } else { language });
+        let text = if key == self.ears.0 {
+            self.ears.1.listen(rate, pcm)?
+        } else {
+            let mut o = self.other.lock().unwrap_or_else(|e| e.into_inner());
+            if o.as_ref().is_none_or(|(k, _)| *k != key) {
+                // Drop the old one first: each needs a few hundred MB.
+                *o = None;
+                *o = Some((key.clone(), self.places.ears(&key, "auto")?));
+            }
+            o.as_ref().unwrap().1.listen(rate, pcm)?
+        };
+        self.took(if key.is_empty() { "engine" } else { "engine_indic" }, pcm.len(), rate, t);
+        Ok(text)
+    }
+    /// How fast the last piece of work was.
+    fn took(&self, job: &'static str, samples: usize, rate: u32, t: Instant) {
+        let round = |x: f64| (x * 100.0).round() / 100.0;
+        self.places.note(job, "last", json!({ "sound_s": round(samples as f64 / rate.max(1) as f64), "took_s": round(t.elapsed().as_secs_f64()) }));
     }
     fn info(&self) -> Value {
         let by = |n: &str, u: &str| json!({ "name": n, "url": u });
         let languages = |l: &str| json!([l.replace('_', "-"), l.split('_').next()]);
-        let recognised: Vec<&str> = RECOGNISED.into_iter().chain(["hi", "bn"].into_iter().filter(|l| !self.models.key(l).is_empty())).collect();
+        let recognised: Vec<&str> = RECOGNISED.into_iter().chain(["hi", "bn"].into_iter().filter(|l| !key(&self.places, l).is_empty())).collect();
         json!({
-            "asr": [{ "name": "NuvoraOS", "description": format!("Speech recognition on the {}", self.ears.1.engine().to_uppercase()), "installed": true, "version": "1", "attribution": by("NuvoraOS", "https://github.com/k2-fsa/sherpa-onnx"),
+            "asr": [{ "name": "NuvoraOS", "description": "Speech recognition", "installed": true, "version": "1", "attribution": by("NuvoraOS", "https://github.com/k2-fsa/sherpa-onnx"),
                 "models": [{ "name": "nuvora", "description": "SenseVoice Small and IndicConformer", "installed": true, "version": "2", "attribution": by("FunAudioLLM and AI4Bharat", "https://github.com/FunAudioLLM/SenseVoice"), "languages": recognised }] }],
             "tts": [{ "name": "NuvoraOS", "description": "Speech output", "installed": true, "version": "1", "attribution": by("NuvoraOS", "https://github.com/k2-fsa/sherpa-onnx"),
                 "voices": self.voices.iter().map(|v| json!({ "name": v.name, "description": v.name, "installed": true, "version": "1", "attribution": by("Piper", "https://github.com/OHF-Voice/piper1-gpl"), "languages": languages(&v.language) })).collect::<Vec<_>>() }],
@@ -129,20 +121,40 @@ impl Speech {
             .or(usual)
             .unwrap_or(&self.voices[0])
     }
-    fn say(&self, text: &str, want: &Value) -> Result<(u32, Vec<f32>)> {
-        let v = self.pick(text, want);
+    fn say(&self, text: &str, want: &Value, out: Sink) -> Result<()> {
+        self.with(self.pick(text, want), text, out)
+    }
+    fn with(&self, v: &Voice, text: &str, out: Sink) -> Result<()> {
+        let t = Instant::now();
         let mut l = self.loaded.lock().unwrap_or_else(|e| e.into_inner());
         if l.as_ref().is_none_or(|(n, _)| *n != v.name) {
             // One voice at a time: each needs about 100 MB.
             *l = None;
-            *l = Some((v.name.clone(), Mouth::open(&self.models.lib, &v.dir)?));
+            *l = Some((v.name.clone(), self.places.mouth(v)?));
         }
-        l.as_ref().unwrap().1.say(text, v.speaker, 1.0)
+        let (mut n, mut rate) = (0, 0);
+        l.as_ref().unwrap().1.say(text, v.speaker, self.speed, &mut |r, p| {
+            (n, rate) = (n + p.len(), r);
+            out(r, p)
+        })?;
+        self.took("engine_voice", n, rate, t);
+        Ok(())
     }
+    /// A text as every voice that can read it says it.
+    pub fn recorded(&self, text: &str) -> Vec<(u32, Vec<f32>)> {
+        crate::suited(&self.voices, text).filter_map(|v| {
+            // Not through `loaded`: the usual voice stays ready for answers.
+            crate::record(&self.places.mouth(v).ok()?, v, text)
+        }).collect()
+    }
+}
+/// The language whose model understands `language`; empty for the general one.
+fn key(places: &Places, language: &str) -> String {
+    crate::own_model(&places.indic, language).map(|_| language.split(['-', '_']).next().unwrap_or("").to_owned()).unwrap_or_default()
 }
 
 /// The language that a text's letters give away.
-fn script(text: &str) -> Option<&'static str> {
+pub fn script(text: &str) -> Option<&'static str> {
     text.chars().find_map(|c| match c {
         '\u{0900}'..='\u{097f}' => Some("hi"),
         '\u{0980}'..='\u{09ff}' => Some("bn"),
@@ -151,11 +163,10 @@ fn script(text: &str) -> Option<&'static str> {
     })
 }
 
-pub fn serve(addr: &str, s: Speech) -> Result<()> {
+pub fn serve(addr: &str, s: Arc<Speech>) -> Result<()> {
     let l = TcpListener::bind(addr)?;
-    let s = Arc::new(s);
     // Load the usual voice now, so that the first answer is not slow.
-    s.say("Ready.", &Value::Null)?;
+    s.say("Ready.", &Value::Null, &mut |_, _| Ok(()))?;
     for c in l.incoming().flatten() {
         let s = s.clone();
         std::thread::spawn(move || {
@@ -199,13 +210,38 @@ fn talk(c: TcpStream, s: &Speech) -> Result<()> {
             }
             "synthesize" => {
                 let text = e.data["text"].as_str().unwrap_or("").trim().to_owned();
-                let (rate, pcm) = if text.is_empty() { (22050, vec![]) } else { s.say(&text, &e.data["voice"])? };
-                let form = json!({ "rate": rate, "width": 2, "channels": 1 });
-                write(&mut out, "audio-start", form.clone(), &[])?;
-                for c in pcm.chunks(4096) {
-                    write(&mut out, "audio-chunk", form.clone(), &bytes(c))?;
+                let form = |rate: u32| json!({ "rate": rate, "width": 2, "channels": 1 });
+                let mut begun = false;
+                if !text.is_empty() {
+                    s.say(&text, &e.data["voice"], &mut |rate, pcm| {
+                        if !begun {
+                            write(&mut out, "audio-start", form(rate), &[])?;
+                            begun = true;
+                        }
+                        pcm.chunks(4096).try_for_each(|c| write(&mut out, "audio-chunk", form(rate), &bytes(c)))
+                    })?;
+                }
+                if !begun {
+                    write(&mut out, "audio-start", form(22050), &[])?;
                 }
                 write(&mut out, "audio-stop", json!({}), &[])?;
+            }
+            // Requests of our own, from the dashboard.
+            "nuvora-status" => {
+                let mut w = s.own.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                w["words"] = s.places.lessons.taught(&s.wish.words);
+                write(&mut out, "nuvora-status", json!({ "jobs": s.places.status(), "wake": w }), &[])?;
+            }
+            "nuvora-teach" | "nuvora-forget" => {
+                let word = e.data["word"].as_str().unwrap_or("");
+                let r = if !crate::wake::list(&s.wish.words).iter().any(|w| w == word) {
+                    Err(anyhow::anyhow!("Save this wake word first."))
+                } else if e.kind == "nuvora-teach" {
+                    crate::wake::teach(&s.places, word)
+                } else {
+                    s.places.lessons.forget(word).map(|()| json!({}))
+                };
+                write(&mut out, &e.kind, r.unwrap_or_else(|e| json!({ "error": format!("{e:#}") })), &[])?;
             }
             _ => {}
         }

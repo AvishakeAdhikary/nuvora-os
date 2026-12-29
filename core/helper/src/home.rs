@@ -244,7 +244,8 @@ pub fn link_voice(p: &mut Progress) -> Result<Value> {
     let mut s = Socket::open(&t)?;
     let list = s.ask(json!({ "type": "assist_pipeline/pipeline/list" }))?;
     let old = list["pipelines"].as_array().into_iter().flatten().find(|x| x["name"] == "NuvoraOS").map(|x| x["id"].clone());
-    let mut want = json!({ "name": "NuvoraOS", "language": lang, "conversation_engine": "conversation.home_assistant", "conversation_language": lang, "prefer_local_intents": true,
+    let engine = engine(&t, p)?;
+    let mut want = json!({ "name": "NuvoraOS", "language": lang, "conversation_engine": engine, "conversation_language": lang, "prefer_local_intents": true,
         "stt_engine": stt, "stt_language": lang, "tts_engine": tts, "tts_language": lang, "tts_voice": null, "wake_word_entity": null, "wake_word_id": null });
     let id = match old {
         Some(id) => {
@@ -265,6 +266,91 @@ pub fn link_voice(p: &mut Progress) -> Result<Value> {
         done.push("Everything is already connected".into());
     }
     Ok(json!(done))
+}
+
+const OWN: &str = "conversation.home_assistant";
+fn agent_on() -> bool {
+    crate::util::load::<Value>("agent.json")["on"] == true
+}
+/// The entity that answers. With the agent on, Home Assistant also gets the two connections the agent needs:
+/// one to ask it, and one that lets it use what Home Assistant exposes to assistants.
+fn engine(t: &str, p: &mut Progress) -> Result<Value> {
+    if !agent_on() {
+        return Ok(json!(OWN));
+    }
+    p.say("Connecting the agent", None);
+    add(t, "mcp_server", json!({}))?;
+    add(t, "wyoming", json!({ "host": "127.0.0.1", "port": 10301 }))?;
+    entity(t, "conversation.", "nuvoraos")
+}
+/// Switch between the agent and Home Assistant's own assistant.
+pub fn set_agent(on: bool, p: &mut Progress) -> Result<Value> {
+    crate::util::save("agent.json", &json!({ "on": on }))?;
+    if installed(ID).is_none_or(|i| !i.enabled) {
+        return Ok(Value::Null);
+    }
+    if installed("voice").is_some_and(|i| i.enabled) {
+        return link_voice(p);
+    }
+    // Without the Voice app, phones and browsers still use Home Assistant's preferred assistant.
+    onboard(p)?;
+    let t = ready(p)?;
+    let e = engine(&t, p)?;
+    let mut s = Socket::open(&t)?;
+    let list = s.ask(json!({ "type": "assist_pipeline/pipeline/list" }))?;
+    let mut x = list["pipelines"].as_array().into_iter().flatten().find(|x| x["id"] == list["preferred_pipeline"]).cloned().context("Home Assistant has no assistant yet")?;
+    let id = x["id"].take();
+    let o = x.as_object_mut().context("no assistant")?;
+    o.remove("id");
+    o.insert("type".into(), json!("assist_pipeline/pipeline/update"));
+    o.insert("pipeline_id".into(), id);
+    o.insert("conversation_engine".into(), e);
+    o.insert("prefer_local_intents".into(), json!(on));
+    s.ask(x)?;
+    Ok(Value::Null)
+}
+
+fn words(s: &str) -> bool {
+    !s.is_empty() && s.len() < 80 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+/// The tools Home Assistant offers to assistants. They only reach what the owner exposed there.
+pub fn tool(method: &str, params: &Value) -> Result<Value> {
+    if !matches!(method, "tools/list" | "tools/call") {
+        bail!("not a tool request");
+    }
+    let t = token()?;
+    let mut r = agent().post(format!("{BASE}/api/mcp/assist")).header("Authorization", &format!("Bearer {t}")).header("Accept", "application/json").send_json(json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))?;
+    let code = r.status().as_u16();
+    let v: Value = r.body_mut().read_json().unwrap_or(Value::Null);
+    if let Some(e) = v["error"]["message"].as_str() {
+        bail!("Home Assistant: {e}");
+    }
+    if code != 200 {
+        bail!("Home Assistant does not offer its tools yet (HTTP {code}). Turn the agent on again to connect it");
+    }
+    Ok(v["result"].clone())
+}
+pub fn states() -> Result<Value> {
+    Ok(send(Some(&token()?), "/api/states", None)?.1)
+}
+pub fn run(domain: &str, service: &str, data: &Value) -> Result<Value> {
+    if !words(domain) || !words(service) {
+        bail!("write the action like light.turn_on");
+    }
+    let data = if data.is_object() { data.clone() } else { json!({}) };
+    match send(Some(&token()?), &format!("/api/services/{domain}/{service}"), Some(&data))? {
+        (200, v) => Ok(v),
+        (c, v) => bail!("Home Assistant refused {domain}.{service} (HTTP {c}): {}", v["message"].as_str().unwrap_or("")),
+    }
+}
+pub fn automation(id: &str, config: &Value) -> Result<Value> {
+    if !words(id) {
+        bail!("an automation's id has lower-case letters, digits and underscores");
+    }
+    match send(Some(&token()?), &format!("/api/config/automation/config/{id}"), Some(config))? {
+        (200, v) => Ok(v),
+        (c, v) => bail!("Home Assistant refused the automation (HTTP {c}): {}", v["message"].as_str().unwrap_or("")),
+    }
 }
 
 /// Plugging in a microphone or choosing another language is all the owner has to do: this tells Home Assistant.
