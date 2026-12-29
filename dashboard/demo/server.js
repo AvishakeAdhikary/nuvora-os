@@ -75,7 +75,7 @@ function devices() {
     chip: [{ id: "npu", present: true, load: live().npu.load }, { id: "gpu", present: true, load: gpu().load }, { id: "video", present: true, load: null }, { id: "cpu", present: true, load: Math.round(live().point.cpu) }],
     jobs: list.flatMap((a) => a.settings.filter((s) => s.device).map((s) => {
       const choice = inst[a.id]?.settings[s.key] || s.default, best = a.id === "llama" ? "cpu" : s.choices.includes("npu") ? "npu" : "video";
-      return { app: a.id, app_name: a.name, running: !!inst[a.id] && !off.has(a.id), installed: !!inst[a.id], key: s.key, label: s.label, note: s.note, choices: s.choices, blocked: s.blocked, choice, on: inst[a.id] ? (choice === "auto" ? best : choice) : null, why: null, last: last[s.key] ? { sound_s: last[s.key][0], took_s: last[s.key][1] } : null };
+      return { app: a.id, app_name: a.name, running: !!inst[a.id] && !off.has(a.id), installed: !!inst[a.id], key: s.key, label: s.label, note: s.note, choices: s.choices, blocked: s.blocked, choice, on: inst[a.id] ? (choice === "auto" ? best : choice) : null, why: null, last: a.id === "voice" && last[s.key] ? { sound_s: last[s.key][0], took_s: last[s.key][1] } : null };
     })),
   };
 }
@@ -115,7 +115,7 @@ const GET = {
   ai: () => ({ npu: { installed: true, ready: true }, providers: state.providers, local: { installed: true, ready: true, model: "qwen2.5-0.5b-instruct-q4_k_m.gguf", models: [{ file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", size: 491400032 }], suggested: [{ file: "qwen2.5-0.5b-instruct-q4_k_m.gguf", mb: 490, name: "Qwen2.5 0.5B Instruct", note: "Fastest. Good for short summaries.", url: "" }, { file: "qwen2.5-1.5b-instruct-q4_k_m.gguf", mb: 1120, name: "Qwen2.5 1.5B Instruct", note: "Better answers at about a third of the speed.", url: "" }] } }),
   agent: () => ({ settings: state.agent, notes: state.notes, search_ready: true, homeassistant: true, search_app: true }),
   "agent/tools": () => ({ problems: [], tools: [["home_status", "The state of lights, sensors and everything else in Home Assistant"], ["web_search", "Search the web"], ["web_read", "Read a page"], ["server_status", "Readings and app states of this server"], ["note_save", "Remember something for later"]].map(([name, description]) => ({ name, description })) }),
-  "agent/runs": () => [{ time: now() - 640, text: "Will it rain tomorrow in Kolkata?", answer: "No rain is expected tomorrow. It will be 24 degrees and sunny.", voice: true, model: "claude-sonnet-5-6", seconds: 4.1, steps: [{ tool: "web_search", input: { query: "weather Kolkata tomorrow" }, ok: true }] }],
+  "agent/runs": () => [{ time: now() - 640, from: "voice", question: "Will it rain tomorrow in Kolkata?", answer: "No rain is expected tomorrow. It will be 24 degrees and sunny.", ok: true, ms: 4100, steps: [{ tool: "web_search", args: "{\"query\":\"weather Kolkata tomorrow\"}", result: "Sample result", ok: true, ms: 800 }] }],
   devices, "voice/wake": () => ({ installed: true, running: true, words: (inst.voice?.settings.wake_words || "").split(",").map((w) => w.trim()).filter(Boolean).map((word) => ({ word, own: !!state.own[word] })), settings: { wake: "okay_nabu", wake_words: "", wake_level: "normal", ...inst.voice?.settings }, listening: true, last: { word: "Hey Nuvora", at: now() - 512, accepted: true }, error: null }),
   accounts: () => ({ users: [{ id: 1, name: "owner", role: "admin" }], tokens: [], sessions: [{ id: "a", user: "owner", address: "192.168.1.20", agent: "Sample browser", created: now() - 9000, seen: now(), current: true }] }),
   audit: () => [{ action: "POST /login", address: "192.168.1.20", status: 200, time: now() - 9000, who: "owner" }],
@@ -157,7 +157,7 @@ function change(method, p, b, q) {
 async function chat(res, b) {
   res.writeHead(200, { "content-type": "text/event-stream" });
   const say = (v) => res.write(`data: ${JSON.stringify(v)}\n\n`), wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  if (b.tools) { say({ tool: { name: "web_search", input: { query: "sample" } } }); await wait(900); say({ tool: { name: "web_search", ok: true, output: "3 results" } }); }
+  if (b.tools) { await wait(900); say({ tool: { tool: "web_search", args: "{\"query\":\"sample\"}", result: "3 sample results", ok: true, ms: 900 } }); }
   for (const w of "This is a sample answer. The preview has no language model, so it says the same thing every time.".split(/(?<= )/)) { say({ choices: [{ delta: { content: w } }] }); await wait(45); }
   res.end("data: [DONE]\n\n");
 }

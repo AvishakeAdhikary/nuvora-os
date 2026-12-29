@@ -5,11 +5,12 @@ import { useLoad, busy, state } from "../lib/store.js";
 import { act, get, post } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { bytes, ago } from "../lib/format.js";
+import AppAdvanced from "../ui/AppAdvanced.vue";
 const id = useRoute().params.id, router = useRouter();
 const { data, error, load } = useLoad("apps", 8);
 const a = computed(() => data.value?.find((x) => x.id === id));
 const job = computed(() => busy(id)), failed = computed(() => { const j = state.jobs.find((x) => x.subject === id); return j?.state === "failed" ? j : null; });
-const form = reactive({}), agree = ref(false), auto = ref(false), login = ref(null), logs = ref(null);
+const form = reactive({}), more = ref(false), agree = ref(false), auto = ref(false), login = ref(null), logs = ref(null);
 let filled = "";
 watch(a, (x) => {
   const key = x && `${x.id}${!!x.installed}`;
@@ -35,6 +36,8 @@ const showLogs = async () => (logs.value = await act(() => get(`logs?app=${id}&l
 const copy = (t) => act(() => navigator.clipboard.writeText(t), "Copied");
 const how = { builtin: "Debian package in the system image", system: "Debian package in the system image", archive: "The project's own ARM64 release", oci: "The project's container image, unpacked and run by systemd (no Docker)" };
 const word = { running: "good", starting: "warn", failed: "bad" };
+const usual = computed(() => a.value.settings.filter((s) => more.value || !s.advanced));
+const places = { auto: "Automatic", npu: "NPU", gpu: "GPU", video: "Video engine", cpu: "Processor" };
 const tongues = { en: "English", hi: "हिन्दी", bn: "বাংলা", zh: "中文" };
 </script>
 <template>
@@ -51,14 +54,15 @@ const tongues = { en: "English", hi: "हिन्दी", bn: "বাংলা"
       <Panel v-else-if="failed" title="The last change did not work"><pre class="out">{{ failed.message }}</pre></Panel>
       <p v-if="a.notice" class="note">{{ a.notice }}</p>
       <Panel v-if="!a.installed || a.settings.length" :title="a.installed ? 'Settings' : 'Install'"><form class="stack" @submit.prevent="a.installed ? save() : install()">
-        <div v-if="a.settings.length" class="grid"><label v-for="s in a.settings" :key="s.key" class="field"><span>{{ s.label }}</span><select v-if="s.choices.length" v-model="form[s.key]"><option v-for="c in s.choices" :key="c" :value="c" translate="no">{{ (s.key === "language" && tongues[c]) || c }}</option></select>
-          <input v-else v-model="form[s.key]" :type="s.secret ? 'password' : 'text'" :required="s.required && !a.installed?.settings[s.key]?.set" :placeholder="a.installed?.settings[s.key]?.set ? 'saved; type to replace' : ''" autocomplete="off" /></label></div>
+        <div v-if="a.settings.length" class="grid"><label v-for="s in usual" :key="s.key" class="field"><span>{{ s.label }}</span><select v-if="s.choices.length" v-model="form[s.key]"><option v-for="c in s.choices" :key="c" :value="c" translate="no">{{ (s.key === "language" && tongues[c]) || (s.device && places[c]) || c }}</option></select>
+          <input v-else v-model="form[s.key]" :type="s.secret ? 'password' : 'text'" :required="s.required && !a.installed?.settings[s.key]?.set" :placeholder="a.installed?.settings[s.key]?.set ? 'saved; type to replace' : ''" autocomplete="off" /><small v-if="s.note">{{ s.note }}</small></label></div>
         <label v-if="!a.installed && a.accept" class="check"><input v-model="agree" type="checkbox" required /> <span>{{ a.accept }}</span></label>
         <div class="row"><span v-if="!a.installed" class="small dim">Needs {{ a.ram_mb[0] }} to {{ a.ram_mb[1] }} MB of memory{{ a.disk_mb ? ` and about ${a.disk_mb} MB of space` : "" }}.</span><label v-else class="check"><input v-model="auto" type="checkbox" /> Update automatically</label><button class="btn primary end" :disabled="!!job">{{ a.installed ? "Save" : "Install" }}</button></div></form></Panel>
       <Panel v-else title="Updates"><div class="row"><label class="check"><input v-model="auto" type="checkbox" @change="save" /> Update automatically</label></div></Panel>
       <Panel v-if="a.installed && a.has_login" title="First login"><div v-if="login" class="row"><code>{{ login.username }}</code><code class="break">{{ login.password }}</code><button class="btn" @click="copy(login.password)">Copy password</button></div><button v-else class="btn" @click="showLogin">Show the generated login</button><p class="small dim" style="margin-top: 0.6rem">If you changed the password in the app, this one no longer works.</p></Panel>
       <Panel v-if="a.installed" title="Processes"><ul class="list"><li v-for="s in a.services" :key="s.unit"><span class="grow break small">{{ s.unit }}</span><span class="small dim num">{{ s.memory ? bytes(s.memory) : "" }}</span><span v-if="s.restarts" class="small dim">{{ s.restarts }} restarts</span><span class="pill" :class="{ active: 'good', failed: 'bad', activating: 'warn' }[s.state]">{{ s.detail }}</span></li></ul>
         <div class="row" style="margin-top: 0.9rem"><button class="btn" @click="showLogs">{{ logs ? "Reload the log" : "Show the log" }}</button></div><pre v-if="logs" class="out" style="margin-top: 0.8rem">{{ logs.map((l) => l.text).join("\n") || "The log is empty." }}</pre></Panel>
+      <div v-if="a.installed" class="row"><button class="btn" :aria-expanded="more" @click="more = !more">{{ more ? "Hide the advanced settings" : "Advanced settings" }}</button></div><AppAdvanced v-if="more && a.installed" :id="id" />
       <Panel title="About"><dl class="facts"><dt>Version</dt><dd>{{ a.installed?.version || a.version }}</dd><dt>Licence</dt><dd>{{ a.licence }}</dd><dt>Runs from</dt><dd>{{ how[a.method] }}</dd><dt>Ports</dt><dd>{{ [a.port && `${a.port}${a.local ? " (this server only)" : ""}`, ...a.tcp, ...a.udp.map((p) => p + "/udp")].filter(Boolean).join(", ") || "none" }}</dd><dt>Website</dt><dd><a :href="a.website" target="_blank" rel="noopener">{{ a.website.replace("https://", "") }}</a></dd></dl>
         <div v-if="a.installed" class="row" style="margin-top: 1rem"><button v-if="a.installed.previous" class="btn" :disabled="!!job" @click="run('rollback')">Go back to {{ a.installed.previous }}</button><button class="btn danger end" :disabled="!!job" @click="remove">Remove</button><button v-if="a.has_data" class="btn danger" :disabled="!!job" @click="wipe">Remove with data</button></div></Panel>
     </template>

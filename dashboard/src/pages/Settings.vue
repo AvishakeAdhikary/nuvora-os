@@ -11,7 +11,7 @@ const f = reactive({ hostname: "", timezone: "", governor: "", reboot: false, re
 let filled = false;
 watch(data, (d) => { if (!d || filled) return; filled = true; Object.assign(f, { hostname: d.hostname || "", timezone: d.timezone || "UTC", governor: d.tuning.governor || "", reboot: !!d.tuning.reboot_at, reboot_at: d.tuning.reboot_at || "04:30", days: (d.tuning.reboot_days || "").split(",").filter(Boolean), kind: d.notify.kind || "", memlog: d.tuning.log_in_memory }); });
 const save = (b, m = "Saved") => act(() => post("settings", b), m).then(load);
-const tune = () => save({ tuning: { governor: f.governor, reboot_at: f.reboot ? f.reboot_at : "", reboot_days: f.reboot ? days.filter((d) => f.days.includes(d)).join(",") : "", log_in_memory: f.memlog } });
+const tune = () => save({ tuning: { ...data.value.tuning, governor: f.governor, reboot_at: f.reboot ? f.reboot_at : "", reboot_days: f.reboot ? days.filter((d) => f.days.includes(d)).join(",") : "", log_in_memory: f.memlog } });
 const flip = (d) => (f.days = f.days.includes(d) ? f.days.filter((x) => x !== d) : [...f.days, d]);
 const what = { schedutil: "schedutil: follows the load (default)", ondemand: "ondemand: jumps up under load", performance: "performance: always full speed, warmer", powersave: "powersave: always slowest", conservative: "conservative: rises slowly", interactive: "interactive: quick to respond" };
 async function power(w) { const off = w === "poweroff"; if (await ask({ title: off ? "Shut down?" : "Restart?", text: off ? "You need to reach the board to switch it on again." : "The dashboard is back in a minute or two.", ok: off ? "Shut down" : "Restart" })) act(() => post("power/" + w), off ? "Shutting down" : "Restarting"); }

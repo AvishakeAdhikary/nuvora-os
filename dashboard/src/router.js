@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from "vue-router";
-import { Activity, Bot, Boxes, CalendarClock, Clapperboard, Cog, Database, Download, FolderOpen, Gauge, Globe, HardDrive, House, Inbox, KeyRound, Mail, Network, Rocket, ScrollText, Send, Server, Speaker, SquareTerminal, Archive, Wrench } from "@lucide/vue";
+import { Activity, Bot, Boxes, CalendarClock, Clapperboard, Cog, Cpu, Database, Download, FolderOpen, Gauge, Globe, HardDrive, House, Inbox, KeyRound, Mail, Network, Rocket, ScrollText, Send, Server, Speaker, SquareTerminal, Archive, Wrench } from "@lucide/vue";
 
 // `view` pages are open to read-only accounts too.
 export const pages = [
@@ -12,9 +12,9 @@ export const pages = [
   { group: "Apps" },
   { path: "/apps", name: "Applications", icon: Boxes, view: true, file: () => import("./pages/Apps.vue"), words: "install update catalogue" },
   { path: "/media", name: "Media", icon: Clapperboard, file: () => import("./pages/Media.vue"), words: "jellyfin radarr sonarr films shows" },
-  { path: "/home", name: "Home automation", icon: House, file: () => import("./pages/Home.vue"), words: "cameras home assistant mqtt node-red" },
+  { path: "/home", name: "Home automation", icon: House, file: () => import("./pages/Home.vue"), words: "cameras home assistant mqtt node-red wake word voice" },
   { path: "/sound", name: "Sound", icon: Speaker, file: () => import("./pages/Sound.vue"), words: "bluetooth speaker microphone volume group audio" },
-  { path: "/ai", name: "AI", icon: Bot, file: () => import("./pages/Ai.vue"), words: "chat model llama npu vision mcp" },
+  { path: "/ai", name: "AI", icon: Bot, file: () => import("./pages/Ai.vue"), words: "chat model llama npu vision mcp agent tools commands" },
   { path: "/routines", name: "Routines", icon: CalendarClock, file: () => import("./pages/Routines.vue"), words: "briefing schedule feeds" },
   { group: "Network" },
   { path: "/network", name: "Network", icon: Network, file: () => import("./pages/Network.vue"), words: "firewall port forward ip address dns ping wake on lan ddns" },
@@ -23,6 +23,7 @@ export const pages = [
   { path: "/mail", name: "Mail", icon: Mail, file: () => import("./pages/Mail.vue"), words: "stalwart mailbox domain dkim spf dns" },
   { path: "/share", name: "Direct share", icon: Send, file: () => import("./pages/Share.vue"), words: "send file browser" },
   { group: "System" },
+  { path: "/performance", name: "Performance", icon: Cpu, file: () => import("./pages/Performance.vue"), words: "device npu gpu cpu video runs where speed governor frequency kernel swappiness tuning advanced" },
   { path: "/services", name: "Services", icon: Wrench, view: true, file: () => import("./pages/Services.vue"), words: "systemd restart" },
   { path: "/logs", name: "Logs", icon: ScrollText, file: () => import("./pages/Logs.vue"), words: "journal errors diagnostics" },
   { path: "/data", name: "Databases", icon: Database, file: () => import("./pages/Data.vue"), words: "sqlite documents" },

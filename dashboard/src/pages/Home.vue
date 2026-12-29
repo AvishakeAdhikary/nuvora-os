@@ -4,6 +4,7 @@ import { useLoad } from "../lib/store.js";
 import { act, del, post, put } from "../lib/api.js";
 import { ask } from "../lib/ask.js";
 import { enc } from "../lib/format.js";
+import Wake from "../ui/Wake.vue";
 const { data: apps } = useLoad("apps", 15), { data: cams, load } = useLoad("cameras", 20);
 const { data: w, load: loadWatch } = useLoad("camera-watch", 20), rule = ref(null);
 const kinds = ["person", "cat", "dog", "bird", "bicycle", "car", "motorcycle", "bus", "truck"];
@@ -28,6 +29,7 @@ const word = { running: "good", starting: "warn", failed: "bad" };
       <template v-if="ha.status"><div class="row"><span class="pill" :class="ha.status.healthy ? 'good' : 'bad'">{{ ha.status.healthy ? "healthy" : "needs attention" }}</span><span class="small dim">Supervisor {{ ha.status.supervisor }}</span></div><p v-if="ha.status.unhealthy.length" class="note">Reported by Home Assistant: {{ ha.status.unhealthy.join(", ") }}</p>
         <ul v-if="ha.status.apps.length" class="small"><li v-for="a in ha.status.apps" :key="a.slug">{{ a.name }} {{ a.version }}: {{ a.state }}</li></ul><p v-else class="small dim">No Home Assistant apps are installed.</p></template></Panel>
     <Panel v-if="ha?.homeassistant && ha.voice" title="Voice assistant" note="Say the wake word, wait for the sound, then speak."><template #actions><RouterLink class="btn" to="/sound">Speakers and microphones</RouterLink><button class="btn" @click="act(() => post('voice/link'))">Connect again</button></template><form class="row" @submit.prevent="speak"><input v-model="say" class="grow" maxlength="1000" required aria-label="Text to speak" placeholder="Dinner is ready" /><button class="btn primary">Say it</button></form></Panel>
+    <Wake />
     <Panel title="Cameras" note="Network cameras through RTSP, ONVIF or HTTP, and USB cameras. Pictures pass through this server and need a login."><p v-if="cams && !cams.installed" class="note">Install <RouterLink to="/apps/go2rtc">Cameras</RouterLink> first.</p>
       <template v-else><p v-if="cams && !cams.cameras.length" class="empty">No cameras yet.</p><div class="grid"><figure v-for="c in cams?.cameras" :key="c.name"><button class="shot" :aria-label="`Watch ${c.name} live`" @click="live = c"><img :src="`/api/cameras/${enc(c.name)}/still.jpg?t=${tick}`" :alt="`Latest picture from ${c.name}`" loading="lazy" /></button><figcaption class="row"><strong class="grow">{{ c.name }}</strong><button class="btn" @click="setRule(c.name)">{{ w?.watch[c.name]?.on ? "Watching" : "Watch" }}</button><button class="btn danger" @click="drop(c.name)">Remove</button></figcaption></figure></div>
         <p v-for="u in cams?.usb" :key="u.source" class="row small"><span class="grow">USB camera found: {{ u.name }}</span><button class="btn" @click="f.source = u.source; f.name ||= 'webcam'">Use it</button></p>
