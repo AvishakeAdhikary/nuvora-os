@@ -3,6 +3,8 @@
 
   run.py PROGRAM                          against a stand-in server that records what it is asked to do
   run.py PROGRAM --api HOST:PORT --code C against a real, new system: makes the owner's account there
+  run.py PROGRAM --record FILE            no tests: records the setup for scripts/trailer.mjs. The screen shows the name
+                                          of this computer, so run it under another one with unshare --uts
 
 Needs python3-pyte, which reads the screen like a terminal."""
 import argparse, fcntl, json, os, pty, re, select, signal, struct, subprocess, sys, tempfile, termios, threading, time
@@ -12,7 +14,7 @@ import pyte
 p = argparse.ArgumentParser()
 p.add_argument("program"); p.add_argument("--api"); p.add_argument("--code"); p.add_argument("--show", action="store_true")
 p.add_argument("--part", choices=("use", "faults"), help="one half of the stand-in tests, so that both can run at the same time")
-p.add_argument("--name", default="owner"); p.add_argument("--password", default="test password")
+p.add_argument("--record"); p.add_argument("--name", default="owner"); p.add_argument("--password", default="test password")
 A = p.parse_args()
 UP, DOWN, ENTER, ESC, TAB = "\x1b[A", "\x1b[B", "\r", "\x1b", "\t"
 FAILED, DONE, ASKED = [], 0, []
@@ -236,11 +238,47 @@ def real():
     ok("signs in with the new account", s.until("Menu ")); s.end()
 
 
+def record():
+    """Goes through the setup at the speed of a person and keeps every change of the screen with its time."""
+    frames, marks, start = [], {}, time.time()
+    share(True); s = Screen(args=["--animate"])
+
+    def rows():
+        for y in range(s.screen.lines):
+            row = []
+            for c in (s.screen.buffer[y][x] for x in range(s.screen.columns)):
+                look = [c.bg, c.fg, int(c.bold)] if c.reverse else [c.fg, c.bg, int(c.bold)]
+                if row and row[-1][1] == look: row[-1][0] += c.data
+                else: row.append([c.data, look])
+            yield row
+
+    def watch(secs):
+        end = time.time() + secs
+        while time.time() < end:
+            s.read(0.012); now = list(rows())
+            if not frames or frames[-1][1] != now: frames.append([round(time.time() - start, 3), now])
+
+    def key(k, wait): os.write(s.fd, k.encode()); watch(wait)
+
+    def word(w):
+        for c in w: key(c, 0.07)
+
+    watch(4.6); marks["welcome"] = time.time() - start
+    key(ENTER, 0.6); key("\x15", 0.1); word("attic"); key(ENTER, 0.5); word("kolk"); watch(0.5); key(ENTER, 0.6); key(ENTER, 0.6)
+    word(A.name); key(ENTER, 0.2); word(A.password); key(TAB, 0.2); word(A.password); key(ENTER, 0.6)
+    key(ENTER, 0.6); key(DOWN, 0.5); key(ENTER, 1.8); marks["summary"] = time.time() - start
+    key(ENTER, 5); marks["end"] = time.time() - start; done = "Your server is ready" in s.text; s.end()
+    with open(A.record, "w") as f: json.dump({"marks": marks, "frames": frames}, f)
+    ok("the setup was recorded to its end", done, s.text)
+
+
 with open(CODE, "w") as f: f.write("CODE-1234")
 if A.api: API = A.api; real()
 else:
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Stub); threading.Thread(target=srv.serve_forever, daemon=True).start()
     API = f"127.0.0.1:{srv.server_port}"
-    if A.part != "faults": stub()
-    if A.part != "use": faults()
+    if A.record: record()
+    else:
+        if A.part != "faults": stub()
+        if A.part != "use": faults()
 print(f"{DONE - len(FAILED)} of {DONE} passed"); sys.exit(bool(FAILED))

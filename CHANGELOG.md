@@ -10,11 +10,13 @@ No version has run on a real board yet. [STATUS](docs/STATUS.md) says what was t
 
 - Images for the Raspberry Pi 4 and 5 (with the 400, the 500 and the Compute Modules 4 and 5), the Radxa ROCK 5B, and ARM machines that start with UEFI. On all of them an update goes back by itself when it does not start.
 - [A guide](docs/PORTING.md), a script and a check for adding other boards.
+- [A trailer](docs/media/trailer.mp4). Its pictures and its music are made by the scripts in `scripts/trailer`.
 - A message in the inbox when a restart or a power cut interrupted a job.
 
 **Fixed**
 
 - The dashboard could restart during a large download or upload, because a file that waited for a slow card filled the memory limit of the service. The download was lost. This affects all earlier versions, on every machine.
+- Signing out and straight in again could show the sign-in page once more, because a late answer to the old session ended the new one.
 
 ## 0.7.0 – 2026-12-30
 

@@ -64,6 +64,7 @@ sudo tests/image/remote.sh out/bin/nuvora-helper    # remote drives against real
 python3 tests/console/run.py out/bin/nuvora-console # the text screen on a pseudo terminal
 PICTURES=1 cargo test -p nuvora-panel               # new reference pictures of the OLED; look at them
 sudo tests/container/boot.sh up                     # start the image in a container, then tests/container/api.py
+NODE_PATH=… node scripts/trailer/make.mjs REC OUT   # draw the trailer again; its first lines say how
 scripts/clean-images.sh                             # after a good build: keep only the newest checked image
 node scripts/i18n-check.mjs                         # every text in every language
 node tests/dashboard/flows.mjs                      # use the dashboard in a real browser

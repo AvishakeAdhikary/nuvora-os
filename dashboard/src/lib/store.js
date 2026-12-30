@@ -41,7 +41,7 @@ function open() {
     // The browser gives up after a refused connection, for example once the session ended.
     if (source?.readyState === EventSource.CLOSED) {
       shut();
-      setTimeout(async () => { state.me = await get("me").catch(() => state.me); if (state.me?.user) connect(); }, 4000);
+      setTimeout(async () => { const who = state.me, me = await get("me").catch(() => who); if (state.me !== who) return; state.me = me; if (state.me?.user) connect(); }, 4000);
     }
   };
   source.addEventListener("live", (e) => {

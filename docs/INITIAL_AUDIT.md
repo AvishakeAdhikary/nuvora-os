@@ -6,8 +6,8 @@ Inspected 2026-12-24. Everything here was read from the files named; nothing was
 
 | Path | Contents | Treatment |
 |---|---|---|
-| `homedroid/` | HomeDroid 2.0.2 checkout, commit `8098b38f4fb2fedaacaa8ac46fc0fb408b6efda3`, GPL-3.0. Compared again with 2.1.1, commit `9a5e609f`, for 0.4.0 | Read-only |
-| `radxa-reference/` | Official Radxa image, `.img.xz` and unpacked `.img` | Read-only |
+| `homedroid/` | HomeDroid 2.0.2 checkout, commit `8098b38f4fb2fedaacaa8ac46fc0fb408b6efda3`, GPL-3.0. Compared again with 2.1.1, commit `9a5e609f`, for 0.4.0 | Read-only. Deleted after 0.8.0; it can be cloned again from its public repository at that commit |
+| `radxa-reference/` | Official Radxa image, `.img.xz` and unpacked `.img` | Read-only. Deleted after 0.8.0; Radxa still offers the file, see the checksum below |
 | `nuvora-os/` | This repository | All work happens here |
 
 ## Reference image

@@ -9,7 +9,9 @@
 
 [Download](https://github.com/AvishakeAdhikary/nuvora-os/releases/latest) · [Try the dashboard](#try-the-dashboard-first) · [Install](#install) · [Changelog](CHANGELOG.md) · [What is tested](docs/STATUS.md)
 
-![The overview page with sample data](docs/media/overview.webp)
+[![Moving extract from the trailer: the board draws itself, apps fly in, speakers play in step. Click to play the whole film](docs/media/trailer.webp)](docs/media/trailer.mp4)
+
+**[Play the trailer](docs/media/trailer.mp4)**, 3:52 with sound, or get it in [1080p at 60 frames per second](https://github.com/AvishakeAdhikary/nuvora-os/releases/download/v0.8.0/nuvoraos-trailer-1080p60.mp4).
 
 > [!WARNING]
 > **It has not run on a real board or a real PC yet.** The images build and pass their tests on servers and in a virtual machine. Starting on the hardware, and everything that needs the NPU, GPU or video engine, is still untested. [STATUS](docs/STATUS.md) lists it part by part.
@@ -27,6 +29,8 @@
 The last three are the least tested. [Other boards](docs/PORTING.md) says what works on which one, and how to add yours.
 
 ## What it does
+
+![The overview page with sample data](docs/media/overview.webp)
 
 | | |
 |---|---|

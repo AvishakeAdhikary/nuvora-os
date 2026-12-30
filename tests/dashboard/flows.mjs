@@ -52,6 +52,7 @@ const share = async () => {
 };
 const chat = async () => {
   const p = await tab("/ai");
+  if (!(await p.evaluate(async () => { const a = await (await fetch("/api/ai")).json(); return a.local?.ready || a.providers?.length; }))) return console.log("INFO  ai: there is no language model on this system");
   await step("ai: chat answers", async () => {
     const send = p.getByRole("button", { name: "Send" }); await p.getByLabel("Message").fill("Say hello.");
     if (!(await p.getByLabel("Message").isVisible())) return false;
@@ -200,6 +201,12 @@ const second = async () => {
   await step("second step: a passkey is enough", async () => { await v.getByRole("button", { name: "Add a passkey" }).click(); await inside(); });
   await step("second step: sign in with the passkey alone", async () => { await out(); await v.getByRole("button", { name: "Sign in with a passkey" }).click(); await inside(); });
   await step("second step: the password alone is refused", async () => { await out(); await enter(); await v.getByText("Sign in with your passkey").waitFor(); await v.getByRole("button", { name: "Sign in with a passkey" }).click(); await inside(); });
+  // Signed out and in again at once: what the old session still gets as an answer must not end the new one.
+  await step("second step: a late answer to the old session does not sign anybody out", async () => {
+    let late; await v.route("**/api/alerts", (r) => (late ? r.continue() : (late = r))); await v.reload(); await inside(); for (let i = 0; i < 50 && !late; i++) await v.waitForTimeout(100);
+    await out(); await v.getByRole("button", { name: "Sign in with a passkey" }).click(); await inside(); await v.getByRole("button", { name: "Sign out" }).first().waitFor();
+    await late.fulfill({ status: 401, json: { error: "sign in first" } }); await v.waitForTimeout(700); await v.unroute("**/api/alerts"); return v.getByRole("button", { name: "Sign out" }).first().isVisible();
+  });
   await step("second step: codes from an app", async () => {
     await v.goto(BASE + "/account"); await v.getByRole("button", { name: "Use codes from an app" }).click(); await d.locator(".qr svg").waitFor(); secret = await d.locator("code").textContent();
     await d.getByRole("textbox", { name: "Code" }).fill(totp(secret)); await d.getByRole("button", { name: "Switch on" }).click(); saved = (await d.locator("pre").textContent()).trim().split("\n"); await d.getByRole("button", { name: "I have saved them" }).click(); await v.getByText("10 backup codes left").waitFor();

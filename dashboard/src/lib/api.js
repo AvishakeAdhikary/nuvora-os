@@ -6,7 +6,7 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 export async function api(method, path, body, opt = {}) {
-  const raw = body instanceof Blob || body instanceof ArrayBuffer;
+  const raw = body instanceof Blob || body instanceof ArrayBuffer, who = state.me;
   let r;
   try {
     r = await fetch("/api/" + path, {
@@ -21,7 +21,8 @@ export async function api(method, path, body, opt = {}) {
   const json = r.headers.get("content-type")?.includes("json");
   const v = json ? await r.json() : opt.text === false ? r : await r.text();
   if (r.ok) return v;
-  if (r.status === 401 && state.me?.user) state.me = { ...state.me, user: null };
+  // Only for the session that asked: after signing out and in again, a late answer must not end the new one.
+  if (r.status === 401 && state.me?.user && state.me === who) state.me = { ...state.me, user: null };
   // The server wants to know that it is still the same person. Afterwards the request runs again.
   if (v?.confirm && !opt.again) {
     if (await sure()) return api(method, path, body, { ...opt, again: true });

@@ -11,6 +11,7 @@
 
 - **The dashboard could restart during a large download or upload,** and the download was lost. A file that waited for a slow card counted as memory of the service, until the system ended it at its limit. This affects all earlier versions, on every machine. Large files are now written piece by piece.
 - If a restart or a power cut interrupts a job, a message in the inbox now says which one.
+- Signing out and straight in again could show the sign-in page once more.
 
 **For people who want to add a board**
 
