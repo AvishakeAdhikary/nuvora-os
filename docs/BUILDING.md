@@ -8,6 +8,20 @@ Every push to `main` runs `.github/workflows/image.yml`, once for each board. It
 
 To also install and test every app and build the image twice, start the workflow by hand with **apps** and **twice** switched on. That takes much longer. Runner minutes on a private repository count against the account's allowance.
 
+```mermaid
+flowchart LR
+  subgraph "Once for each board, on its own processor type"
+    A["Rust core and dashboard"] --> B["Image<br/>build/build.sh"]
+    Q["Pinned packages"] --> B
+    B --> C["Check of the files<br/>verify.sh"]
+    C --> D["Updates and going back<br/>slots.sh, PC: virtual machine"]
+    D --> E["Started in a container<br/>api.py, with apps: every app"]
+  end
+  T["Tag v1.2.3"] --> A
+  E -->|"only with a tag, when all boards passed"| R["Release on GitHub"]
+  R --> S["Servers offer the update"]
+```
+
 ## On your own machine
 
 Needs about 25 GB of free space, Docker or a Debian 12 environment for the core, Node 22, and these packages:
@@ -53,7 +67,7 @@ Run the workflow with **twice** to prove it: it builds two images from nothing a
 
 ## Making a release
 
-1. Raise the number in `VERSION` (and in `core/Cargo.toml` and `dashboard/package.json`), and write what changed in `docs/RELEASE_NOTES.md`.
+1. Raise the number in `VERSION` (and in `core/Cargo.toml` and `dashboard/package.json`), and write what changed in `docs/RELEASE_NOTES.md` and `CHANGELOG.md`.
 2. Run the workflow with **apps** switched on, and wait until it passes.
 3. Push a tag with the same number: `git tag v1.2.3 && git push origin v1.2.3`. The workflow builds the image, tests it and publishes the release.
 

@@ -60,7 +60,47 @@ The image ships with a small `data` partition that grows on first boot. Updates 
 
 The hardware watchdog restarts a system that hangs. **Limit:** a kernel that fails before the initramfs runs is not counted, because U-Boot 2017.09 has no boot counter. That case needs the card edited on a PC, which the troubleshooting guide covers. A PC does not have this limit: GRUB counts trial starts itself (`grub/tried`), and goes on with the other slot at once if a kernel cannot be loaded.
 
+```mermaid
+flowchart TD
+  A["Update found on GitHub"] --> B{"SHA-256 as GitHub lists it?"}
+  B -->|no| X["Refused, nothing changes"]
+  B -->|yes| C["Written to the slot that is not in use, read back"]
+  C --> D["Restart: the new slot starts on trial"]
+  D --> E{"Core, network, SSH and data healthy?"}
+  E -->|yes| F["Slot marked as good"]
+  E -->|"no, three times"| G["The slot before starts again"]
+```
+
+On a Raspberry Pi one failed trial is enough to go back.
+
 ## Core
+
+```mermaid
+flowchart TB
+  subgraph Outside
+    W["Browser, phone, scripts"]
+    G["Page of an app behind the sign-in"]
+  end
+  subgraph "Without rights"
+    N["nuvorad"]
+    V["nuvora-voice"]
+    C["nuvora-console"]
+    P["nuvora-panel"]
+  end
+  subgraph Administrator
+    H["nuvora-helper"]
+  end
+  W -->|"443, 8443: HTTPS"| N
+  G -->|"8444: HTTPS"| N
+  C -->|same API, session of the person| N
+  V -->|"10302: speech elsewhere"| N
+  HA["Home Assistant"] -->|"10301: agent"| N
+  P -.->|reads the state file| N
+  N -->|typed requests, Unix socket| H
+  N --> DB[("SQLite in /data/nuvora")]
+  H --> U["systemd: apps, own containers, deployments"]
+  H --> S["Drives, firewall, updates, accounts"]
+```
 
 - `nuvorad` runs as user `nuvora` with no capabilities. It serves the API and dashboard over HTTPS, using sockets passed by systemd. Port 80 leads to the certificate and to HTTPS.
 - `nuvora-helper` runs as root and listens on a Unix socket that only `nuvora` can open. It accepts a fixed set of typed requests. It never runs a shell command supplied by a client.
@@ -137,6 +177,10 @@ This is the one app that needs Docker, because Home Assistant's own apps are con
 - Each app has its own network with a private address. Its containers find each other by name. The firewall lets them reach the internet and your network, but no inner service of this server and no other own app.
 - A port on the server is a systemd socket that passes connections into that network. UDP goes through the firewall.
 - Each new image is a new release beside the old one, so going back works as with other apps.
+
+## Memory of the services
+
+Each service has a memory limit. A file that is written but not on the disk yet counts as memory of whoever writes it, so a fast network with a slow card can fill the limit and the kernel ends the service. `append_stream` in `nuvorad` therefore brings every 8 MB onto the disk before it takes more. Use it for everything large. `MemoryHigh` slows a service down before `MemoryMax` is reached, and `api.py` checks with a real download that the limit stays far away.
 
 ## Threads
 

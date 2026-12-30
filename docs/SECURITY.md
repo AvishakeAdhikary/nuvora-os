@@ -34,6 +34,14 @@
 | Text screen and OLED | No rights of their own. The menu needs a sign-in and signs out after five minutes. The setup code is shown until the first account exists, because whoever sees the screen has the board |
 | Terminal | Off by default. Owners get the administrator's command line, others with this permission their own account without rights, in a sandbox |
 
+The way of a request:
+
+```mermaid
+flowchart LR
+  R["Request"] --> T["HTTPS"] --> C["Limit of connections<br/>and attempts"] --> S["Session or token"] --> O["Sent by the dashboard<br/>itself, if it changes<br/>something by session"] --> P["Allowed for the<br/>groups of this person"] --> D["Fresh check, if<br/>dangerous"] --> K["Carried out,<br/>changes are logged"]
+  T & C & S & O & P & D -.->|"if not"| X["Refused"]
+```
+
 ## What it does not protect against
 
 - **A cloud model for the agent.** What you say, and what its tools return, goes to that provider. Use the local model or your own computer if it must stay in the house.

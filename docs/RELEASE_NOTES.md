@@ -7,6 +7,11 @@
 - **ARM machines that start with UEFI**, such as servers. The Orange Pi 5 and 5 Plus can use it too, after you put open UEFI firmware on them.
 - **Updates go back by themselves** on all of them when a new version does not start.
 
+**Fixed**
+
+- **The dashboard could restart during a large download or upload,** and the download was lost. A file that waited for a slow card counted as memory of the service, until the system ended it at its limit. This affects all earlier versions, on every machine. Large files are now written piece by piece.
+- If a restart or a power cut interrupts a job, a message in the inbox now says which one.
+
 **For people who want to add a board**
 
 - A guide, a script that starts a new board from a similar one, and a check that finds most mistakes within a second.

@@ -31,6 +31,19 @@ UNVERIFIED means that the image is built and its files, its programs and its upd
 
 ## Add a board
 
+What an image is made of. Later parts win over earlier ones:
+
+```mermaid
+flowchart LR
+  A["rootfs/ and board/packages.txt<br/>the same for all"] --> I["Image"]
+  L["board/layers/<br/>uefi, card, rockchip"] --> I
+  B["board/NAME/<br/>board.env, vendor.lock, cmdline, rootfs"] --> I
+  I --> E{"START in board.env"}
+  E --> U["extlinux: U-Boot"]
+  E --> G["grub: UEFI"]
+  E --> P["pi: firmware of the Raspberry Pi"]
+```
+
 You need a kernel and a loader for it as files that stay available, with a licence that allows passing them on.
 
 1. **Start from the closest one:**

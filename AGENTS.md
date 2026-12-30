@@ -4,7 +4,7 @@ NuvoraOS is a Debian-based home-server operating system for the Radxa ZERO 3E (R
 
 ## Rules
 
-1. Never modify `../radxa-reference/` or `../homedroid/`. Mount the reference image read-only.
+1. Work from official sources only. The reference image of the ZERO 3E is Radxa's `rsdk-b1`; its address and checksum are in [docs/INITIAL_AUDIT.md](docs/INITIAL_AUDIT.md). Mount it read-only.
 2. Never flash, format, repartition or erase anything without the owner's explicit approval.
 3. Never claim hardware works without a test on the board or machine itself. Use the labels below.
 4. Never invent benchmark results, build results or sensor values.
@@ -51,7 +51,8 @@ NuvoraOS is a Debian-based home-server operating system for the Radxa ZERO 3E (R
 ```sh
 cargo test --manifest-path core/Cargo.toml          # core unit tests, any host
 npm --prefix dashboard ci && npm --prefix dashboard run build
-python3 scripts/render-feature-audit.py --check ../homedroid
+# Compare with HomeDroid: git clone https://github.com/sudiptacmd/homedroid /tmp/homedroid && git -C /tmp/homedroid checkout 9a5e609f
+python3 scripts/render-feature-audit.py --check /tmp/homedroid
 sudo build/build.sh                                 # full image of the ZERO 3E, ARM64 only
 sudo BOARD=pc-x86-64 build/build.sh                 # full image for PCs, x86-64 only
 sudo tests/image/vm.py IMAGE UPDATE [--console]     # PC: install, update, forced failure, rollback in a virtual machine
@@ -74,6 +75,8 @@ tests/hardware/run.sh admin@nuvora.local            # on-board checks
 
 - Shell scripts: `set -euo pipefail`, and they must pass `shellcheck`.
 - Root operations go through `nuvora-helper` as a typed request, never as a command string.
+- Write large files through `append_stream` or `common::to_disk`. A file on its way to a slow card counts as memory of the service, and the kernel ends a service at its limit.
+- Every release gets an entry in `CHANGELOG.md`, next to `docs/RELEASE_NOTES.md`.
 - Missing sensors return `null` in the API and "not available" in the dashboard.
 - Whatever comes from another computer can hang. Give it a time limit and a thread of its own, and never let a request wait for it.
 - The dashboard follows the owner's design language: dark by default, one signal colour, self-hosted fonts.
