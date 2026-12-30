@@ -82,6 +82,8 @@ systemd-sysusers
 usermod -aG video,render,systemd-journal admin
 passwd -l root >/dev/null
 systemctl preset-all >/dev/null 2>&1
+# The sound service belongs to the whole machine. Without this, everybody who signs in over SSH starts a second one.
+systemctl --global mask pipewire.service pipewire.socket pipewire-pulse.service pipewire-pulse.socket wireplumber.service filter-chain.service >/dev/null 2>&1
 # Ping works without rights (sysctl ping_group_range). With a file capability it could not start in a sandbox.
 setcap -r /bin/ping
 ln -sf /run/systemd/resolve/resolv.conf /etc/resolv.conf

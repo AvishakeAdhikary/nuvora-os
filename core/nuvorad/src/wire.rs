@@ -94,14 +94,23 @@ pub async fn spoken(r: &mut (impl AsyncBufRead + Unpin)) -> Result<Option<(u32, 
     }
     bail!("it closed the connection without an answer")
 }
-/// The user that owns the other end of a connection on this machine.
-pub fn owner_of(port: u16, table: &str) -> Option<u32> {
-    let end = format!("0100007F:{port:04X}");
-    table.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|f| f.get(1) == Some(&end.as_str()))?.get(7)?.parse().ok()
+/// The user that owns the other end of a connection on this machine, which came from `port` to `mine`.
+/// Both ends count: the system gives out one port several times at once when the connections lead to different places,
+/// so the port alone can belong to a stranger. A closed connection that is still listed (state 06) has no owner.
+pub fn owner_of(port: u16, mine: u16, table: &str) -> Option<u32> {
+    let (from, to) = (format!("0100007F:{port:04X}"), format!("0100007F:{mine:04X}"));
+    table.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).find(|f| f.get(1) == Some(&from.as_str()) && f.get(2) == Some(&to.as_str()) && f.get(3) != Some(&"06"))?.get(7)?.parse().ok()
 }
-/// Whether a program of this user is at the other end of a connection from this machine.
-pub fn is_from(user: u32, from: std::net::SocketAddr) -> bool {
-    owner_of(from.port(), &std::fs::read_to_string("/proc/net/tcp").unwrap_or_default()) == Some(user)
+/// Whether a program of this user is at the other end of a connection from this machine to the port `mine`.
+pub async fn is_from(user: u32, from: std::net::SocketAddr, mine: u16) -> bool {
+    // The list can miss a line while other connections come and go. It never shows a wrong owner.
+    for wait in [0, 5, 20, 60] {
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        if let Some(u) = owner_of(from.port(), mine, &tokio::fs::read_to_string("/proc/net/tcp").await.unwrap_or_default()) {
+            return u == user;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
@@ -120,8 +129,14 @@ mod tests {
     }
     #[test]
     fn the_other_end_of_a_connection_is_known() {
-        let t = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n   0: 0100007F:283D 0100007F:C350 01 00000000:00000000 00:00000000 00000000     5        0 1 1\n   1: 0100007F:C350 0100007F:283D 01 00000000:00000000 00:00000000 00000000  2156        0 2 1\n";
-        assert_eq!(owner_of(50000, t), Some(2156));
-        assert_eq!(owner_of(1, t), None);
+        let line = |from: u16, to: u16, state: &str, user: u32| format!("   0: 0100007F:{from:04X} 0100007F:{to:04X} {state} 00000000:00000000 00:00000000 00000000  {user}        0 2 1\n");
+        let own = line(10302, 50000, "01", 5) + &line(50000, 10302, "01", 2156);
+        assert_eq!(owner_of(50000, 10302, &own), Some(2156));
+        assert_eq!(owner_of(1, 10302, &own), None);
+        // The same port of somebody else, on the way to another place or already closed, changes nothing.
+        let others = line(50000, 8080, "01", 7) + &line(50000, 443, "06", 0);
+        assert_eq!(owner_of(50000, 10302, &(others.clone() + &own)), Some(2156));
+        assert_eq!(owner_of(50000, 10302, &(line(50000, 8080, "01", 2156) + &line(50000, 10302, "01", 7))), Some(7));
+        assert_eq!(owner_of(50000, 10302, &others), None);
     }
 }

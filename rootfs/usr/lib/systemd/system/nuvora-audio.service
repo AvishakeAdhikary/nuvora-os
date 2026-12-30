@@ -36,3 +36,6 @@ SystemCallArchitectures=native
 MemoryMax=200M
 RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_BLUETOOTH
 ExecStart=/usr/bin/pipewire
+# Ready only once it answers. The two that depend on it do not try again: the PulseAudio side would run on without its
+# stand-in speaker, and a machine without a sound card would have no output at all.
+ExecStartPost=/bin/sh -c 'for i in $(seq 100); do timeout 2 pw-cli info 0 >/dev/null 2>&1 && exit 0; sleep 0.05; done; exit 1'
