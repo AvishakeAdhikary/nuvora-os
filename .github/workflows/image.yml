@@ -149,7 +149,7 @@ jobs:
         if: inputs.apps
         run: bash tests/container/all-apps.sh "http://$IP" /tmp/session
       - name: Logs
-        if: failure()
+        if: failure() || cancelled()
         run: |
           sudo journalctl -D /var/tmp/nuvora-container/data/log/journal --no-pager -n 300 -o short-monotonic || true
           sudo journalctl -u nuvora-nspawn --no-pager -n 60 || true

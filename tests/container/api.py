@@ -80,6 +80,10 @@ def job(name, r, limit=900):
     start, seen = time.time(), []
     while time.time() < start + limit:
         j = next((j for j in call("GET", "/api/jobs")[1] if j["id"] == b["job"]), None)
+        if not j:  # A new list means that the service was started again. Say why instead of waiting for nothing.
+            why = sh("systemctl show -p NRestarts -p Result -p ExecMainStartTimestamp nuvorad; journalctl -b -u nuvorad -u nuvora-helper -n 60 --no-pager -o short-precise", 6000) if a.shell else ""
+            print(why, flush=True)
+            return ok(name, False, f"the job is gone after {time.time() - start:.0f} s: nuvorad was started again")
         if j and j["state"] != "running":
             return ok(name, j["state"] == "done", j["message"])
         # What it said and when, to tell a slow connection from something that is stuck
