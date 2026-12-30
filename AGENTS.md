@@ -77,6 +77,7 @@ tests/hardware/run.sh admin@nuvora.local            # on-board checks
 - Shell scripts: `set -euo pipefail`, and they must pass `shellcheck`.
 - Root operations go through `nuvora-helper` as a typed request, never as a command string.
 - Write large files through `append_stream` or `common::to_disk`. A file on its way to a slow card counts as memory of the service, and the kernel ends a service at its limit.
+- Work goes to `main`. No other branch stays on GitHub, and one run at a time tests it. That run publishes a new version by itself, see [BUILDING](docs/BUILDING.md).
 - Every release gets an entry in `CHANGELOG.md`, next to `docs/RELEASE_NOTES.md`.
 - Missing sensors return `null` in the API and "not available" in the dashboard.
 - Whatever comes from another computer can hang. Give it a time limit and a thread of its own, and never let a request wait for it.

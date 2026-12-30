@@ -2,7 +2,6 @@ name: image
 on:
   push:
     branches: [main]
-    tags: ["v*"]
     paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
@@ -13,7 +12,6 @@ concurrency: { group: "image-${{ github.ref }}", cancel-in-progress: true }
 permissions: { contents: write }  # to publish releases
 jobs:
   threads:
-    if: github.ref_type != 'tag'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -23,15 +21,22 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq clang >/dev/null
           bash tests/threads.sh
   draft:
-    # Every image adds its files to a draft. It becomes public when all of them are there.
-    if: github.ref_type == 'tag'
+    # A push to main whose number in VERSION has not been published yet is a release: this one run tests everything,
+    # every image adds its files to a draft, and the draft becomes public, with its tag, only if all of it passed.
     runs-on: ubuntu-24.04
+    outputs: { tag: "${{ steps.new.outputs.tag }}" }
     steps:
       - uses: actions/checkout@v4
-      - env: { GH_TOKEN: "${{ github.token }}" }
+      - id: new
+        env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          [ "$GITHUB_REF_NAME" = "v$(cat VERSION)" ]
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "NuvoraOS $(cat VERSION)" --notes-file docs/RELEASE_NOTES.md
+          T="v$(cat VERSION)"; [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" = push ] || exit 0
+          case $(gh release view "$T" --json isDraft --jq .isDraft 2>/dev/null || echo none) in
+            false) echo "$T is published already"; exit 0 ;;
+            true) gh release delete "$T" --yes ;;  # left over from a run that failed
+          esac
+          gh release create "$T" --draft --target "$GITHUB_SHA" --title "NuvoraOS ${T#v}" --notes-file docs/RELEASE_NOTES.md
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
   image:
     needs: draft
     if: ${{ !failure() && !cancelled() }}
@@ -98,7 +103,7 @@ jobs:
           fi
         env: { TWICE: "${{ inputs.twice }}" }
       - uses: actions/cache/save@v4
-        if: always() && github.ref_type != 'tag'
+        if: always()
         with:
           path: |
             cache
@@ -146,7 +151,7 @@ jobs:
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" gate
           python3 tests/container/api.py --base "http://$IP" --state /tmp/session --shell "sudo bash tests/container/boot.sh sh bash -c" hardening
       - name: Install and test every app
-        if: inputs.apps
+        if: inputs.apps || needs.draft.outputs.tag
         run: bash tests/container/all-apps.sh "http://$IP" /tmp/session
       - name: Logs
         if: failure() || cancelled()
@@ -154,12 +159,12 @@ jobs:
           sudo journalctl -D /var/tmp/nuvora-container/data/log/journal --no-pager -n 300 -o short-monotonic || true
           sudo journalctl -u nuvora-nspawn --no-pager -n 60 || true
       - name: Add the files to the release
-        if: github.ref_type == 'tag'
-        env: { GH_TOKEN: "${{ github.token }}" }
+        if: needs.draft.outputs.tag
+        env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.draft.outputs.tag }}" }
         run: |
           sudo chown -R "$USER" out; cd out; mv packages.txt "packages-$BOARD.txt"
           sed "s/packages\.txt/packages-$BOARD.txt/" SHA256SUMS > "SHA256SUMS-$BOARD"; sha256sum -c "SHA256SUMS-$BOARD"
-          gh release upload "$GITHUB_REF_NAME" ./*.img.xz ./*.update "packages-$BOARD.txt" "SHA256SUMS-$BOARD" --clobber
+          gh release upload "$TAG" ./*.img.xz ./*.update "packages-$BOARD.txt" "SHA256SUMS-$BOARD" --clobber
       - uses: actions/upload-artifact@v4
         if: inputs.keep
         with:
@@ -173,16 +178,16 @@ jobs:
           compression-level: 0
           retention-days: 1
   publish:
-    needs: image
-    if: github.ref_type == 'tag'
+    needs: [draft, image, threads]
+    if: needs.draft.outputs.tag
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - env: { GH_TOKEN: "${{ github.token }}" }
+      - env: { GH_TOKEN: "${{ github.token }}", TAG: "${{ needs.draft.outputs.tag }}" }
         run: |
-          gh release download "$GITHUB_REF_NAME" -p 'SHA256SUMS-*' -D sums
+          gh release download "$TAG" -p 'SHA256SUMS-*' -D sums
           for b in board/*/board.env; do b=$(basename "$(dirname "$b")"); test -s "sums/SHA256SUMS-$b"; done
           cat sums/SHA256SUMS-* > SHA256SUMS
-          gh release upload "$GITHUB_REF_NAME" SHA256SUMS --clobber
-          for f in sums/*; do gh release delete-asset "$GITHUB_REF_NAME" "$(basename "$f")" --yes; done
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release upload "$TAG" SHA256SUMS --clobber
+          for f in sums/*; do gh release delete-asset "$TAG" "$(basename "$f")" --yes; done
+          gh release edit "$TAG" --draft=false --latest

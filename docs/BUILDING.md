@@ -4,9 +4,9 @@ Each image is built on a machine with its own processor type, without emulation:
 
 ## The usual way: GitHub Actions
 
-Every push to `main` runs `.github/workflows/image.yml`, once for each board. It tests the core, builds the image, checks it offline, tests updates and rollback, starts the system in a container and tests the API. The PC image is also installed and updated in a virtual machine. A tag such as `v1.2.3` also publishes the images as one release.
+Every push to `main` runs `.github/workflows/image.yml`, once for each board. It tests the core, builds the image, checks it offline, tests updates and rollback, starts the system in a container and tests the API. The PC image is also installed and updated in a virtual machine. A push with a new number in `VERSION` also tests every app and publishes the images as one release.
 
-To also install and test every app and build the image twice, start the workflow by hand with **apps** and **twice** switched on. That takes much longer. Runner minutes on a private repository count against the account's allowance.
+To test every app or build the image twice without a release, start the workflow by hand with **apps** or **twice** switched on. That takes much longer. Runner minutes on a private repository count against the account's allowance.
 
 ```mermaid
 flowchart LR
@@ -17,8 +17,7 @@ flowchart LR
     C --> D["Updates and going back<br/>slots.sh, PC: virtual machine"]
     D --> E["Started in a container<br/>api.py, with apps: every app"]
   end
-  T["Tag v1.2.3"] --> A
-  E -->|"only with a tag, when all boards passed"| R["Release on GitHub"]
+  E -->|"only with a new number in VERSION, when everything passed"| R["Release on GitHub"]
   R --> S["Servers offer the update"]
 ```
 
@@ -68,8 +67,7 @@ Run the workflow with **twice** to prove it: it builds two images from nothing a
 ## Making a release
 
 1. Raise the number in `VERSION` (and in `core/Cargo.toml` and `dashboard/package.json`), and write what changed in `docs/RELEASE_NOTES.md` and `CHANGELOG.md`.
-2. Run the workflow with **apps** switched on, and wait until it passes.
-3. Push a tag with the same number: `git tag v1.2.3 && git push origin v1.2.3`. The workflow builds the image, tests it and publishes the release.
+2. Push to `main`. A number that is not published yet makes this run a release: it also tests every app on every image, and publishes the release with its tag only if everything passed. If something fails, fix it and push again.
 
 Every server looks at the newest release once a day and offers it on its Updates page. The repository it asks is in `rootfs/usr/share/nuvora/update-repo`; change it in a fork. While the repository is private, each server needs an access token that can read it.
 
