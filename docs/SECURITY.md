@@ -37,7 +37,7 @@
 The way of a request:
 
 ```mermaid
-flowchart LR
+flowchart TB
   R["Request"] --> T["HTTPS"] --> C["Limit of connections<br/>and attempts"] --> S["Session or token"] --> O["Sent by the dashboard<br/>itself, if it changes<br/>something by session"] --> P["Allowed for the<br/>groups of this person"] --> D["Fresh check, if<br/>dangerous"] --> K["Carried out,<br/>changes are logged"]
   T & C & S & O & P & D -.->|"if not"| X["Refused"]
 ```

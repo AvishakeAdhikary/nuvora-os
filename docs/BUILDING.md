@@ -9,7 +9,7 @@ Every push to `main` runs `.github/workflows/image.yml`, once for each board. It
 To test every app or build the image twice without a release, start the workflow by hand with **apps** or **twice** switched on. That takes much longer. Runner minutes on a private repository count against the account's allowance.
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph "Once for each board, on its own processor type"
     A["Rust core and dashboard"] --> B["Image<br/>build/build.sh"]
     Q["Pinned packages"] --> B

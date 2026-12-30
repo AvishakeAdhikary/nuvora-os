@@ -4,7 +4,7 @@ Version 0.8.0. **It has not run on a ZERO 3E yet.** Software tests pass; everyth
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native machine at GitHub: ARM64 for the board, x86-64 for a PC. PC-TESTED = passed in the x86-64 test copy. VM-TESTED = the real PC image passed in a virtual machine. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-A version is published only by a run in which all five images passed with every app; it is linked from the tag. Evidence for CI-TESTED up to 0.7: [run 52654751034](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52654751034), commit a5facf3, 3,162 checks passed and none failed: 1,535 for the ZERO 3E image and 1,627 for the PC image. It covers all 38 apps, own containers, AI services on other machines, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+A version is published only by a run in which all five images passed with every app; it is linked from the tag. Evidence for CI-TESTED: [run 52697357984](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52697357984), commit 0bc5c32, 7,786 checks passed and none failed: 1,537 for the ZERO 3E image, 1,628 for the PC image, 1,555 for the Raspberry Pi image, 1,535 for the ROCK 5B image and 1,531 for ARM64 with UEFI. It covers all 38 apps, own containers, AI services on other machines, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -84,7 +84,7 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 
 | Image | State | Notes |
 |---|---|---|
-| `raspberry-pi`, `radxa-rock-5b`, `arm64-uefi` | UNVERIFIED on the machines | Built and checked as files. The systems run in a container on ARM64 servers, where the tests of the dashboard, accounts, updates, drives and every app have to pass before a version is published. No board has started them |
+| `raspberry-pi`, `radxa-rock-5b`, `arm64-uefi` | UNVERIFIED on the machines | Built and checked as files. In a container on ARM64 servers, the tests of the dashboard, accounts, updates, drives and every app are CI-TESTED. No board has started them |
 | Trial start and going back on a Raspberry Pi | CI-TESTED | `tests/image/slots.sh` plays the part of the Pi's firmware as its documentation describes it. The real firmware is UNVERIFIED |
 | Orange Pi 5 and 5 Plus | UNVERIFIED | With `arm64-uefi` and the open UEFI firmware. An image of their own is BLOCKED: no kernel and loader as fixed files with checksums |
 | Vicharak Axon | BLOCKED | No kernel or loader that can be pinned and passed on |

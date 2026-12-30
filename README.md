@@ -104,7 +104,7 @@ There is no default password. SSH accepts keys only, as user `admin`.
 ## How it is put together
 
 ```mermaid
-flowchart LR
+flowchart TB
   B["Browser"] -->|HTTPS| N
   P["Phone, scripts, assistants"] -->|HTTPS with a token| N
   S["Text screen"] --> N
