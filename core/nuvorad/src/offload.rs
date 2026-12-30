@@ -260,7 +260,7 @@ pub async fn listen(app: Arc<App>, l: tokio::net::TcpListener) {
         };
         let app = app.clone();
         tokio::spawn(async move {
-            if !wire::is_from(VOICE_USER, from) {
+            if !wire::is_from(VOICE_USER, from, PORT).await {
                 return eprintln!("speech elsewhere: refused a connection from another app");
             }
             if let Err(e) = voice(app, c).await {

@@ -211,7 +211,8 @@ def test_app(i):
             time.sleep(3); line = sh("journalctl -u nuvora-app-holyarrs-server -o cat -n 14 --no-pager", 3000)
         ok(f"{i}: the switch stops contact with its maker", "offline" in line.lower() and "the HolyArrs metadata server at" not in line[line.lower().rfind("low-memory"):], line)
     x = app(i)
-    ok(f"{i}: running", x["state"] == "running", x["services"])
+    if not ok(f"{i}: running", x["state"] == "running", x["services"]):
+        print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=60")[1]], indent=1))
     print(f"INFO  {i}: {x['memory'] >> 20} MB of memory after start")
     if x["has_login"]:
         ok(f"{i}: login", len(call("POST", f"/api/apps/{i}/login")[1].get("password", "")) > 8)

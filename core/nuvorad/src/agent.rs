@@ -597,7 +597,7 @@ pub async fn listen(app: Arc<App>, l: tokio::net::TcpListener) {
         };
         let app = app.clone();
         tokio::spawn(async move {
-            if !wire::is_from(0, from) {
+            if !wire::is_from(0, from, PORT).await {
                 return eprintln!("assistant: refused a connection from another app");
             }
             if let Err(e) = wyoming(app, c).await {
