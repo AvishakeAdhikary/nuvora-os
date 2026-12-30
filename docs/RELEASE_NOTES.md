@@ -11,12 +11,6 @@
 
 - A guide, a script that starts a new board from a similar one, and a check that finds most mistakes within a second.
 
-**Fixed**
-
-- **Security:** with the agent switched on, an installed app that tried on purpose could have talked to it as if it were Home Assistant. The same check could now and then refuse the voice assistant, so that a spoken question got no answer when speech runs on another machine. Both ends of a connection are compared now.
-- On a machine without a sound card there was sometimes no sound output after a start. Home Assistant then lost its speaker, and the voice assistant started again and again.
-- Signing in over SSH no longer starts a second sound service.
-
 **Good to know**
 
 - Which file: `radxa-zero-3e`, `radxa-rock-5b`, `raspberry-pi`, `arm64-uefi`, or `pc-x86-64`. A running server finds its own update.
