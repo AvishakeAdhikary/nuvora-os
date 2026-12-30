@@ -1,10 +1,10 @@
 # Status
 
-Version 0.5.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
+Version 0.6.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
 Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 52620378061](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52620378061), commit 296b46e, 1,434 checks passed and none failed. It covers all 38 apps, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+Evidence for CI-TESTED: [run 52639928684](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52639928684), commit d1f1ac1, 1,534 checks passed and none failed. It covers all 38 apps, own containers, AI services on other machines, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -84,9 +84,9 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 
 | Part | State | Notes |
 |---|---|---|
-| Speech recognition, voices, own wake words, object detection elsewhere | PC-TESTED | `api.py elsewhere`, against stand-ins for each protocol, also with the other side switched off in the middle. No real provider was used |
-| Home Assistant's tools, prompts and documents for the agent | PC-TESTED | `api.py agent` |
-| Own containers | PC-TESTED | `api.py own` with nginx, PostgreSQL and BusyBox |
+| Speech recognition, voices, own wake words, object detection elsewhere | CI-TESTED | `api.py elsewhere`, against stand-ins for each protocol, also with the other side switched off in the middle. No real provider was used |
+| Home Assistant's tools, prompts and documents for the agent | CI-TESTED | `api.py agent` |
+| Own containers | CI-TESTED | `api.py own` with nginx, PostgreSQL and BusyBox |
 | Threads | PC-TESTED | `tests/threads.sh` (loom and ThreadSanitizer) and `api.py load` |
 
 ## Drives, memory and screens
