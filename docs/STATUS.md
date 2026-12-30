@@ -1,10 +1,10 @@
 # Status
 
-Version 0.6.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
+Version 0.7.0. **It has not run on a ZERO 3E yet.** Software tests pass; everything that needs the board is UNVERIFIED. Version 1.0 waits for the board tests.
 
-Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native ARM64 machine. PC-TESTED = passed in the x86-64 test copy. VM-TESTED = the real PC image passed in a virtual machine. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
+Labels: VERIFIED = passed on the board. CI-TESTED = passed on a native machine at GitHub: ARM64 for the board, x86-64 for a PC. PC-TESTED = passed in the x86-64 test copy. VM-TESTED = the real PC image passed in a virtual machine. UNVERIFIED = built, not tested where it matters. BLOCKED = cannot work yet.
 
-Evidence for CI-TESTED: [run 52639928684](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52639928684), commit d1f1ac1, 1,534 checks passed and none failed. It covers all 38 apps, own containers, AI services on other machines, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
+Evidence for CI-TESTED: [run 52654751034](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/52654751034), commit a5facf3, 3,162 checks passed and none failed: 1,535 for the ZERO 3E image and 1,627 for the PC image. It covers all 38 apps, own containers, AI services on other machines, accounts and permissions, the encrypted connection, the sign-in in front of app pages, remote drives, the agent and the spoken questions. Everything meant for the NPU ran there on the processor; on the NPU it is UNVERIFIED. The image of 0.2.0 was built twice in [run 51616301004](https://github.com/AvishakeAdhikary/nuvora-os/actions/runs/51616301004), and both builds were identical bit for bit.
 
 ## Milestones
 
@@ -75,7 +75,7 @@ Speech recognition knows English, Hindi, Bengali, Chinese, Japanese, Korean and 
 | Install on a drive, from the dashboard and from the text screen | VM-TESTED | Also what must be refused: the wrong word, the drive it runs from, drives that are too small |
 | Update, going back, a kernel that does not load, a version that never gets ready | VM-TESTED | Same test |
 | Disk memory when memory runs out | VM-TESTED | A program that needs more than the memory; its data comes back unchanged and the dashboard goes on answering |
-| Apps | UNVERIFIED | The test of every app on x86-64 is still to run |
+| Apps | CI-TESTED | `all-apps.sh` with the PC image, in a container on an x86-64 machine at GitHub. Not on a real PC |
 | NVIDIA driver | UNVERIFIED | The open module is built and fits the kernel, and the closed parts unpack. No machine with an NVIDIA card has run it |
 | Language models and video on a graphics card | UNVERIFIED | Needs a real card. Speech, voices and object detection run on the processor |
 | Network, sound and graphics hardware of real PCs | UNVERIFIED | |
