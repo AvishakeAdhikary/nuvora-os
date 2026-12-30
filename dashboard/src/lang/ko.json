@@ -1,4 +1,6 @@
 {
+"Interrupted by a restart": "재시작으로 중단됨",
+"NuvoraOS started again while this was running: {0}. Check whether it is done, and start it again if not.": "다음 작업이 실행되는 동안 NuvoraOS가 다시 시작되었습니다: {0}. 완료되었는지 확인하고, 완료되지 않았으면 다시 시작하세요.",
 "Connecting…": "연결 중…",
 "Skip to content": "본문으로 건너뛰기",
 "Menu": "메뉴",

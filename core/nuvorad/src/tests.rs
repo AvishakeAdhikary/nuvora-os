@@ -387,7 +387,9 @@ async fn a_password_is_not_enough_with_a_second_step() {
     // A wrong code gives a new number for the same secret.
     let again = t.send("POST", "/api/second", &h, json!({ "id": s["id"], "code": "000000" })).await;
     assert_eq!(again.0, 400);
-    let r = t.send("POST", "/api/second", &h, json!({ "id": again.2["id"], "code": code(&secret, 0) })).await;
+    // Kept, because a moment later the time may give another one.
+    let first = code(&secret, 0);
+    let r = t.send("POST", "/api/second", &h, json!({ "id": again.2["id"], "code": first })).await;
     assert_eq!(r.0, 200, "{}", r.2);
     let backup = r.2["codes"][3].as_str().unwrap().to_owned();
     let stored: String = t.2.db.lock().query_row("SELECT totp||backup FROM users", [], |r| r.get(0)).unwrap();
@@ -396,7 +398,7 @@ async fn a_password_is_not_enough_with_a_second_step() {
     let (n, h1, b) = t.send("POST", "/api/login", &[], login.clone()).await;
     assert!(n == 200 && !h1.contains_key("set-cookie"), "{b}");
     // The code that switched it on is used up. The next one works once.
-    let r = t.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": code(&secret, 0) })).await;
+    let r = t.send("POST", "/api/login/code", &[], json!({ "id": b["code"], "code": first })).await;
     assert!(r.0 == 401 && r.2["code"].is_string(), "{}", r.2);
     let next = code(&secret, 1);
     let r = t.send("POST", "/api/login/code", &[], json!({ "id": r.2["code"], "code": next })).await;

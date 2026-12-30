@@ -1,4 +1,6 @@
 {
+"Interrupted by a restart": "Interrumpido por un reinicio",
+"NuvoraOS started again while this was running: {0}. Check whether it is done, and start it again if not.": "NuvoraOS se reinició mientras se ejecutaba esto: {0}. Comprueba si ha terminado y, si no, vuelve a iniciarlo.",
 "Connecting…": "Conectando…",
 "Skip to content": "Ir al contenido",
 "Menu": "Menú",

@@ -1,4 +1,6 @@
 {
+"Interrupted by a restart": "Прервано перезапуском",
+"NuvoraOS started again while this was running: {0}. Check whether it is done, and start it again if not.": "NuvoraOS перезапустилась, пока выполнялось: {0}. Проверьте, завершено ли это, и если нет, запустите снова.",
 "Connecting…": "Подключение…",
 "Skip to content": "К содержимому",
 "Menu": "Меню",

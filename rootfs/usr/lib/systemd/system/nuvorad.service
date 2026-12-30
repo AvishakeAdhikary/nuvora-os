@@ -15,6 +15,7 @@ RuntimeDirectoryPreserve=restart
 ExecStart=/usr/lib/nuvora/nuvorad
 Restart=on-failure
 RestartSec=2
+MemoryHigh=208M
 MemoryMax=256M
 LimitNOFILE=4096
 CapabilityBoundingSet=

@@ -505,9 +505,14 @@ pub async fn save_stream(mut s: impl Stream<Item = Result<axum::body::Bytes, imp
     let f = tokio::fs::File::create(to).await?;
     append_stream(&mut s, f, 0, &mut tick).await
 }
+/// How much of a transfer may wait in memory for the disk.
+const PART: u64 = 8 << 20;
 /// Add a stream to `f`, which already holds `n` bytes. A connection that stops moving is an error, not an endless wait.
+/// The sender waits while the disk catches up.
 async fn append_stream(s: &mut (impl Stream<Item = Result<axum::body::Bytes, impl Into<anyhow::Error>>> + Unpin), f: tokio::fs::File, mut n: u64, tick: &mut impl FnMut(u64)) -> Result<u64> {
     use tokio::io::AsyncWriteExt;
+    let disk = Arc::new(f.try_clone().await?.into_std().await);
+    let mut safe = n;
     let mut f = tokio::io::BufWriter::with_capacity(1 << 18, f);
     let end = loop {
         match tokio::time::timeout(STALLED, s.next()).await {
@@ -517,6 +522,12 @@ async fn append_stream(s: &mut (impl Stream<Item = Result<axum::body::Bytes, imp
             Ok(Some(Ok(c))) => {
                 n += c.len() as u64;
                 f.write_all(&c).await?;
+                if n - safe >= PART {
+                    f.flush().await?;
+                    let (disk, from) = (disk.clone(), safe);
+                    tokio::task::spawn_blocking(move || common::to_disk(&disk, from, n)).await??;
+                    safe = n;
+                }
                 tick(n);
             }
         }
@@ -618,6 +629,20 @@ mod download_tests {
         let to = std::env::temp_dir().join(format!("nuvora-fetch-{}", std::process::id()));
         let n = fetch_file(&reqwest::Client::new(), &flaky(data.clone(), true), &to, |_, _| ()).await.unwrap();
         assert_eq!(n, 100_000);
+        assert!(std::fs::read(&to).unwrap() == data);
+        std::fs::remove_file(&to).unwrap();
+    }
+    #[tokio::test]
+    async fn large_files_arrive_complete() {
+        // More than two parts, in pieces that do not fit them, and added to something that is there already.
+        let data: Vec<u8> = (0..20_000_003u32).map(|n| (n * 31 / 7) as u8).collect();
+        let to = std::env::temp_dir().join(format!("nuvora-parts-{}", std::process::id()));
+        std::fs::write(&to, &data[..5]).unwrap();
+        let f = tokio::fs::OpenOptions::new().append(true).open(&to).await.unwrap();
+        let pieces: Vec<_> = data[5..].chunks(70_001).map(|c| Ok::<_, anyhow::Error>(axum::body::Bytes::copy_from_slice(c))).collect();
+        let mut seen = 0;
+        let n = append_stream(&mut futures_util::stream::iter(pieces), f, 5, &mut |n| seen = n).await.unwrap();
+        assert_eq!((n, seen), (20_000_003, 20_000_003));
         assert!(std::fs::read(&to).unwrap() == data);
         std::fs::remove_file(&to).unwrap();
     }

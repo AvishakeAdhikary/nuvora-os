@@ -65,17 +65,14 @@ async fn look(app: &App, camera: &str, w: &Watch) -> Result<(axum::body::Bytes, 
 async fn film(app: &App, camera: &str, to: &std::path::Path) -> Result<()> {
     let r = app.http.get(format!("{GO2RTC}/stream.mp4")).query(&[("src", camera), ("duration", "15")]).timeout(Duration::from_secs(40)).send().await?.error_for_status()?;
     let part = to.with_extension("part");
-    let mut f = tokio::fs::File::create(&part).await?;
-    let (mut s, end, mut n) = (r.bytes_stream(), Instant::now() + Duration::from_secs(20), 0);
-    while let Ok(Some(b)) = tokio::time::timeout_at(end.into(), s.next()).await {
-        let Ok(b) = b else { break };
-        n += b.len();
-        f.write_all(&b).await?;
-        if n > 200 << 20 {
-            break;
-        }
-    }
-    f.flush().await?;
+    let mut got = 0;
+    let s = r.bytes_stream().take_until(Box::pin(tokio::time::sleep(Duration::from_secs(20)))).take_while(move |b| {
+        got += b.as_ref().map_or(0, |b| b.len());
+        std::future::ready(got <= 200 << 20)
+    });
+    // A film that breaks off is still a film.
+    let _ = crate::system::save_stream(Box::pin(s), &part, |_| ()).await;
+    let n = tokio::fs::metadata(&part).await?.len();
     if n < 10_000 {
         let _ = tokio::fs::remove_file(&part).await;
         bail!("no film");

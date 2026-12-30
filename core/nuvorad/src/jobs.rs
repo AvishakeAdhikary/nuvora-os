@@ -26,19 +26,28 @@ pub struct Job {
     pub started: i64,
     pub result: Value,
 }
+/// What runs, in a file, so that the next start can say what a restart or a power cut interrupted.
+type Note = Arc<std::sync::OnceLock<std::path::PathBuf>>;
+fn note(file: &Note, l: &VecDeque<Job>) {
+    let Some(f) = file.get() else { return };
+    let v: Vec<&str> = l.iter().filter(|j| j.state == "running").map(|j| j.title.as_str()).collect();
+    let _ = if v.is_empty() { std::fs::remove_file(f) } else { std::fs::write(f, json!(v).to_string()) };
+}
 pub struct Jobs {
     list: Arc<Mutex<VecDeque<Job>>>,
+    file: Note,
     pub events: broadcast::Sender<Job>,
 }
 impl Default for Jobs {
     fn default() -> Self {
-        Jobs { list: Default::default(), events: broadcast::channel(64).0 }
+        Jobs { list: Default::default(), file: Default::default(), events: broadcast::channel(64).0 }
     }
 }
 #[derive(Clone)]
 pub struct Handle {
     id: u64,
     list: Arc<Mutex<VecDeque<Job>>>,
+    file: Note,
     events: broadcast::Sender<Job>,
 }
 impl Handle {
@@ -46,7 +55,11 @@ impl Handle {
         let mut l = self.list.lock().unwrap();
         if let Some(j) = l.iter_mut().find(|j| j.id == self.id) {
             f(j);
+            let ended = j.state != "running";
             let _ = self.events.send(j.clone());
+            if ended {
+                note(&self.file, &l);
+            }
         }
     }
     pub fn say(&self, message: &str, percent: Option<u8>) {
@@ -58,6 +71,13 @@ impl Handle {
     }
 }
 impl Jobs {
+    /// Keep notes in `file` from now on. Returns what was running when they ended.
+    pub fn remember(&self, file: std::path::PathBuf) -> Vec<String> {
+        let old = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let _ = std::fs::remove_file(&file);
+        let _ = self.file.set(file);
+        old
+    }
     pub fn start<F, T>(&self, title: &str, subject: &str, work: F) -> u64
     where
         F: FnOnce(Handle) -> T,
@@ -72,9 +92,10 @@ impl Jobs {
                 let Some(i) = l.iter().position(|j| j.state != "running") else { break };
                 l.remove(i);
             }
+            note(&self.file, &l);
             id
         };
-        let h = Handle { id, list: self.list.clone(), events: self.events.clone() };
+        let h = Handle { id, list: self.list.clone(), file: self.file.clone(), events: self.events.clone() };
         h.change(|_| ());
         let f = work(h.clone());
         tokio::spawn(async move {
@@ -184,6 +205,13 @@ pub async fn push(app: &App, kind: &str, title: &str, body: &str) -> reqwest::Re
     r?.error_for_status().map(drop)
 }
 
+/// Tell what the last stop interrupted. Work in the helper goes on without this service, so it may be done.
+pub async fn interrupted(app: Arc<App>, v: Vec<String>) {
+    if !v.is_empty() {
+        let body = format!("NuvoraOS started again while this was running: {}. Check whether it is done, and start it again if not.", v.join(", "));
+        notify(&app, "restart", "Interrupted by a restart", &body).await;
+    }
+}
 pub async fn scheduler(app: Arc<App>) {
     let mut known: std::collections::HashSet<String> = Default::default();
     let mut tick = tokio::time::interval(Duration::from_secs(60));
@@ -254,6 +282,27 @@ pub fn backup_all(app: Arc<App>, b: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn the_next_start_knows_what_was_interrupted() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("running.json");
+        let j = Jobs::default();
+        assert!(j.remember(f.clone()).is_empty());
+        let (go, wait) = tokio::sync::oneshot::channel::<()>();
+        let short = j.start("Short", "x", |_| async { Ok(Value::Null) });
+        j.start("Long", "y", |_| async move {
+            let _ = wait.await;
+            Ok(Value::Null)
+        });
+        assert!(j.finished(short).await);
+        // As after a crash: another start reads what this one left.
+        assert_eq!(Jobs::default().remember(f.clone()), ["Long"]);
+        assert!(!f.exists());
+        std::fs::write(&f, "broken").unwrap();
+        assert!(Jobs::default().remember(f.clone()).is_empty());
+        go.send(()).unwrap();
+        assert!(j.finished(2).await && !f.exists());
+    }
     #[test]
     fn discord_messages() {
         let key = "a-_B".repeat(17);

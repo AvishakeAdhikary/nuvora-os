@@ -1,4 +1,6 @@
 {
+"Interrupted by a restart": "Durch einen Neustart unterbrochen",
+"NuvoraOS started again while this was running: {0}. Check whether it is done, and start it again if not.": "NuvoraOS wurde neu gestartet, während Folgendes lief: {0}. Prüfe, ob es fertig ist, und starte es sonst noch einmal.",
 "Connecting…": "Verbinden…",
 "Skip to content": "Zum Inhalt springen",
 "Menu": "Menü",

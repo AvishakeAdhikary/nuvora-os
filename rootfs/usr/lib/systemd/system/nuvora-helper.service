@@ -13,7 +13,11 @@ RestartSec=2
 UMask=0022
 ProtectKernelTunables=no
 ProtectHome=no
+# Files on their way to the disk count too. The first limit slows the writer down, the second one ends it.
+MemoryHigh=400M
 MemoryMax=512M
+# One program that was too large must not take the others with it.
+OOMPolicy=continue
 
 [Install]
 WantedBy=multi-user.target

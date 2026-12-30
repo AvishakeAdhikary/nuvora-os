@@ -1,4 +1,6 @@
 {
+"Interrupted by a restart": "توقف بسبب إعادة التشغيل",
+"NuvoraOS started again while this was running: {0}. Check whether it is done, and start it again if not.": "أُعيد تشغيل NuvoraOS أثناء تنفيذ ما يلي: {0}. تحقق مما إذا كان قد اكتمل، وإلا فابدأه من جديد.",
 "Connecting…": "جارٍ الاتصال…",
 "Skip to content": "انتقل إلى المحتوى",
 "Menu": "القائمة",

@@ -63,6 +63,21 @@ pub fn notify_ready() {
     }
 }
 
+/// Put bytes `from` to `to` of a file on the disk now, and give back the memory they took. Until then they count as
+/// memory of the service that writes: a fast network with a slower disk can fill its limit, and the kernel ends it.
+pub fn to_disk(f: &std::fs::File, from: u64, to: u64) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let from = from & !4095;
+    let all = libc::SYNC_FILE_RANGE_WAIT_BEFORE | libc::SYNC_FILE_RANGE_WRITE | libc::SYNC_FILE_RANGE_WAIT_AFTER;
+    // SAFETY: both calls only take numbers, and the file stays open during them.
+    if unsafe { libc::sync_file_range(f.as_raw_fd(), from as i64, (to - from) as i64, all) } != 0 {
+        // Not every file system can do it for a part.
+        f.sync_data()?;
+    }
+    unsafe { libc::posix_fadvise(f.as_raw_fd(), from as i64, (to - from) as i64, libc::POSIX_FADV_DONTNEED) };
+    Ok(())
+}
+
 /// Values from `/etc/nuvora-release`.
 pub fn release(key: &str) -> Option<String> {
     let text = std::fs::read_to_string(dir("NUVORA_RELEASE", "/etc/nuvora-release")).ok()?;

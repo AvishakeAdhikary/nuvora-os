@@ -258,6 +258,9 @@ async fn run() -> Result<()> {
     }
     let app = build(db)?;
     app.db.keep();
+    // Before anybody can start a new one.
+    let before = app.jobs.remember(dir.join("running.json"));
+    tokio::spawn(jobs::interrupted(app.clone(), before));
     tokio::spawn(metrics::sampler(app.clone()));
     tokio::spawn(jobs::scheduler(app.clone()));
     tokio::spawn(watch::run(app.clone()));

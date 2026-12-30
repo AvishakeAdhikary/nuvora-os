@@ -1,4 +1,6 @@
 {
+"Interrupted by a restart": "因重新啟動而中斷",
+"NuvoraOS started again while this was running: {0}. Check whether it is done, and start it again if not.": "NuvoraOS 重新啟動時，下列工作正在執行：{0}。請檢查是否已完成，若未完成請重新開始。",
 "Connecting…": "連線中…",
 "Skip to content": "跳到內容",
 "Menu": "選單",

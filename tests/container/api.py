@@ -163,6 +163,10 @@ def shares():
     r = drive("library", "admin", "wrong password"); ok("network folders: not with a wrong password", "from-a-computer" not in r and "LOGON" in r.upper(), r)
     sh("rm -f /data/media/from-a-computer.txt"); call("PUT", "/api/storage/shares", {"shares": before, "password": None})
 
+def held(service):
+    """How often a service came to its memory limit, and the most it ever held. Nothing without a shell."""
+    r = sh(f"cd /sys/fs/cgroup/system.slice/{service}.service && cat memory.events && echo peak $(cat memory.peak)").split() if a.shell else []
+    return {k: int(v) for k, v in zip(r[::2], r[1::2])}
 def test_app(i):
     x = app(i)
     while any(j["state"] == "running" and j["subject"] == i for j in call("GET", "/api/jobs")[1]):
@@ -171,7 +175,13 @@ def test_app(i):
         remove(i)
     if i == "llama":  # needs a model first; the AI page does the same
         m = call("GET", "/api/ai")[1]["local"]["suggested"][0]
+        before = held("nuvorad")
         job(f"{i}: download {m['name']}", call("POST", "/api/ai/models", {"url": m["url"]}), 2400)
+        if before:
+            # What waits for the disk counts as memory. At the limit the kernel may end the service, but only sometimes.
+            after = held("nuvorad")
+            ok(f"{i}: a large download stays away from the memory limit", after["max"] == before["max"] and after["oom_kill"] == 0, (before, after))
+            print(f"INFO  {i}: the service held {after['peak'] >> 20} MB at most", flush=True)
     extra = json.loads(pathlib.Path(__file__).with_name("settings.json").read_text()).get(i, {})
     if not job(f"{i}: install and answer", call("POST", f"/api/apps/{i}/install", {"settings": {**SETTINGS, **extra}}), max(2400, x.get("wait", 0) + 900)):
         print(json.dumps([l["text"] for l in call("GET", f"/api/logs?app={i}&lines=12")[1]], indent=1))
